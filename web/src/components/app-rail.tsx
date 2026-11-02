@@ -1,0 +1,155 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { IconBookFlip } from "@/components/icons";
+import { useState, type ReactNode } from "react";
+import type { AreaKey } from "@/components/app-sidebar";
+import { ROUTE_ICONS } from "@/components/route-icons";
+import {
+  IconMsgs,
+  IconSpark,
+  IconStore,
+  IconUser,
+  IconWallet,
+} from "@/components/icons";
+
+const ITEMS: {
+  area: AreaKey;
+  href: string;
+  label: string;
+  Icon: (p: { className?: string; "data-hovered"?: boolean }) => ReactNode;
+}[] = [
+  { area: "profile", href: "/profile", label: "档案", Icon: IconUser },
+  { area: "materials", href: "/materials", label: "材料库", Icon: IconWallet },
+  { area: "targets", href: "/targets", label: "院校", Icon: IconStore },
+  { area: "advisors", href: "/advisors", label: "导师", Icon: ROUTE_ICONS["/advisors"] },
+  { area: "chat", href: "/statement", label: "AI 对话", Icon: IconMsgs },
+  { area: "learn", href: "/learn", label: "课程学习", Icon: LearnIcon },
+];
+
+function LearnIcon(p: { className?: string; "data-hovered"?: boolean }) {
+  return <IconBookFlip {...p} />;
+}
+
+export function AppRail({
+  name,
+  onTogglePanel,
+  onNavigate,
+  activeArea,
+}: {
+  name: string;
+  onTogglePanel?: () => void;
+  /** 点击分区图标时立刻回调（乐观高亮/抽屉切换，不等路由提交） */
+  onNavigate?: (area: AreaKey) => void;
+  /** 当前生效分区（含乐观值），高亮用它而不是从 pathname 现算 */
+  activeArea?: AreaKey | null;
+}) {
+  const router = useRouter();
+  const [hovered, setHovered] = useState<string | null>(null);
+
+  return (
+    <aside className="flex flex-col items-center justify-between">
+      <div className="flex flex-col items-center p-2">
+        <div className="pb-2 pt-3">
+          <button
+            type="button"
+            onClick={onTogglePanel}
+            title="收起 / 展开侧栏"
+            className="block cursor-pointer overflow-visible rounded-lg px-2 py-4 outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-black/50"
+          >
+            <span
+              className="flex flex-col items-center"
+              style={{ fontFamily: '"KaiTi", "楷体", "STKaiti", "STZhongsong", serif' }}
+            >
+              {(["保", "研"] as const).map((ch) => (
+                <span
+                  key={ch}
+                  className="block"
+                  style={{
+                    fontSize: 30,
+                    lineHeight: "38px",
+                    fontWeight: 700,
+                    backgroundImage: "linear-gradient(180deg, #171717 15%, #71717a 100%)",
+                    WebkitBackgroundClip: "text",
+                    backgroundClip: "text",
+                    color: "transparent",
+                    filter: "drop-shadow(0 1px 1px rgba(0, 0, 0, 0.14))",
+                  }}
+                >
+                  {ch}
+                </span>
+              ))}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          {ITEMS.map(({ area, href, label, Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              aria-label={label}
+              onPointerEnter={() => {
+                setHovered(href);
+                // 悬停即预取目标分区，把 RSC 往返提前到 hover 阶段
+                router.prefetch(href);
+              }}
+              onPointerLeave={() => setHovered(null)}
+              onClick={() => onNavigate?.(area)}
+              className={`relative flex w-14 flex-col items-center gap-1.5 rounded-lg py-2.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-black/50 ${
+                activeArea === area
+                  ? "bg-white"
+                  : "hover:bg-bg-inverted/5 active:bg-bg-inverted/10"
+              }`}
+            >
+              <Icon
+                className="size-6 text-content-default"
+                data-hovered={hovered === href}
+              />
+              <span className="text-[10px] font-medium leading-none text-neutral-500">
+                {label}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-col items-center gap-2 py-3">
+        <Link
+          href="/ai"
+          aria-label="AI 中心"
+          onPointerEnter={() => {
+            setHovered("/ai");
+            router.prefetch("/ai");
+          }}
+          onPointerLeave={() => setHovered(null)}
+          onClick={() => onNavigate?.("ai")}
+          className={`flex w-14 flex-col items-center gap-1.5 rounded-lg py-2.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-black/50 ${
+            activeArea === "ai"
+              ? "bg-white"
+              : "hover:bg-bg-inverted/5 active:bg-bg-inverted/10"
+          }`}
+        >
+          <IconSpark
+            className="size-6 text-content-default"
+            data-hovered={hovered === "/ai"}
+          />
+          <span className="text-[10px] font-medium leading-none text-neutral-500">
+            AI 中心
+          </span>
+        </Link>
+        <div className="flex w-14 items-center justify-center py-1">
+          <div
+            title={name}
+            className="flex size-11 cursor-default items-center justify-center"
+          >
+            <span className="flex size-7 items-center justify-center rounded-full bg-black text-[10px] font-semibold text-white">
+              {name.slice(-2)}
+            </span>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
