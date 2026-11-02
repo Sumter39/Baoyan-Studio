@@ -1,0 +1,314 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Profile {
+  id             Int      @id @default(autoincrement())
+  name           String
+  gender         String   @default("")
+  hometown       String   @default("")
+  phone          String   @default("")
+  email          String   @default("")
+  school         String   @default("")
+  college        String   @default("")
+  major          String   @default("")
+  degree         String   @default("")
+  enrollYear     String   @default("")
+  gpa            String   @default("")
+  gpaScale       String   @default("")
+  rank           String   @default("")
+  rankTotal      String   @default("")
+  rankAll        String   @default("")
+  rankAllTotal   String   @default("")
+  cet4           String   @default("")
+  cet6           String   @default("")
+  politicalStatus String  @default("")
+  ethnicity      String   @default("")
+  birthDate      String   @default("")
+  graduationYear String   @default("")
+  ielts          String   @default("")
+  toefl          String   @default("")
+  gre            String   @default("")
+  archiveRegion  String   @default("")
+  archiveUnit    String   @default("")
+  archiveUnitAddress String @default("")
+  archiveUnitZip String   @default("")
+  householdRegion String  @default("")
+  householdAddress String @default("")
+  mailingAddress String   @default("")
+  mailingAddressZip String @default("")
+  family         String   @default("[]")
+  studyWork      String   @default("[]")
+  summary        String   @default("")
+  tags           String   @default("[]")
+  updatedAt      DateTime @updatedAt
+}
+
+model Education {
+  id     Int    @id @default(autoincrement())
+  school String
+  major  String
+  period String @default("")
+  note   String @default("")
+}
+
+model Experience {
+  id          Int     @id @default(autoincrement())
+  type        String
+  title       String
+  period      String  @default("")
+  description String  @default("")
+  evidence    String  @default("")
+  sortOrder   Int     @default(0)
+  createdAt   DateTime @default(now())
+}
+
+model Award {
+  id        Int     @id @default(autoincrement())
+  date      String  @default("")
+  org       String  @default("")
+  content   String
+  level     String  @default("")
+  grade     String  @default("")
+  evidence  String  @default("")
+  sortOrder Int     @default(0)
+  createdAt DateTime @default(now())
+}
+
+model Material {
+  id         Int      @id @default(autoincrement())
+  category   String
+  school     String   @default("")
+  name       String
+  path       String   @default("")
+  ext        String   @default("")
+  size       Int      @default(0)
+  storedPath String   @default("")
+  group      String   @default("")
+  kind       String   @default("source")
+  pageNo     Int      @default(0)
+  hash       String   @default("")
+  sortOrder  Int      @default(0)
+  stale      Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+model Target {
+  id        Int    @id @default(autoincrement())
+  school    String
+  college   String @default("")
+  majorCode String @default("")
+  majorName String @default("")
+  degreeType String @default("待确认")
+  deadline  String @default("")
+  status    String @default("未开始")
+  note      String @default("")
+  fileCount Int    @default(0)
+  /// 批次：夏令营 / 预推免 / 九推
+  channel   String @default("夏令营")
+  /// 关键日期，存 YYYY-MM-DD，空字符串表示未定
+  applyAt   String @default("")
+  examAt    String @default("")
+  resultAt  String @default("")
+  /// 已备材料，逗号分隔的 key（见 lib/targets.ts 的 MATERIAL_KEYS）
+  materials String @default("")
+  /// 报名系统的网址（学校级，如研招网/报考服务系统）
+  link      String @default("")
+  sortOrder Int    @default(0)
+  majors    TargetMajor[]
+  files     TargetFile[]
+}
+
+/// 一所学校下的一个报考方向（学院 + 专业），各自有独立材料与附件
+model TargetMajor {
+  id         Int         @id @default(autoincrement())
+  targetId   Int
+  target     Target      @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  college    String      @default("")
+  majorName  String      @default("")
+  majorCode  String      @default("")
+  degreeType String      @default("待确认")
+  /// 研究方向（学院里具体跟的方向/导师组）
+  direction  String      @default("")
+  /// 该专业的招生通知 / 报名通知网址
+  noticeUrl  String      @default("")
+  /// 该方向自己的阶段与关键日期（不同学院截止日、考核日不一样）
+  status     String      @default("意向")
+  applyAt    String      @default("")
+  examAt     String      @default("")
+  resultAt   String      @default("")
+  sortOrder  Int         @default(0)
+  files      TargetFile[]
+}
+
+/// 挂在某校（可指定到具体方向）的附件
+model TargetFile {
+  id         Int          @id @default(autoincrement())
+  targetId   Int
+  target     Target       @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  /// null = 校级材料（挂在 Target 上），非空 = 该专业的附件
+  majorId    Int?
+  major      TargetMajor? @relation(fields: [majorId], references: [id], onDelete: Cascade)
+  /// 归属的校别材料 key（statement/recommend/...），空字符串表示专业级散件
+  docKey     String       @default("")
+  name       String
+  ext        String       @default("")
+  size       Int          @default(0)
+  storedPath String       @default("")
+  /// 附件在所属分组（targetId + majorId + docKey）内的显示顺序
+  sortOrder  Int          @default(0)
+  createdAt  DateTime     @default(now())
+}
+
+/// 套磁导师：school / college 是分组键，页面按「学校 → 学院 → 导师」三级聚合，
+/// 不做独立实体表——录入时常常先有一个邮箱和名字，强制先建学院会打断操作
+model Advisor {
+  id         Int      @id @default(autoincrement())
+  school     String   @default("")
+  college    String   @default("")
+  name       String
+  /// 职称：教授 / 副教授 / 研究员 / 助理教授 / 讲师 / 其他
+  title      String   @default("")
+  /// 研究方向，自由文本
+  field      String   @default("")
+  email      String   @default("")
+  /// 个人主页 / 课题组页
+  homepage   String   @default("")
+  /// 招生情况：明确招生 / 名额未知 / 名额已满 / 不招生
+  recruiting String   @default("名额未知")
+  /// 套磁进度：待联系 / 已发信 / 待确认 / 已接受 / 已婉拒
+  stage      String   @default("待联系")
+  /// 意向度 0-5 星，0 = 未评
+  rating     Int      @default(0)
+  /// 最近一次打开对话面板的时间，用于统计未读来信；null = 从未打开过（全部算未读）
+  lastReadAt DateTime?
+  /// 首次联系 / 最近跟进，YYYY-MM-DD
+  firstAt    String   @default("")
+  lastAt     String   @default("")
+  note       String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  mails AdvisorMail[]
+  drafts AdvisorAiDraft[]
+
+  @@index([school, college])
+}
+
+/// 绑定的收件邮箱（IMAP + 授权码），套磁往来自动同步的数据源
+model MailAccount {
+  id         Int       @id @default(autoincrement())
+  email      String    @unique
+  imapHost   String
+  imapPort   Int       @default(993)
+  /// 授权码密文（AES-256-GCM，密钥在 .mail-secret）
+  authCode   String
+  /// 增量同步水位 JSON：{ folder: { uidValidity, lastUid } }
+  watermark  String    @default("{}")
+  lastSyncAt DateTime?
+  createdAt  DateTime  @default(now())
+  mails      AdvisorMail[]
+}
+
+/// 套磁往来邮件（按导师聚合为对话流）
+model AdvisorMail {
+  id          Int         @id @default(autoincrement())
+  accountId   Int
+  account     MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  advisorId   Int
+  advisor     Advisor     @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  /// out = 我发出的，in = 对方发来的
+  direction   String
+  /// RFC Message-ID，去重键
+  messageId   String      @unique
+  inReplyTo   String      @default("")
+  subject     String      @default("")
+  /// 纯文本正文
+  body        String      @default("")
+  /// 消毒后的原始 HTML 正文（保留对齐/缩进等排版；空串 = 无 HTML，回退 body）
+  html        String      @default("")
+  /// 附件清单 JSON：[{ name, ext, size, storedPath }]
+  attachments String      @default("[]")
+  sentAt      DateTime
+  createdAt   DateTime    @default(now())
+  /// AI 已分析过这封来信的时间（null = 未分析，抽屉「未分析来信」统计口径）
+  aiAnalyzedAt DateTime?
+
+  @@index([advisorId, sentAt])
+}
+
+/// AI 从来信中抽取的导师信息草稿：只产出建议，人工确认/编辑后才写 Advisor
+model AdvisorAiDraft {
+  id        Int      @id @default(autoincrement())
+  advisorId Int
+  advisor   Advisor  @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  /// 基于哪些来信（JSON 数组，存 AdvisorMail.id）
+  mailIds   String   @default("[]")
+  /// 字段改动 JSON：{ key: { from, to, evidence } }，key ∈ title / field / recruiting / stage
+  changes   String   @default("{}")
+  /// 备注追加草稿（规范格式 [MM-DD · 来信] 一行一事，可编辑）
+  note      String   @default("")
+  /// pending = 待确认 / applied = 已保存 / dismissed = 已忽略
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+}
+
+/// AI 调用消耗明细：每次模型调用记一条
+model AiUsage {
+  id               Int      @id @default(autoincrement())
+  /// 功能标识：advisor-analyze / chat / test
+  feature          String
+  model            String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+  durationMs       Int      @default(0)
+  /// 附加信息 JSON（如 advisorId、处理封数）
+  meta             String   @default("{}")
+  createdAt        DateTime @default(now())
+
+  @@index([feature, createdAt])
+}
+
+/// AI 服务商（按接口网址分组）：组头编辑的对象——名称 / 接口地址 / API Key
+model AiProvider {
+  id        Int      @id @default(autoincrement())
+  /// 服务商名称（唯一），如 SiliconFlow
+  name      String   @unique
+  /// 官网链接（可空），如 https://chatgpt.com/codex
+  website   String   @default("")
+  /// 接口地址（OpenAI 兼容）；空 = 用全局兜底（AiSetting / .env）
+  baseUrl   String   @default("")
+  /// 密钥密文（AES-256-GCM）；空 = 用全局兜底密钥
+  apiKey    String   @default("")
+  /// 拖动排序
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  models AiModel[]
+}
+
+/// AI 模型清单：一条 = 某服务商下的一个模型（完整 id 即其身份），功能指派时从这里选
+model AiModel {
+  id         Int        @id @default(autoincrement())
+  /// 完整模型 id，如 deepseek-ai/DeepSeek-V4.1-Flash；同一服务商内不重复
+  model      String
+  /// 所属服务商
+  providerId Int
+  provider   AiProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  /// 展示排序
+  sortOrder  Int        @default(0)
+  createdAt  DateTime   @default(now())
+
+  @@unique([providerId, model])
+}
+
+/// AI 配置 KV：服务商地址 / API Key 密文（AES-256-GCM）/ 功能 → 模型分配
+model AiSetting {
+  key   String @id
+  value String @default("")
+}
