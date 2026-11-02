@@ -1,0 +1,53 @@
+import { prisma } from "@/lib/prisma";
+import { encryptSecret, imapConfigFor } from "@/lib/mail-crypto";
+import { verifyLogin } from "@/lib/mail-sync";
+
+/** 已绑定邮箱（授权码只回传是否已设置，不回明文；mailCount 供解绑确认提示） */
+export async function GET() {
+  const accounts = await prisma.mailAccount.findMany({
+    select: { id: true, email: true, lastSyncAt: true, _count: { select: { mails: true } } },
+    orderBy: { id: "asc" },
+  });
+  return Response.json({
+    ok: true,
+    accounts: accounts.map(({ _count, ...a }) => ({ ...a, mailCount: _count.mails })),
+  });
+}
+
+/** 绑定邮箱：POST { email, authCode } —— 先验证登录，通过后加密入库并触发首次同步 */
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+  const email = String(body?.email ?? "").trim().toLowerCase();
+  const authCode = String(body?.authCode ?? "").trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !authCode) {
+    return Response.json({ ok: false, error: "邮箱或授权码格式不对" }, { status: 400 });
+  }
+
+  const cfg = imapConfigFor(email);
+  if (!cfg) {
+    return Response.json({ ok: false, error: "暂不支持该邮箱域名" }, { status: 400 });
+  }
+
+  const verify = await verifyLogin(email, authCode, cfg.host, cfg.port);
+  if (!verify.ok) {
+    return Response.json({ ok: false, error: verify.error }, { status: 400 });
+  }
+
+  const account = await prisma.mailAccount.upsert({
+    where: { email },
+    create: { email, imapHost: cfg.host, imapPort: cfg.port, authCode: encryptSecret(authCode) },
+    update: { authCode: encryptSecret(authCode), watermark: "{}" },
+    select: { id: true, email: true },
+  });
+  return Response.json({ ok: true, account });
+}
+
+/** 解绑：DELETE ?id=N */
+export async function DELETE(request: Request) {
+  const id = Number(new URL(request.url).searchParams.get("id"));
+  if (!Number.isInteger(id)) {
+    return Response.json({ ok: false, error: "bad id" }, { status: 400 });
+  }
+  await prisma.mailAccount.delete({ where: { id } }).catch(() => {});
+  return Response.json({ ok: true });
+}
