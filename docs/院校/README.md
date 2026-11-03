@@ -120,3 +120,8 @@ TargetFile   majorId(null=校级) / docKey(statement·ppt·recommend，空=专�
 - ⬜ 专业拖拽排序
 - ⬜ 校名 / 专业名联想补全（接院校库）
 - ⬜ pptx 在线预览（docx / doc / pdf / 图片已支持）
+
+
+## 日历弹性高度
+
+院校总览的申请日历锁定视口高度（外层 `h-[calc(100vh-142px)]`：页头 65 + 工具行/内边距 77），日历网格 `flex-1` + `gridTemplateRows` 按当月行数均分剩余空间——4 行月格子自动变高、6 行月变矮，**任何月份整页恰好占满、零滚动**；格内超出部分裁切（校名 line-clamp-2 兜底）。
