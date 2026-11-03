@@ -507,10 +507,10 @@ export function AdvisorBoard({
       />
       </div>
 
-      {/* 右侧对话栏：页面内原位固定栏（非抽屉），打开后成为视觉主体，小屏隐藏。
-          高度要扣掉自然位置距页顶的偏移（页头+工具行 ≈94px），否则底边会探出视口、聊天区贴底没有余量 */}
+      {/* 右侧对话栏：fixed 钉在视口（top 94 = 页头底缘，左缘 = 列表列右缘 + gap，底/右随视口留 8px），
+          页面滚动只滚左侧列表，对话栏与撰写栏纹丝不动；左缘 700 = 列表定宽 340 + 左侧 344 + 间距 16 */}
       {mailFor ? (
-        <div className="sticky top-4 hidden h-[calc(100vh-110px)] min-w-0 flex-1 lg:block">
+        <div className="fixed bottom-2 top-[94px] left-[700px] right-2 z-20 mx-auto hidden w-full max-w-[780px] lg:block">
           <MailPanel
             advisor={mailFor}
             onEdit={() => setEditor({ mode: "edit", row: mailFor })}

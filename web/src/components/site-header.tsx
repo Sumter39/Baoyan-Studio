@@ -79,7 +79,7 @@ export function SiteHeader() {
   const icon = shown ? shown.icon : base ? ROUTE_ICONS[base] : undefined;
 
   return (
-    <header className="border-b border-border-subtle">
+    <header className="sticky top-0 z-30 border-b border-border-subtle bg-neutral-100 lg:bg-white">
       <div
         className={`@container/page mx-auto flex w-full items-center justify-between gap-4 px-3 sm:h-16 lg:px-6 ${
           isWideRoute(pathname) ? "max-w-[1600px]" : "max-w-screen-xl"
