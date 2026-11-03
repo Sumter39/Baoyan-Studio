@@ -1,9 +1,10 @@
 "use client";
 
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Send, Trash2 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
-/** 危险操作确认弹窗：遮罩 + 居中卡片，Esc 或点遮罩取消 */
+/** 操作确认弹窗：遮罩 + 居中卡片，Esc 或点遮罩取消。tone=neutral 用于发送等中性确认 */
 export function ConfirmDialog({
   open,
   title,
@@ -11,6 +12,7 @@ export function ConfirmDialog({
   description,
   confirmText = "确认删除",
   busy = false,
+  tone = "danger",
   onCancel,
   onConfirm,
 }: {
@@ -20,6 +22,7 @@ export function ConfirmDialog({
   description?: ReactNode;
   confirmText?: string;
   busy?: boolean;
+  tone?: "danger" | "neutral";
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -47,8 +50,13 @@ export function ConfirmDialog({
         style={{ animation: "modal-in 200ms cubic-bezier(0.16, 1, 0.3, 1)" }}
       >
         <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
-            <Trash2 size={17} />
+          <span
+            className={cn(
+              "flex size-10 shrink-0 items-center justify-center rounded-full",
+              tone === "danger" ? "bg-red-50 text-red-600" : "bg-neutral-100 text-neutral-700",
+            )}
+          >
+            {tone === "danger" ? <Trash2 size={17} /> : <Send size={16} />}
           </span>
           <div className="min-w-0">
             <div className="text-[14px] font-semibold text-content-emphasis">{title}</div>
@@ -70,9 +78,12 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-red-600 px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-medium text-white transition-colors disabled:opacity-60",
+              tone === "danger" ? "bg-red-600 hover:bg-red-700" : "bg-neutral-900 hover:bg-neutral-800",
+            )}
           >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+            {busy ? <Loader2 size={13} className="animate-spin" /> : tone === "danger" ? <Trash2 size={13} /> : <Send size={12} />}
             {confirmText}
           </button>
         </div>

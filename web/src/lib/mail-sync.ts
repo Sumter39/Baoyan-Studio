@@ -119,7 +119,7 @@ function addrEmail(a: { address?: string | null } | undefined): string {
 }
 
 /** 保存附件到 data/uploads/advisor-mail/，返回清单条目（storedPath 为 cwd 相对路径，与 TargetFile 约定一致） */
-async function saveAttachment(att: {
+export async function saveAttachment(att: {
   filename?: string | false;
   contentType?: string;
   content: Buffer;

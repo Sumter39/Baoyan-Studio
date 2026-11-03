@@ -12,6 +12,8 @@ export function Popover({
   title,
   panelClass,
   align = "right",
+  /** 面板弹出方向：bottom = 触发器下方（默认），top = 上方（贴底的撰写栏用） */
+  side = "bottom",
   children,
 }: {
   summary: ReactNode;
@@ -20,6 +22,7 @@ export function Popover({
   panelClass?: string;
   /** 面板贴哪一侧，默认右对齐 */
   align?: "left" | "right";
+  side?: "top" | "bottom";
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -46,9 +49,9 @@ export function Popover({
       </button>
       {open ? (
         <div
-          className={`absolute top-full z-40 mt-1 rounded-lg border border-border-subtle bg-white p-1 shadow-[0_8px_24px_#00000014] ${
-            align === "left" ? "left-0" : "right-0"
-          } ${panelClass ?? ""}`}
+          className={`absolute z-40 rounded-lg border border-border-subtle bg-white p-1 shadow-[0_8px_24px_#00000014] ${
+            side === "top" ? "bottom-full mb-1" : "top-full mt-1"
+          } ${align === "left" ? "left-0" : "right-0"} ${panelClass ?? ""}`}
         >
           {children(() => setOpen(false))}
         </div>

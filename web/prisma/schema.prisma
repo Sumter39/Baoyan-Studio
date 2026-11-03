@@ -205,6 +205,9 @@ model MailAccount {
   email      String    @unique
   imapHost   String
   imapPort   Int       @default(993)
+  /// SMTP 主机；空 = 发送时按 imapHost 自动推导（qq→smtp.qq.com 等）
+  smtpHost   String    @default("")
+  smtpPort   Int       @default(465)
   /// 授权码密文（AES-256-GCM，密钥在 .mail-secret）
   authCode   String
   /// 增量同步水位 JSON：{ folder: { uidValidity, lastUid } }
