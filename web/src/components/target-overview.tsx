@@ -8,7 +8,7 @@ import { TargetStats } from "@/components/target-stats";
  */
 export function TargetOverview({ targets }: { targets: TargetRow[] }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex h-[calc(100vh-142px)] flex-col gap-4">
       {/* 申请日历：每个专业的报名截止自动摆到月历上 */}
       <TargetCalendar targets={targets} />
 

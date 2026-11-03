@@ -151,9 +151,9 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
   return (
     <div
       ref={cardRef}
-      className="@container relative flex flex-col gap-3 rounded-xl border border-border-subtle bg-white p-4"
+      className="@container relative flex min-h-0 flex-1 flex-col gap-3 rounded-xl border border-border-subtle bg-white p-4"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <button
           onClick={() => shift(-1)}
           aria-label="上个月"
@@ -222,7 +222,7 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
       {events.size === 0 ? (
         <Link
           href="/targets/pre"
-          className="flex items-center gap-2 rounded-lg border border-amber-100 bg-amber-50/60 px-2.5 py-1.5 text-[11px] text-amber-800"
+          className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-100 bg-amber-50/60 px-2.5 py-1.5 text-[11px] text-amber-800"
         >
           <CalendarDays size={12} className="shrink-0 text-amber-500" />
           还没有专业填报名截止
@@ -232,14 +232,17 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
         </Link>
       ) : null}
 
-      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-border-subtle bg-border-subtle">
+      <div
+        className="grid min-h-0 flex-1 grid-cols-7 gap-px overflow-hidden rounded-lg border border-border-subtle bg-border-subtle"
+        style={{ gridTemplateRows: `auto repeat(${cells.length / 7}, minmax(0, 1fr))` }}
+      >
         {WEEK.map((w) => (
           <div key={w} className="bg-neutral-50 py-1.5 text-center text-[11px] text-neutral-400">
             {w}
           </div>
         ))}
         {cells.map((d, i) => {
-          if (d === null) return <div key={`e${i}`} className="min-h-[88px] bg-white" />;
+          if (d === null) return <div key={`e${i}`} className="h-full min-h-0 overflow-hidden bg-white" />;
           const key = `${ym.y}-${pad(ym.m + 1)}-${pad(d)}`;
           const list = events.get(key) ?? [];
           const isToday = key === todayKey;
@@ -247,7 +250,7 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
             <div
               key={key}
               className={cn(
-                "flex min-h-[88px] flex-col gap-1 bg-white p-1.5 @min-[860px]:flex-row @min-[860px]:items-start @min-[860px]:gap-1.5",
+                "flex h-full min-h-0 flex-col gap-1 overflow-hidden bg-white p-1.5 @min-[860px]:flex-row @min-[860px]:items-start @min-[860px]:gap-1.5",
                 isToday && "bg-blue-50/40 ring-1 ring-inset ring-blue-300",
               )}
             >
