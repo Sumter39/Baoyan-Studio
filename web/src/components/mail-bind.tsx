@@ -240,14 +240,14 @@ export function MailBind({
           </button>
         ) : null}
 
-        {/* 解绑确认弹窗：解绑会级联删除该邮箱同步来的全部往来邮件，必须二次确认 */}
+        {/* 解绑确认弹窗：只停止同步，已同步的往来邮件保留 */}
         {confirming ? (
           <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-black/30 p-5" style={{ animation: "fade-in 160ms ease-out" }}>
             <div className="w-full max-w-[320px] rounded-xl bg-white p-4 shadow-[0_24px_64px_-24px_rgba(16,24,40,0.4)]" style={{ animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)" }}>
               <div className="text-[13.5px] font-semibold text-content-emphasis">解绑 {confirming.email}？</div>
               <p className="mt-1.5 text-[12px] leading-5 text-neutral-600">
                 {confirming.mailCount
-                  ? `将同时删除已同步的 ${confirming.mailCount} 封往来邮件，且不可恢复。`
+                  ? `将停止自动同步；已同步的 ${confirming.mailCount} 封往来邮件会保留，可随时重新绑定。`
                   : "解绑后将停止自动同步该邮箱。"}
               </p>
               <div className="mt-3 flex justify-end gap-2">

@@ -220,8 +220,9 @@ model MailAccount {
 /// 套磁往来邮件（按导师聚合为对话流）
 model AdvisorMail {
   id          Int         @id @default(autoincrement())
-  accountId   Int
-  account     MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// 来源邮箱账号；解绑后置空，历史信件本身保留
+  accountId   Int?
+  account     MailAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   advisorId   Int
   advisor     Advisor     @relation(fields: [advisorId], references: [id], onDelete: Cascade)
   /// out = 我发出的，in = 对方发来的

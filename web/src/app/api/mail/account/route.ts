@@ -42,12 +42,17 @@ export async function POST(request: Request) {
   return Response.json({ ok: true, account });
 }
 
-/** 解绑：DELETE ?id=N */
+/** 解绑：DELETE ?id=N —— 只停同步，历史往来信件保留（accountId 置空） */
 export async function DELETE(request: Request) {
   const id = Number(new URL(request.url).searchParams.get("id"));
   if (!Number.isInteger(id)) {
     return Response.json({ ok: false, error: "bad id" }, { status: 400 });
   }
-  await prisma.mailAccount.delete({ where: { id } }).catch(() => {});
+  await prisma
+    .$transaction([
+      prisma.advisorMail.updateMany({ where: { accountId: id }, data: { accountId: null } }),
+      prisma.mailAccount.delete({ where: { id } }),
+    ])
+    .catch(() => {});
   return Response.json({ ok: true });
 }

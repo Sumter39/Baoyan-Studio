@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, ExternalLink, Folder, Loader2, MailPlus, Paperclip, Pencil, RefreshCw, Search, Send, X } from "lucide-react";
+import { Download, ExternalLink, Folder, Loader2, MailPlus, Paperclip, Pencil, PenLine, RefreshCw, Search, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { MailBind } from "@/components/mail-bind";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover } from "@/components/ui/popover";
 import { FileTypeIcon } from "@/components/file-type-icon";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { FilePreview } from "@/components/file-preview";
 import type { AdvisorRow } from "@/lib/advisors";
 import { QUOTE_MARK, QUOTE_START, splitQuoted } from "@/lib/mail-quote";
-import { cn } from "@/lib/utils";
+import { cn, fmtSize } from "@/lib/utils";
 
 type MailMsg = {
   id: number;
@@ -168,7 +169,7 @@ function Quote({
         out ? "bg-white/60 hover:bg-white/85" : "bg-bg-subtle hover:bg-bg-emphasis",
       )}
     >
-      {html !== undefined ? (
+      {html?.trim() ? (
         <div className={cn("break-words text-content-subtle [&_blockquote]:m-0 [&_div]:m-0 [&_p]:m-0", !open && "line-clamp-2")}>
           <span dangerouslySetInnerHTML={{ __html: html }} />
         </div>
@@ -356,7 +357,7 @@ function Body({
   onOpen,
 }: {
   text: string;
-  html: string;
+  html?: string;
   out: boolean;
   quoteName: string;
   quoteTarget?: number | null;
@@ -466,7 +467,6 @@ export function MailPanel({
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const ATTACH_MAX_TOTAL = 45 * 1024 * 1024;
 
-  const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
   // 正文自适应高度：随内容生长到约 8 行封顶，切换对话/清空后回缩
   const resizeDraft = () => {
@@ -692,7 +692,7 @@ export function MailPanel({
 
         {/* 对话流：浅灰聊天区。overscroll-contain 挡住滚动链，滚到头不会带动外层页面；细滚动条见 chat-scroll */}
         <div ref={scrollRef} className="chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain bg-bg-subtle px-5 pb-8 pt-4">
-          {hasAccount === false ? (
+          {hasAccount === false && !mails?.length ? (
             <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-200 bg-white px-3 py-6 text-center">
               <span className="text-[12.5px] text-neutral-500">绑定邮箱后，往来套磁信自动归到导师名下</span>
               <button
@@ -767,7 +767,7 @@ export function MailPanel({
                               {m.body || m.html ? (
                                 <Body
                                   text={m.body}
-                                  html={m.html}
+                                  html={m.html?.trim() ? m.html : undefined}
                                   out={out}
                                   quoteName={quoteName}
                                   quoteTarget={quoteTarget}
@@ -827,12 +827,16 @@ export function MailPanel({
           <div className="shrink-0 border-t border-neutral-100 bg-white px-3 py-2.5">
             {/* 一体化输入卡片：主题与正文共用外框，聚焦时边框加深并带轻阴影 */}
             <div className="rounded-lg border border-border-subtle bg-white transition-[border-color,box-shadow] duration-200 focus-within:border-neutral-400 focus-within:shadow-[0_1px_6px_rgba(0,0,0,0.06)]">
-              <input
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="主题（留空则按档案与线程自动生成）"
-                className="h-8 w-full border-0 border-b border-neutral-100 bg-transparent px-2.5 text-[12px] text-content-default outline-none placeholder:text-neutral-300"
-              />
+              {/* 主题：铅笔常显 + hover 浅底，让「可改」一眼可辨 */}
+              <label className="group flex h-8 cursor-text items-center border-b border-neutral-100 transition-colors hover:bg-neutral-50/70 focus-within:bg-neutral-50">
+                <PenLine size={11} className="ml-2.5 shrink-0 text-neutral-300 transition-colors group-hover:text-neutral-500 group-focus-within:text-neutral-600" />
+                <input
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  placeholder="主题（留空则按档案与线程自动生成）"
+                  className="h-full w-full min-w-0 border-0 bg-transparent pl-2 pr-2.5 text-[12px] text-content-default outline-none placeholder:text-neutral-300"
+                />
+              </label>
               <textarea
                 ref={draftRef}
                 value={draft}
@@ -845,27 +849,34 @@ export function MailPanel({
             {pendingAtt.length ? (
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {pendingAtt.map((a) => (
-                  <span
-                    key={a.key}
-                    title={a.error ?? undefined}
-                    style={{ animation: a.error ? "att-shake 240ms ease-out, att-in 160ms ease-out" : "att-in 160ms ease-out" }}
-                    className={cn(
-                      "flex max-w-[240px] items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
-                      a.error ? "border-red-200 bg-red-50 text-red-600" : "border-border-subtle bg-neutral-50 text-content-default",
-                    )}
-                  >
-                    <FileTypeIcon ext={a.name.includes(".") ? a.name.split(".").pop()! : ""} size={13} />
-                    <span className="truncate">{a.name}</span>
-                    <span className={cn("shrink-0", a.error ? "text-red-400" : "text-neutral-400")}>{fmtSize(a.size)}</span>
-                    {a.error ? <span className="shrink-0 text-red-500">{a.error}</span> : null}
-                    <button
-                      onClick={() => setPendingAtt(pendingAtt.filter((x) => x.key !== a.key))}
-                      title="移除"
-                      className="shrink-0 rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-700"
-                    >
-                      <X size={10} />
-                    </button>
-                  </span>
+                  <TooltipProvider key={a.key} delay={300}>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span
+                            style={{ animation: a.error ? "att-shake 240ms ease-out, att-in 160ms ease-out" : "att-in 160ms ease-out" }}
+                            className={cn(
+                              "flex max-w-[240px] cursor-default items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
+                              a.error ? "border-red-200 bg-red-50 text-red-600" : "border-border-subtle bg-neutral-50 text-content-default",
+                            )}
+                          />
+                        }
+                      >
+                        <FileTypeIcon ext={a.name.includes(".") ? a.name.split(".").pop()! : ""} size={13} className="shrink-0" />
+                        <span className="truncate">{a.name}</span>
+                        <span className={cn("shrink-0", a.error ? "text-red-400" : "text-neutral-400")}>{fmtSize(a.size)}</span>
+                        {a.error ? <span className="shrink-0 text-red-500">{a.error}</span> : null}
+                        <button
+                          onClick={() => setPendingAtt(pendingAtt.filter((x) => x.key !== a.key))}
+                          title="移除"
+                          className="shrink-0 rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-700"
+                        >
+                          <X size={10} />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">{a.error ?? a.name}</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
                 ))}
               </div>
             ) : null}
@@ -914,7 +925,8 @@ export function MailPanel({
                         groups.set(f.category, list);
                       }
                       return (
-                        <div className="w-72" style={{ animation: "picker-in 160ms ease-out" }}>
+                        <div className="w-max min-w-72 max-w-[440px]" style={{ animation: "picker-in 160ms ease-out" }}>
+                          {/* 动态宽度：随最长文件名伸缩，288~440px；超上限由行内截断 + tooltip 兜底 */}
                           <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border-subtle bg-white px-1.5 py-1">
                             <Search size={11} className="shrink-0 text-neutral-400" />
                             <input
@@ -929,6 +941,8 @@ export function MailPanel({
                               <div key={cat}>
                                 <div className="px-2 pb-0.5 pt-1.5 text-[10px] text-neutral-400">{cat}</div>
                                 {files.map((f) => (
+                                  <TooltipProvider key={f.id} delay={300}>
+                                  <Tooltip>
                                   <button
                                     key={f.id}
                                     onClick={async () => {
@@ -946,12 +960,15 @@ export function MailPanel({
                                     }}
                                     className="flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-[12px] transition-colors hover:bg-neutral-100"
                                   >
-                                    <span className="flex min-w-0 items-center gap-1.5">
+                                    <TooltipTrigger render={<span className="flex min-w-0 cursor-default items-center gap-1.5" />}>
                                       <FileTypeIcon ext={f.ext} size={13} />
                                       <span className="min-w-0 truncate text-content-default">{f.name}</span>
-                                    </span>
+                                    </TooltipTrigger>
                                     <span className="shrink-0 text-[10px] text-neutral-400">{fmtSize(f.size)}</span>
                                   </button>
+                                    <TooltipContent side="top">{f.name}</TooltipContent>
+                                  </Tooltip>
+                                </TooltipProvider>
                                 ))}
                               </div>
                             ))}

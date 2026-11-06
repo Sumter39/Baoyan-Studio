@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
 import { existsSync, readFileSync, writeFileSync } from "fs";
-import { join } from "path";
 
-const SECRET_FILE = join(process.cwd(), process.env.MAIL_SECRET_FILE ?? "../data/.mail-secret");
+import { dataProfile } from "@/lib/data-profile";
+
+const SECRET_FILE = dataProfile.secretFile;
 
 /** 授权码加密密钥：首次调用时生成并落盘（不进 git） */
 function secretKey(): Buffer {
@@ -20,10 +21,19 @@ export function encryptSecret(plain: string): string {
 }
 
 export function decryptSecret(payload: string): string {
-  const [iv, enc, tag] = payload.split(".");
-  const decipher = createDecipheriv("aes-256-gcm", secretKey(), Buffer.from(iv, "base64"));
-  decipher.setAuthTag(Buffer.from(tag, "base64"));
-  return Buffer.concat([decipher.update(Buffer.from(enc, "base64")), decipher.final()]).toString("utf8");
+  // 未填写授权码 / 密文损坏（换了密钥文件）时返回空串，交给调用方提示重新授权，
+  // 不要抛异常把整个页面渲染打断
+  if (!payload) return "";
+  const parts = payload.split(".");
+  if (parts.length !== 3) return "";
+  const [iv, enc, tag] = parts;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", secretKey(), Buffer.from(iv, "base64"));
+    decipher.setAuthTag(Buffer.from(tag, "base64"));
+    return Buffer.concat([decipher.update(Buffer.from(enc, "base64")), decipher.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
 }
 
 /** 按邮箱域名推导 IMAP 配置；未识别的域名让用户手填 */
