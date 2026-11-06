@@ -1,10 +1,16 @@
+import { connection } from "next/server";
 import { PageHeader } from "@/components/kit";
 import { prisma } from "@/lib/prisma";
 import { EXP_GRID } from "@/lib/grids";
 import { ExperienceAddButton, ExperienceRow } from "@/components/lib-rows";
 import { DragRows } from "@/components/drag-rows";
 
+// 页面读本地数据库并按当前时间计算，改为请求时渲染
+export const instant = false;
+
 export default async function ExperiencePage() {
+  // 依赖当前时间与本地数据库：按请求渲染，避免构建期预渲染出快照
+  await connection();
   const [experiences, awards] = await Promise.all([
     prisma.experience.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),
     prisma.award.findMany({ orderBy: { id: "asc" } }),

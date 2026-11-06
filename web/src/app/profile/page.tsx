@@ -1,10 +1,16 @@
+import { connection } from "next/server";
 import Link from "next/link";
 import { Award, ChevronRight, FileText } from "lucide-react";
 import { IconTrophy } from "@/components/icons";
 import { prisma } from "@/lib/prisma";
 import { ProfileForm } from "./profile-form";
 
+// 页面读本地数据库并按当前时间计算，改为请求时渲染
+export const instant = false;
+
 export default async function ProfilePage() {
+  // 依赖当前时间与本地数据库：按请求渲染，避免构建期预渲染出快照
+  await connection();
   const profile = await prisma.profile.findFirst();
   const [experiences, awards] = await Promise.all([
     prisma.experience.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),

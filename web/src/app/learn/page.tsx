@@ -1,6 +1,9 @@
 import { BookOpen } from "lucide-react";
 import { PageHeader, Panel } from "@/components/kit";
 
+// 页面读本地数据库并按当前时间计算，改为请求时渲染
+export const instant = false;
+
 export const metadata = { title: "课程学习 · 保研 Studio" };
 
 export default function LearnPage() {

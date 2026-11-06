@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { TargetDetail } from "@/components/target-detail";
@@ -9,6 +10,8 @@ export default async function TargetDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  // 读本地数据库、依赖「今天」计算：按请求渲染
+  await connection();
   const { id } = await params;
   const targetId = Number(id);
   if (!targetId) notFound();

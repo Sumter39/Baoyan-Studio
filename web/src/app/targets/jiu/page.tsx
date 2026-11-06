@@ -1,7 +1,10 @@
+import { connection } from "next/server";
 import { TargetChannelView } from "@/components/target-channel-view";
 
 export const instant = false;
 
-export default function JiuPage() {
+export default async function JiuPage() {
+  // 视图内部读本地数据库并按当前时间排序：按请求渲染
+  await connection();
   return <TargetChannelView channel="九推" />;
 }

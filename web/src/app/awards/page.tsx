@@ -1,10 +1,16 @@
+import { connection } from "next/server";
 import { PageHeader } from "@/components/kit";
 import { prisma } from "@/lib/prisma";
 import { AWARD_GRID } from "@/lib/grids";
 import { AwardAddButton, AwardRow } from "@/components/lib-rows";
 import { DragRows } from "@/components/drag-rows";
 
+// 页面读本地数据库并按当前时间计算，改为请求时渲染
+export const instant = false;
+
 export default async function AwardsPage() {
+  // 依赖当前时间与本地数据库：按请求渲染，避免构建期预渲染出快照
+  await connection();
   const [awards, materials] = await Promise.all([
     prisma.award.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),
     prisma.material.findMany({
