@@ -1,8 +1,7 @@
 import fs from "node:fs/promises";
-import path from "node:path";
 
-import { UPLOAD_ROOT } from "@/lib/files";
 import { prisma } from "@/lib/prisma";
+import { resolveStored } from "@/lib/stored-path";
 
 const TYPES: Record<string, string> = {
   pdf: "application/pdf",
@@ -37,8 +36,8 @@ export async function GET(req: Request) {
   const att = list[index];
   if (!att) return new Response("not found", { status: 404 });
 
-  const abs = path.resolve(path.join(process.cwd(), att.storedPath));
-  if (!abs.startsWith(path.resolve(UPLOAD_ROOT))) {
+  const abs = resolveStored(att.storedPath);
+  if (!abs) {
     return new Response("forbidden", { status: 403 });
   }
 

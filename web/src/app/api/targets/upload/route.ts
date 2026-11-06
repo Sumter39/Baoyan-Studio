@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { UPLOAD_ROOT } from "@/lib/files";
 import { prisma } from "@/lib/prisma";
+import { toStoredPath } from "@/lib/stored-path";
 
 /** 给某个专业的某一项校别材料（或该专业的散件）上传文件 */
 export async function POST(request: Request) {
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
       name: file.name,
       ext,
       size: file.size,
-      storedPath: path.relative(process.cwd(), abs).replace(/\\/g, "/"),
+      storedPath: toStoredPath(abs),
       // 新附件追加到同组末尾
       sortOrder:
         ((

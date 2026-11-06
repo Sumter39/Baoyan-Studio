@@ -1,10 +1,10 @@
 "use server";
 
 import fs from "node:fs/promises";
-import path from "node:path";
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { resolveStored } from "@/lib/stored-path";
 
 const str = (fd: FormData, key: string, fallback = "") =>
   (fd.get(key) as string | null)?.trim() ?? fallback;
@@ -316,8 +316,8 @@ export async function deleteTargetFile(id: number, targetId: number) {
   if (!id) return;
   const row = await prisma.targetFile.findUnique({ where: { id } });
   if (row?.storedPath) {
-    const abs = path.join(process.cwd(), row.storedPath);
-    await fs.rm(abs, { force: true }).catch(() => {});
+    const abs = resolveStored(row.storedPath);
+    if (abs) await fs.rm(abs, { force: true }).catch(() => {});
   }
   await prisma.targetFile.delete({ where: { id } });
   revalidatePath(`/targets/${targetId}`);

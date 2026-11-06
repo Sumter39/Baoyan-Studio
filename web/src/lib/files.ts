@@ -7,15 +7,15 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { dataProfile } from "@/lib/data-profile";
 import { prisma } from "@/lib/prisma";
+import { resolveStored, toStoredPath } from "@/lib/stored-path";
 
 const execFileAsync = promisify(execFile);
 
-// 存储在 Next 项目目录之外，避免 Turbopack 文件监听扫描上传文件（Word 转换的临时文件会导致 panic）
-export const UPLOAD_ROOT = path.resolve(
-  process.cwd(),
-  process.env.UPLOAD_DIR ?? "../data/uploads",
-);
+// 上传根由数据档案决定（real / mock 各自一份），仍在 Next 项目目录之外，
+// 避免 Turbopack 文件监听扫描上传文件（Word 转换的临时文件会导致 panic）
+export const UPLOAD_ROOT = dataProfile.uploadRoot;
 const MAX_LEN = 60;
 const PY = process.env.PYMUPDF_PYTHON ?? "D:\\Code_Software\\anaconda3\\python.exe";
 
@@ -205,9 +205,10 @@ export async function deriveGroup(
   if (!source || !source.storedPath) throw new Error("缺少源文件");
 
   const ext = source.ext;
-  const srcAbs = path.join(process.cwd(), source.storedPath);
+  const srcAbs = resolveStored(source.storedPath);
+  if (!srcAbs) throw new Error("源文件路径非法");
   const results: DeriveResult = { pdf: false, images: 0 };
-  const toRel = (x: string) => path.relative(process.cwd(), x).replace(/\\/g, "/");
+  const toRel = toStoredPath;
 
   // pdf 行去重：历史 bug 会堆积无路径占位行，只保留一条（优先有文件的），其余占位行删除
   const pdfRows = await prisma.material.findMany({
@@ -229,7 +230,8 @@ export async function deriveGroup(
   });
   for (const row of oldDerived) {
     if (row.kind !== "image") continue;
-    if (row.storedPath) await fs.rm(path.join(process.cwd(), row.storedPath), { force: true });
+    const stale = resolveStored(row.storedPath);
+    if (stale) await fs.rm(stale, { force: true });
   }
   await prisma.material.deleteMany({
     where: { category, group, kind: "image" },
@@ -243,7 +245,7 @@ export async function deriveGroup(
     // 已有 PDF 且与当前源一致（未标过期）→ 直接复用它出图，不重复跑一遍 Word
     const reusable =
       oldPdf?.storedPath && !oldPdf.stale && oldPdf.hash === sourceHash
-        ? path.join(process.cwd(), oldPdf.storedPath)
+        ? (resolveStored(oldPdf.storedPath) ?? "")
         : "";
 
     if (reusable && (await exists(reusable))) {
@@ -277,8 +279,9 @@ export async function deriveGroup(
         }
         return results;
       }
-      if (oldPdf?.storedPath && oldPdf.storedPath !== toRel(tmpAbs)) {
-        await fs.rm(path.join(process.cwd(), oldPdf.storedPath), { force: true });
+      const oldPdfAbs = resolveStored(oldPdf?.storedPath);
+      if (oldPdfAbs && oldPdfAbs !== path.resolve(tmpAbs)) {
+        await fs.rm(oldPdfAbs, { force: true });
       }
       const outAbs = path.join(dir, `${group}.pdf`);
       await fs.rm(outAbs, { force: true });
@@ -337,7 +340,7 @@ export async function deriveGroup(
       results.images = n;
       for (let i = 1; i <= n; i++) {
         const name = `${group}_image-${String(i).padStart(2, "0")}.png`;
-        const relImg = path.relative(process.cwd(), path.join(dir, name)).replace(/\\/g, "/");
+        const relImg = toStoredPath(path.join(dir, name));
         const st = await fs.stat(path.join(dir, name));
         await prisma.material.create({
           data: {
@@ -375,7 +378,7 @@ export async function uploadAsGroup(category: string, file: File) {
   const buffer = Buffer.from(await file.arrayBuffer());
   await fs.writeFile(abs, buffer);
   const hash = sha256(buffer);
-  const rel = path.relative(process.cwd(), abs).replace(/\\/g, "/");
+  const rel = toStoredPath(abs);
 
   // 新组排到最前
   const minOrder = await prisma.material.aggregate({
@@ -415,16 +418,15 @@ export async function replaceSource(category: string, group: string, file: File)
   if (!source) throw new Error("组不存在");
 
   // 删除旧源文件（扩展名可能变化）
-  if (source.storedPath) {
-    await fs.rm(path.join(process.cwd(), source.storedPath), { force: true });
-  }
+  const oldAbs = resolveStored(source.storedPath);
+  if (oldAbs) await fs.rm(oldAbs, { force: true });
 
   const fileName = sourceFileName(group, ext);
   const abs = path.join(dir, fileName);
   const buffer = Buffer.from(await file.arrayBuffer());
   await fs.writeFile(abs, buffer);
   const hash = sha256(buffer);
-  const rel = path.relative(process.cwd(), abs).replace(/\\/g, "/");
+  const rel = toStoredPath(abs);
 
   await prisma.material.update({
     where: { id: source.id },
@@ -512,9 +514,7 @@ export async function renameGroup(category: string, oldGroup: string, newRaw: st
           ? `${newGroup}.pdf`
           : `${newGroup}_image-${String(row.pageNo).padStart(2, "0")}.png`;
     // 占位行（无文件）保持空路径
-    const rel = row.storedPath
-      ? path.relative(process.cwd(), path.join(newDir, name)).replace(/\\/g, "/")
-      : "";
+    const rel = row.storedPath ? toStoredPath(path.join(newDir, name)) : "";
     await prisma.material.update({
       where: { id: row.id },
       data: {

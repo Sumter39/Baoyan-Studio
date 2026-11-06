@@ -7,6 +7,7 @@ import sanitizeHtml from "sanitize-html";
 import { prisma } from "@/lib/prisma";
 import { UPLOAD_ROOT } from "@/lib/files";
 import { decryptSecret } from "@/lib/mail-crypto";
+import { toStoredPath } from "@/lib/stored-path";
 
 export type SyncResult = {
   ok: boolean;
@@ -118,7 +119,7 @@ function addrEmail(a: { address?: string | null } | undefined): string {
   return a?.address?.toLowerCase() ?? "";
 }
 
-/** 保存附件到 data/uploads/advisor-mail/，返回清单条目（storedPath 为 cwd 相对路径，与 TargetFile 约定一致） */
+/** 保存附件到 <上传根>/advisor-mail/，返回清单条目（storedPath 为相对上传根的 key） */
 export async function saveAttachment(att: {
   filename?: string | false;
   contentType?: string;
@@ -129,12 +130,13 @@ export async function saveAttachment(att: {
   const stored = `${randomUUID()}.${ext}`;
   const dir = join(UPLOAD_ROOT, "advisor-mail");
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, stored), att.content);
+  const fileAbs = join(dir, stored);
+  writeFileSync(fileAbs, att.content);
   return {
     name,
     ext,
     size: att.content.length,
-    storedPath: `../data/uploads/advisor-mail/${stored}`,
+    storedPath: toStoredPath(fileAbs),
   };
 }
 

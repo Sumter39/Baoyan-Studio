@@ -1,8 +1,7 @@
 import fs from "node:fs/promises";
-import path from "node:path";
 
-import { UPLOAD_ROOT } from "@/lib/files";
 import { prisma } from "@/lib/prisma";
+import { resolveStored } from "@/lib/stored-path";
 
 const TYPES: Record<string, string> = {
   pdf: "application/pdf",
@@ -30,8 +29,9 @@ export async function GET(req: Request) {
   const row = await prisma.material.findUnique({ where: { id } });
   if (!row?.storedPath) return new Response("not found", { status: 404 });
 
-  const abs = path.resolve(path.join(process.cwd(), row.storedPath));
-  if (!abs.startsWith(path.resolve(UPLOAD_ROOT))) {
+  const abs = resolveStored(row.storedPath);
+  // 只允许读存储根目录里的文件
+  if (!abs) {
     return new Response("forbidden", { status: 403 });
   }
   let buf: Buffer;
