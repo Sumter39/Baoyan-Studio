@@ -24,19 +24,19 @@
 
 | 档案 · 全字段自动保存的事实库 | 材料库 · 12 类文件夹与文件管线 |
 |---|---|
-| ![档案](docs/assets/profile.png) | ![材料库](docs/assets/materials.png) |
+| [![档案](docs/assets/profile.png)](https://raw.githubusercontent.com/Sumter39/Baoyan-Studio/main/docs/assets/profile.png) | [![材料库](docs/assets/materials.png)](https://raw.githubusercontent.com/Sumter39/Baoyan-Studio/main/docs/assets/materials.png) |
 
 | 院校 · 三批次投递与进度 | 导师 · 三级聚合与套磁状态 |
 |---|---|
-| ![院校](docs/assets/targets.png) | ![导师](docs/assets/advisors.png) |
+| [![院校](docs/assets/targets.png)](https://raw.githubusercontent.com/Sumter39/Baoyan-Studio/main/docs/assets/targets.png) | [![导师](docs/assets/advisors.png)](https://raw.githubusercontent.com/Sumter39/Baoyan-Studio/main/docs/assets/advisors.png) |
 
 | 往来信 · IMAP 双向自动同步 | AI 中心 · 消耗统计与趋势 |
 |---|---|
-| ![往来信](docs/assets/advisors-mail.png) | ![AI 统计](docs/assets/ai-stats.png) |
+| [![往来信](docs/assets/advisors-mail.png)](https://raw.githubusercontent.com/Sumter39/Baoyan-Studio/main/docs/assets/advisors-mail.png) | [![AI 统计](docs/assets/ai-stats.png)](https://raw.githubusercontent.com/Sumter39/Baoyan-Studio/main/docs/assets/ai-stats.png) |
 
 | 文书 · 按事实库拼装草稿 | |
 |---|---|
-| ![文书](docs/assets/statement.png) | |
+| [![文书](docs/assets/statement.png)](https://raw.githubusercontent.com/Sumter39/Baoyan-Studio/main/docs/assets/statement.png) | |
 
 ## ✨ 功能一览
 
@@ -58,10 +58,12 @@
 cd web
 npm install
 
-# 2. 配置环境（web/.env）
-DATABASE_URL="file:../data/app.db"
-UPLOAD_DIR="../data/uploads"
-MAIL_SECRET_FILE="../data/.mail-secret"
+# 2. 选数据源：项目根目录 .env 里只改这一行
+#    DATA_DIR="data"          真实数据（data/）
+#    DATA_DIR="data_mock"     演示数据（data_mock/）
+#    DATA_DIR="D:/tmp/exp"    绝对路径也行，想加几套都行
+#    三件套（app.db / uploads / .mail-secret）自动在该目录下派生
+#    改完重启 dev server 生效
 #    AI 功能另需在「模型管理」页配置服务商与密钥
 
 # 3. 初始化数据库（空库起步）
@@ -87,10 +89,10 @@ data/
 ```
 
 - 整目录已被 `.gitignore` 排除，**永不进版本库**；
-- 数据库只存相对路径，文件本体一律落 `data/uploads/`；
+- 数据库只存相对路径，文件本体一律落 `<数据根>/uploads/`；
 - 敏感字段（邮箱授权码、服务商 API Key）密文入库，密钥单独存放；
 - 全部计算与存储发生在本机，无遥测、无云端依赖；
-- 存储路径均支持环境变量覆盖（`DATABASE_URL` / `UPLOAD_DIR` / `MAIL_SECRET_FILE`），示例用的虚构数据另放在独立的 `data_mock/`。
+- **数据源只改一个词**：项目根 `.env` 里的 `DATA_DIR`（写目录本身，相对项目根或绝对路径都行），dev 与提交包读同一份同名文件；换演示数据把它改成 `data_mock` 即可，三件套（`app.db` / `uploads` / `.mail-secret`）整体跟着走。**没有任何默认值兜底**：缺 `DATA_DIR` 或目录不存在都会直接报错停下。`src/lib/data-profile.ts` 统一解析，`src/lib/stored-path.ts` 统一处理新旧两代 `storedPath`。
 
 ## 🧭 Roadmap
 
