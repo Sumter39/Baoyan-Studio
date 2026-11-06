@@ -121,6 +121,9 @@ export function folderGroupCounts(
   for (const r of rows) {
     const key = folderOf(r.category)?.key;
     if (!key) continue;
+    // 与 FolderView 的展示口径保持一致：没有 group 的行不构成一个可见的组，
+    // 否则侧栏会显示「有 N 个」而正文里什么都看不到
+    if (!r.group) continue;
     const id = `${key}\u0000${r.group}`;
     if (seen.has(id)) continue;
     seen.add(id);

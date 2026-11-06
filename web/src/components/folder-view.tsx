@@ -25,9 +25,10 @@ import {
 import { toast } from "sonner";
 import { DocxPreview } from "@/components/docx-preview";
 import { DocPreview } from "@/components/doc-preview";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useCardDrag } from "@/lib/use-card-drag";
-import type { FolderDef } from "@/lib/folders";
+import { FOLDERS, type FolderDef } from "@/lib/folders";
 
 export type FileRow = {
   id: number;
@@ -85,6 +86,18 @@ type JobSnapshot = {
   imageBase?: number;
 };
 
+/** 位置记忆：进入材料库且 URL 未指定文件夹时，恢复上次所在文件夹（没来过则到第一个） */
+export function FolderMemory() {
+  const router = useRouter();
+  useEffect(() => {
+    const last = localStorage.getItem("materials-folder");
+    const hit = FOLDERS.find((f) => f.key === last);
+    router.replace(`/materials?open=${hit ? hit.key : FOLDERS[0].key}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
 export function FolderView({
   folder,
   files,
@@ -93,6 +106,11 @@ export function FolderView({
   files: FileRow[];
 }) {
   const router = useRouter();
+
+  // 位置记忆：所在文件夹落盘，供下次进入恢复
+  useEffect(() => {
+    localStorage.setItem("materials-folder", folder.key);
+  }, [folder.key]);
 
   const grouped = files.filter((f) => f.group);
 
@@ -430,9 +448,11 @@ export function FolderView({
 
   /** 单张组卡片内容（列表与拖拽浮层共用） */
   function cardInner(group: string, rows: FileRow[]) {
-    const source = rows.find((r) => r.kind === "source");
+    // 兜底：历史/导入数据可能没写 kind=source（例如只有一行 image），
+    // 取不到源文件就退化为组内第一行，否则整组在正文里消失（侧栏计数却还算着它）
+    const source = rows.find((r) => r.kind === "source") ?? rows[0];
     if (!source) return null;
-    const derived = rows.filter((r) => r.kind !== "source");
+    const derived = rows.filter((r) => r.id !== source.id);
     // 优先取有文件的 pdf 行，避免历史占位行干扰
     const pdf =
       derived.find((r) => r.kind === "pdf" && r.stored) ??
@@ -780,14 +800,19 @@ export function FolderView({
             {/* 头部 */}
             <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border-subtle px-4">
               <FileText size={15} className="shrink-0 text-neutral-500" />
-              <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-content-emphasis">
-                {preview.name}
-                {"via" in preview && preview.via ? (
-                  <span className="ml-2 text-[11px] font-normal text-neutral-400">
-                    {preview.via}
-                  </span>
-                ) : null}
-              </span>
+              <Tooltip>
+                <TooltipTrigger
+                  render={<span className="min-w-0 flex-1 cursor-default truncate text-[13.5px] font-medium text-content-emphasis" />}
+                >
+                  {preview.name}
+                  {"via" in preview && preview.via ? (
+                    <span className="ml-2 text-[11px] font-normal text-neutral-400">
+                      {preview.via}
+                    </span>
+                  ) : null}
+                </TooltipTrigger>
+                <TooltipContent side="top">{preview.name}</TooltipContent>
+              </Tooltip>
               {preview.kind === "pdf" || preview.kind === "doc" ? (
                 <a
                   href={`${fileUrl(preview.id)}&dl=1`}
@@ -863,7 +888,12 @@ export function FolderView({
               </span>
               <div className="min-w-0">
                 <div className="text-[14px] font-semibold text-content-emphasis">删除文件组</div>
-                <div className="truncate text-[12px] text-neutral-500">{confirmDelete.group}</div>
+                <Tooltip>
+                  <TooltipTrigger render={<div className="cursor-default truncate text-[12px] text-neutral-500" />}>
+                    {confirmDelete.group}
+                  </TooltipTrigger>
+                  <TooltipContent side="top">{confirmDelete.group}</TooltipContent>
+                </Tooltip>
               </div>
             </div>
             <p className="mt-3 text-[12.5px] leading-5 text-neutral-600">
@@ -923,12 +953,14 @@ function FileLine({
   onDownloadEach?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-neutral-50">
-      <Icon size={13} className="shrink-0 text-neutral-400" />
-      <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-neutral-900">
-        {name}
-        {suffix ? <span className="text-neutral-400"> · {suffix}</span> : null}
-      </span>
+    <TooltipProvider delay={300}>
+      <Tooltip>
+        <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-neutral-50">
+          <Icon size={13} className="shrink-0 text-neutral-400" />
+          <TooltipTrigger render={<span className="min-w-0 flex-1 cursor-default truncate text-[13px] leading-5 text-neutral-900" />}>
+            {name}
+            {suffix ? <span className="text-neutral-400"> · {suffix}</span> : null}
+          </TooltipTrigger>
       {preview || download || onDownloadEach ? (
         <span className="flex shrink-0 items-center gap-0.5">
           {preview ? (
@@ -984,6 +1016,9 @@ function FileLine({
           <span className="text-[12px] tabular-nums text-neutral-400">{fmtSize(size)}</span>
         ) : null}
       </span>
-    </div>
+      </div>
+        <TooltipContent side="top">{name}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
