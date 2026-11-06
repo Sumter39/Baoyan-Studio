@@ -62,6 +62,24 @@ export function AdvisorBoard({
   const [cleared, setCleared] = useState<Set<number>>(() => new Set());
   /** AI 分析草稿确认面板 */
   const [aiOpen, setAiOpen] = useState(false);
+
+  // 位置记忆：恢复上次正对的导师（并展开其学校/学院分组），切走再回来不丢位置
+  useEffect(() => {
+    const raw = localStorage.getItem("advisors-selected");
+    if (!raw) return;
+    const adv = advisors.find((a) => a.id === Number(raw));
+    if (!adv || !adv.email) return;
+    setMailId(adv.id);
+    const s = schoolLabel(adv.school);
+    const c = collegeLabel(adv.college);
+    setOpenSchools((prev) => new Set(prev).add(s));
+    setOpenColleges((prev) => new Set(prev).add(`${s}/${c}`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (mailId !== null) localStorage.setItem("advisors-selected", String(mailId));
+  }, [mailId]);
   const mailFor = mailId === null ? null : (advisors.find((a) => a.id === mailId) ?? null);
 
   // 抽屉底部 AI 助手块与本页的联动：打开草稿面板 / 分析完成后刷新并弹出面板 /
