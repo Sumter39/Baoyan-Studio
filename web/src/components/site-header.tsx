@@ -47,12 +47,12 @@ function Title({ fallback, fixedIcon }: { fallback: string; fixedIcon?: IconComp
   const [hovered, setHovered] = useState(false);
   return (
     <h1
-      className="flex min-w-0 items-center gap-2 text-lg font-semibold leading-7 text-content-emphasis"
+      className="flex min-w-0 items-center gap-2 text-[15px] font-semibold leading-none text-content-emphasis"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
     >
       {Icon ? (
-        <Icon className="size-[18px] shrink-0 text-neutral-700" data-hovered={hovered} />
+        <Icon className="size-4 shrink-0 text-neutral-700" data-hovered={hovered} />
       ) : null}
       {folder?.name ?? fallback}
     </h1>
@@ -61,6 +61,8 @@ function Title({ fallback, fixedIcon }: { fallback: string; fixedIcon?: IconComp
 
 export function SiteHeader() {
   const pathname = usePathname();
+  // 页头隐藏但不卸载：instant 导航的 ViewTransition 边界下条件返回 null 会触发 React 19.2 的静态标记内部报错
+  const hidden = pathname.startsWith("/profile");
   // 详情页的标题读数据（学校批次），由页面挂载时写入；SSR 阶段恒为 null
   const override = useSyncExternalStore(subscribePageTitle, getPageTitle, () => null);
   const isDetail = /^\/targets\/\d+$/.test(pathname);
@@ -79,11 +81,14 @@ export function SiteHeader() {
   const icon = shown ? shown.icon : base ? ROUTE_ICONS[base] : undefined;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border-subtle bg-neutral-100 lg:bg-white">
+    <header
+      aria-hidden={hidden}
+      className={`mb-2 rounded-xl border border-border-subtle bg-white px-4 py-2 ${hidden ? "hidden" : ""}`}
+    >
       <div
-        className={`@container/page mx-auto flex w-full items-center justify-between gap-4 px-3 sm:h-16 lg:px-6 ${
+        className={`@container/page mx-auto flex w-full items-center justify-between gap-4 px-3 lg:px-6 h-11 ${
           isWideRoute(pathname) ? "max-w-[1600px]" : "max-w-screen-xl"
-        } h-12`}
+        }`}
       >
           <div className="flex min-w-0 items-center gap-4">
             <button
@@ -95,7 +100,7 @@ export function SiteHeader() {
               <IconSidebar className="size-4" />
             </button>
             <div className="flex min-w-0 items-center gap-2">
-              <Suspense fallback={<h1 className="min-w-0 text-lg font-semibold leading-7 text-content-emphasis">{title}</h1>}>
+              <Suspense fallback={<h1 className="min-w-0 text-[15px] font-semibold leading-none text-content-emphasis">{title}</h1>}>
                 <Title fallback={title} fixedIcon={icon} />
               </Suspense>
             </div>

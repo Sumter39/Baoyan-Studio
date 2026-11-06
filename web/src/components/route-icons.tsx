@@ -1,14 +1,19 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ListChecks, MoreHorizontal, Sun } from "lucide-react";
+import { ListChecks, Mail, MoreHorizontal, Sun } from "lucide-react";
 import {
   dotsBounce,
   IconAdvisor,
+  IconBookFlip,
+  IconFolderFile,
   IconJiu,
   IconPre,
   IconSpark,
+  IconStore,
   IconTrophy,
+  IconUser,
   listCheckDraw,
+  mailFly,
   PulseIcon,
   sunSpin,
 } from "@/components/icons";
@@ -33,7 +38,12 @@ export function anim(I: LucideIcon, custom?: (svg: SVGSVGElement) => Animation[]
 
 /** 经历库 / 奖励库的标题图标（按路由段取） */
 export const ROUTE_ICONS: Record<string, IconComponent> = {
+  "/profile": IconUser,
+  "/materials": IconFolderFile,
+  "/targets": IconStore,
   "/advisors": IconAdvisor,
+  "/statement": anim(Mail, mailFly),
+  "/learn": IconBookFlip,
   "/experience": anim(ListChecks, listCheckDraw),
   "/awards": IconTrophy,
   "/ai": IconSpark,

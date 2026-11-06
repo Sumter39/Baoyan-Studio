@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -19,7 +20,14 @@ export const metadata: Metadata = {
   description: "把保研材料沉淀成一份事实库，按院校自动产出文书",
 };
 
+// 侧栏计数来自本地数据库、且按当前时间算「最近到点」，整棵树按请求渲染
+export const instant = false;
+
 export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // 侧栏计数与「最近到点」都依赖当前时间与本地数据库，静态预渲染会写出过期快照，
+  // 且在预渲染期访问当前时间会直接报 blocking-prerender-current-time，故改为请求时渲染
+  await connection();
+
   const [profile, materials, experienceCount, awardCount, targets, advisors, aiUnanalyzed, aiDrafts] = await Promise.all([
     prisma.profile.findFirst().catch(() => null),
     prisma.material
@@ -73,13 +81,16 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <AppSidebar name={profile?.name ?? "用户"} counts={counts} />
           <MailSyncHeartbeat />
 
-          {/* 主区：neutral-200 底 + 白色圆角内容层 */}
-          <div className="h-screen bg-neutral-200 lg:pb-2 lg:pr-2 lg:pt-2">
+          {/* 主区：neutral-200 底 + 白色圆角内容层；页头在滚动容器外常驻，内容只滚页头以下 */}
+          <div className="flex h-screen flex-col bg-neutral-200 lg:pb-2 lg:pl-0 lg:pr-2 lg:pt-2">
+            <div className="shrink-0 lg:pl-0">
+              <SiteHeader />
+            </div>
             {/* scrollbar-gutter 常驻：筛选/展开导致内容高度变化时滚动条出现消失不再推动整行内容 */}
-            <div className="relative h-full overflow-y-auto bg-neutral-100 pt-px [scrollbar-gutter:stable] lg:rounded-xl lg:bg-white">
-              <div className="flex min-h-full flex-col rounded-t-[inherit] bg-neutral-100 lg:bg-white">
-                <SiteHeader />
-                <div className="flex-1 rounded-t-[inherit] bg-white pt-3 lg:pt-5">
+            <div data-scroll-root className="relative min-h-0 flex-1 overflow-y-auto rounded-xl bg-neutral-100 [scrollbar-gutter:stable] lg:bg-white">
+              {/* h-full 给后代一个确定高度的百分比链（AI 文书工作台靠它撑满）；长内容自然溢出由外层滚动 */}
+              <div className="flex h-full flex-col bg-white">
+                <div className="flex-1 bg-white">
                   <ContentShell>{children}</ContentShell>
                 </div>
               </div>

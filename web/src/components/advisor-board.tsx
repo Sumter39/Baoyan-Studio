@@ -507,10 +507,10 @@ export function AdvisorBoard({
       />
       </div>
 
-      {/* 右侧对话栏：fixed 钉在视口（top 94 = 页头底缘，左缘 = 列表列右缘 + gap，底/右随视口留 8px），
+      {/* 右侧对话栏：fixed 钉在视口（top 77 = 页头卡底缘 69 + mb-2 8，左缘 = 列表列右缘 + gap，底/右随视口留 8px），
           页面滚动只滚左侧列表，对话栏与撰写栏纹丝不动；左缘 700 = 列表定宽 340 + 左侧 344 + 间距 16 */}
       {mailFor ? (
-        <div className="fixed bottom-2 top-[94px] left-[700px] right-2 z-20 mx-auto hidden w-full max-w-[780px] lg:block">
+        <div className="fixed bottom-2 top-[77px] left-[700px] right-2 z-20 mx-auto hidden w-full max-w-[780px] lg:block">
           <MailPanel
             advisor={mailFor}
             onEdit={() => setEditor({ mode: "edit", row: mailFor })}
