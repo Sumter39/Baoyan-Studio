@@ -524,7 +524,7 @@ export function ProfileForm({ profile }: { profile: ProfileData }) {
 
   // 滚动同步：广播当前可视分区，供侧栏抽屉高亮
   useEffect(() => {
-    const container = document.querySelector(".relative.h-full.overflow-y-auto");
+    const container = document.querySelector("[data-scroll-root]");
     if (!container) return;
     const ids = ["basic", "education", "studyWork", "archive", "family", "scores", "honors"];
     const update = () => {
@@ -534,11 +534,27 @@ export function ProfileForm({ profile }: { profile: ProfileData }) {
         const el = document.getElementById(id);
         if (el && el.getBoundingClientRect().top - top <= 140) current = id;
       }
-      window.dispatchEvent(new CustomEvent("profile:section", { detail: current }));
+      window.dispatchEvent(new CustomEvent("profile:section", { detail: { id: current, source: "spy" } }));
     };
     update();
+    // 带 hash 进入（如 /profile#honors）时浏览器先跳到位，NavPanel 可能还没监听——补两拍确保首帧高亮
+    requestAnimationFrame(update);
+    const t = setTimeout(update, 250);
     container.addEventListener("scroll", update, { passive: true });
-    return () => container.removeEventListener("scroll", update);
+    // 位置记忆：无 hash 进入时滚回上次所在分区（瞬时定位，不走平滑动画）
+    if (!window.location.hash) {
+      const last = localStorage.getItem("profile-anchor");
+      const el = last ? document.getElementById(last) : null;
+      if (el) {
+        const margin = parseFloat(getComputedStyle(el).scrollMarginTop || "0") || 0;
+        const root = container as HTMLElement;
+        root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - margin;
+      }
+    }
+    return () => {
+      clearTimeout(t);
+      container.removeEventListener("scroll", update);
+    };
   }, []);
   const [pending, startTransition] = useTransition();
   const [savedAt, setSavedAt] = useState<string | null>(null);

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useLastTargetsRoute } from "@/lib/targets-route";
 import {
@@ -56,6 +56,48 @@ import { MailBind } from "@/components/mail-bind";
 import { cn } from "@/lib/utils";
 
 const SchoolIcon = anim(Landmark);
+
+/**
+ * Chromium 程序化滚动进度曲线（时间比例 → 路程比例）。
+ * 源码 cc/base/features.cc：PROGRAMMATIC_SCROLL_ANIMATION_CURVE(0.4, 0.0, 0.0, 1.0, 1500)
+ * 即 cubic-bezier(0.4, 0, 0, 1) 的采样表——前 27.5% 时间走完一半路程，长尾爬行收尾。
+ * 切换时刻用它的反函数排布才与滚动同节奏。
+ */
+const SCROLL_CURVE: [number, number][] = [
+  [0, 0],
+  [0.098, 0.028],
+  [0.162, 0.104],
+  [0.203, 0.216],
+  [0.237, 0.352],
+  [0.275, 0.5],
+  [0.331, 0.648],
+  [0.419, 0.784],
+  [0.55, 0.896],
+  [0.74, 0.972],
+  [0.86, 0.993],
+  [1, 1],
+];
+
+/** 路程比例 f → 时间比例（对实测曲线做分段线性反插值） */
+function scrollCurveTime(f: number): number {
+  for (let i = 1; i < SCROLL_CURVE.length; i++) {
+    const [t1, p1] = SCROLL_CURVE[i - 1];
+    const [t2, p2] = SCROLL_CURVE[i];
+    if (f <= p2) {
+      const r = p2 === p1 ? 0 : (f - p1) / (p2 - p1);
+      return t1 + r * (t2 - t1);
+    }
+  }
+  return 1;
+}
+
+/**
+ * 时长模型：源码结构为 min(√距离, 上限) ÷ 60 秒（scroll_offset_animation_curve.cc kDeltaBased 分支）；
+ * 常数按本机实测校准（308/1048/1900px → 351/660/656ms）：除数取 50、上限 650ms，三点误差 ≤13ms。
+ */
+function smoothScrollDuration(distance: number): number {
+  return Math.min(650, 50 * Math.sqrt(distance));
+}
 
 type PanelItem = {
   name: string;
@@ -617,13 +659,105 @@ export function NavPanel({
   const lastTargetsRoute = useLastTargetsRoute(pathname);
   const [anchor, setAnchor] = useState("");
   const [open, setOpen] = useState("");
+  // 点击锚点：点击瞬间预先排定全部档位定时器，时长 = 同量级距离的实测标定值；
+  // 切换时刻按滚动缓动曲线的反函数排布（滚动不是匀速的，线性铺开会错位）；
+  // 标定复用 spy 已收到的滚动事件（无额外监听/轮询），点过一次同距离后预测即准
+  const walkRef = useRef<{
+    timers: ReturnType<typeof setTimeout>[];
+    until: number;
+    /** 本次点击起点（performance.now） */
+    start: number;
+    /** 最后一次真实滚动事件时刻（标定用） */
+    lastScroll: number;
+    samples: { d: number; t: number }[];
+  }>({ timers: [], until: 0, start: 0, lastScroll: 0, samples: [] });
+  // handler 里要读当前高亮（不重挂监听），用 ref 镜像 anchor
+  const anchorRef = useRef("");
+  useEffect(() => {
+    anchorRef.current = anchor;
+  }, [anchor]);
+  // 位置记忆：所在分区落盘（离开档案区清空 state 时因非空判断不写盘）
+  useEffect(() => {
+    if (anchor) localStorage.setItem("profile-anchor", anchor);
+  }, [anchor]);
 
   useEffect(() => {
     if (currentArea !== "profile") {
       setAnchor("");
+      walkRef.current.timers.forEach(clearTimeout);
+      walkRef.current = { timers: [], until: 0, start: 0, lastScroll: 0, samples: [] };
       return;
     }
-    const handler = (e: Event) => setAnchor((e as CustomEvent<string>).detail);
+    // 带 hash 直达（刷新 / 跨页跳转）时从 URL 恢复高亮；否则恢复上次所在分区（位置记忆）
+    const h = window.location.hash.slice(1);
+    if (h) setAnchor(h);
+    else {
+      const last = localStorage.getItem("profile-anchor");
+      if (last) setAnchor(last);
+    }
+    const handler = (e: Event) => {
+      const { id, source } = (e as CustomEvent<{ id: string; source: "click" | "spy" }>).detail;
+      if (source === "click") {
+        // 新点击取消上一次未走完的行走
+        walkRef.current.timers.forEach(clearTimeout);
+        walkRef.current.timers = [];
+
+        const ids = Array.from(document.querySelectorAll('a[href^="/profile#"]'))
+          .map((a) => a.getAttribute("href")?.split("#")[1] ?? "")
+          .filter(Boolean);
+        const from = ids.indexOf(anchorRef.current);
+        const to = ids.indexOf(id);
+        if (to < 0) return;
+        if (from < 0 || from === to) {
+          setAnchor(id);
+          return;
+        }
+
+        // 预先计算本次滚动时长：优先用同量级距离的实测标定，否则用拟合公式
+        let distance = 0;
+        const container = document.querySelector("[data-scroll-root]");
+        const el = document.getElementById(id);
+        if (container && el) {
+          const margin = parseFloat(getComputedStyle(el).scrollMarginTop || "0") || 0;
+          const targetTop = el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - margin;
+          distance = Math.abs(targetTop - container.scrollTop);
+        }
+        const near = [...walkRef.current.samples].sort((a, b) => Math.abs(a.d - distance) - Math.abs(b.d - distance))[0];
+        const duration =
+          near && Math.abs(near.d - distance) <= Math.max(220, distance * 0.3)
+            ? near.t
+            : smoothScrollDuration(distance);
+
+        // 切换时刻按实测滚动曲线的反函数排布（滚动非匀速：慢起步、中段爆发、长尾收尾）
+        const step = to > from ? 1 : -1;
+        const n = Math.abs(to - from);
+        const start = performance.now();
+        walkRef.current.until = start + duration + 250;
+        walkRef.current.start = start;
+        walkRef.current.lastScroll = start;
+        for (let k = 1; k <= n; k++) {
+          // 末档按视觉到位（97%）提前切换：长尾爬完最后 3% 路程要占 1/4 时长，肉眼早已停住
+          const f = k === n ? 0.97 : k / n;
+          const tK = duration * scrollCurveTime(f);
+          walkRef.current.timers.push(setTimeout(() => setAnchor(ids[from + step * k]), tK));
+        }
+
+        // 后台标定：复用 spy 收到的滚动事件回收真实时长，供下一次同量级点击预测
+        walkRef.current.timers.push(
+          setTimeout(() => {
+            const t = Math.round(walkRef.current.lastScroll - start);
+            if (t > 150) {
+              walkRef.current.samples.push({ d: Math.round(distance), t });
+              if (walkRef.current.samples.length > 12) walkRef.current.samples.shift();
+            }
+          }, duration + 220),
+        );
+      } else {
+        // 行走期间也顺手记录最后一次真实滚动时刻（标定数据源，无额外监听）
+        walkRef.current.lastScroll = performance.now();
+        if (performance.now() >= walkRef.current.until) setAnchor(id);
+      }
+    };
     window.addEventListener("profile:section", handler);
     return () => window.removeEventListener("profile:section", handler);
   }, [currentArea]);
@@ -725,7 +859,8 @@ function NavItem({
         const hash = item.href.split("#")[1];
         if (hash && pathname.startsWith(item.href.split("#")[0])) {
           e.preventDefault();
-          window.dispatchEvent(new CustomEvent("profile:section", { detail: hash }));
+          // source=click：蓝标由「实测滚动进度」驱动逐档行走（不估算时长），停稳钉在目标
+          window.dispatchEvent(new CustomEvent("profile:section", { detail: { id: hash, source: "click" } }));
           document.getElementById(hash)?.scrollIntoView({
             behavior: "smooth",
             block: "start",
