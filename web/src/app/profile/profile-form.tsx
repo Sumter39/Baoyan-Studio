@@ -362,13 +362,12 @@ function EditableTable<T extends Record<string, string>>({
   onChange: () => void;
 }) {
   const [rows, setRows] = useState<T[]>(defaultValue);
-  const mounted = useRef(false);
+  // 用引用比较识别真实编辑：StrictMode 下 effect 双执行，ref 布尔守卫会把第二次 mount 误判成编辑
+  const prevRows = useRef<T[]>(defaultValue);
 
   useEffect(() => {
-    if (!mounted.current) {
-      mounted.current = true;
-      return;
-    }
+    if (prevRows.current === rows) return;
+    prevRows.current = rows;
     onChange();
     // onChange 每次渲染都是新引用，故意不进依赖，只跟随 rows 变化
     // eslint-disable-next-line react-hooks/exhaustive-deps
