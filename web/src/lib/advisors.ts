@@ -15,8 +15,6 @@ export const ADVISOR_STAGES = [
 ] as const;
 export type AdvisorStage = (typeof ADVISOR_STAGES)[number]["key"];
 
-export const ADVISOR_TITLES = ["教授", "副教授", "研究员", "助理教授", "讲师", "其他"] as const;
-
 /** 招生情况与进度分开：名额是对方的客观状态，进度是我的动作 */
 export const RECRUITING = [
   { key: "明确招生", tone: "emerald" },

@@ -7,6 +7,19 @@ import { cn } from "@/lib/utils";
 
 export type DropdownSection = { label: string; options: string[] };
 
+/** 级联里上一级未选时的死框：空置 + 虚线灰底，与可用的下拉框明显区分 */
+export function LockedSlot() {
+  return (
+    <div
+      title="先选择上一级"
+      className="flex h-9 w-full cursor-not-allowed items-center rounded-md border border-dashed border-neutral-300 bg-neutral-100"
+    />
+  );
+}
+
+/** 键控选项：显示 label、提交 value（如导师按 id 选择）；纯字符串 = label/value 相同 */
+export type DropdownOption = string | { value: string; label: string };
+
 /** 值的一级前缀（如「论文 · 专利 · 竞赛/xxx」里的分类） */
 const leafOf = (v: string) => (v.includes("/") ? v.slice(v.indexOf("/") + 1) : v);
 
@@ -22,15 +35,18 @@ export function Dropdown({
   options = [],
   placeholder,
   disabled,
+  invalid,
   onChange,
   sections,
   searchable,
   allowCustom,
 }: {
   value: string;
-  options?: string[];
+  options?: readonly DropdownOption[];
   placeholder: string;
   disabled?: boolean;
+  /** 必填校验未过的冒红边框 */
+  invalid?: boolean;
   onChange: (v: string) => void;
   /** 级联目录；传入时忽略 options，值为「一级/末级」 */
   sections?: DropdownSection[];
@@ -40,6 +56,7 @@ export function Dropdown({
   allowCustom?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const opts = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
   const [active, setActive] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   /** 二级面板右侧放不下时翻到左侧 */
@@ -105,7 +122,7 @@ export function Dropdown({
 
   // 选中值完整显示「一级/末级」，与「对应奖励」的 奖励库/名称 保持同一种写法；
   // 二级面板内部只显示末级（分类已在上一级选过）
-  const text = value;
+  const text = opts.find((o) => o.value === value)?.label ?? value;
 
   /** 点框内任意位置开合；长按 500ms 选取值文本并写入剪贴板（拖动选取不触发开合） */
   const valueTextRef = useRef<HTMLSpanElement>(null);
@@ -157,7 +174,8 @@ export function Dropdown({
     <div ref={ref} className="relative min-w-0 flex-1">
       <div
         className={cn(
-          "flex h-9 w-full items-center justify-between gap-1 rounded-md border border-border-subtle bg-white px-2 text-[13px]",
+          "flex h-9 w-full items-center justify-between gap-1 rounded-md border bg-white px-2 text-[13px]",
+          invalid && !disabled ? "border-red-400" : "border-border-subtle",
           disabled
             ? "cursor-not-allowed bg-neutral-50 text-neutral-400"
             : "cursor-pointer text-content-default",
@@ -195,7 +213,7 @@ export function Dropdown({
 
       {open && cascade ? (
         <div className="absolute left-0 top-full z-50 mt-1 flex items-start">
-          <div className="max-h-60 w-max min-w-[168px] overflow-y-auto rounded-md border border-border-subtle bg-white py-1 shadow-lg">
+          <div className="max-h-60 w-max min-w-[168px] overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white py-1 shadow-lg">
             {sections!.map((sec) => (
               <button
                 key={sec.label}
@@ -221,7 +239,7 @@ export function Dropdown({
             <div
               ref={subRef}
               className={cn(
-                "max-h-60 w-64 overflow-y-auto rounded-md border border-border-subtle bg-white py-1 shadow-lg",
+                "max-h-60 w-64 overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white py-1 shadow-lg",
                 flip ? "absolute right-full top-0 mr-1" : "ml-1",
               )}
             >
@@ -250,7 +268,7 @@ export function Dropdown({
         <div
           data-options-panel
           className={cn(
-            "absolute inset-x-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border border-border-subtle bg-white shadow-lg",
+            "absolute inset-x-0 top-full z-50 mt-1 max-h-60 overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white shadow-lg",
             // 可搜索面板不留顶部内边距：sticky 元素被限制在容器内容区内，
             // 若有 padding-top，滚动时选项会从边框与搜索框之间的缝隙里露出来
             searchable ? "pb-1" : "py-1",
@@ -267,27 +285,27 @@ export function Dropdown({
               />
             </div>
           ) : null}
-          {options
-            .filter((o) => !query || o.toLowerCase().includes(query.toLowerCase()))
+          {opts
+            .filter((o) => !query || o.label.toLowerCase().includes(query.toLowerCase()))
             .map((o) => (
               <button
-                key={o}
+                key={o.value}
                 type="button"
                 onClick={() => {
-                  onChange(o);
+                  onChange(o.value);
                   setOpen(false);
                 }}
-                title={o || undefined}
-                data-selected={o === value}
+                title={o.label || undefined}
+                data-selected={o.value === value}
                 className={cn(
                   "block w-full cursor-pointer truncate px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-neutral-100",
-                  o === value ? "bg-blue-50 text-blue-700" : o === "" ? "text-neutral-400" : "text-content-default",
+                  o.value === value ? "bg-blue-50 text-blue-700" : o.value === "" ? "text-neutral-400" : "text-content-default",
                 )}
               >
-                {labelOf(o)}
+                {o.label === "" ? labelOf("") : o.label}
               </button>
             ))}
-          {allowCustom && query.trim() && !options.some((o) => o === query.trim()) ? (
+          {allowCustom && query.trim() && !opts.some((o) => o.value === query.trim()) ? (
             <button
               type="button"
               onClick={() => {
@@ -301,8 +319,8 @@ export function Dropdown({
           ) : null}
           {searchable &&
           !allowCustom &&
-          !options.some((o) => !query || o.toLowerCase().includes(query.toLowerCase())) ? (
-            <p className="px-2.5 py-1.5 text-[12px] text-neutral-400">没有匹配的专业</p>
+          !opts.some((o) => !query || o.label.toLowerCase().includes(query.toLowerCase())) ? (
+            <p className="px-2.5 py-1.5 text-[12px] text-neutral-400">没有匹配的选项</p>
           ) : null}
         </div>
       ) : null}

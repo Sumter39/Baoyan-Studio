@@ -42,13 +42,10 @@ import { cn } from "@/lib/utils";
 export function AdvisorBoard({
   advisors,
   today,
-  targets,
 }: {
   advisors: AdvisorRow[];
   /** YYYY-MM-DD，服务端给，避免客户端拿到和 SSR 不一致的日期 */
   today: string;
-  /** 院校卡片校名集合，补进左侧抽屉的学校清单 */
-  targets: { id: number; school: string }[];
 }) {
   const router = useRouter();
   const [, start] = useTransition();
@@ -58,10 +55,25 @@ export function AdvisorBoard({
   const [pending, setPending] = useState<AdvisorRow | null>(null);
   /** 右侧对话栏正对着哪位导师（始终从最新列表里取，同步推进度后不串数据） */
   const [mailId, setMailId] = useState<number | null>(null);
+  /** AI 文书「放进发送框」带来的草稿（advisorId + 主题 + 正文，正文可带 HTML 格式） */
+  const [mailDraft, setMailDraft] = useState<{ advisorId: number; subject: string; body: string; html?: string } | null>(null);
   /** 本轮已用旗帜标记「已分析」的导师：角标立即清零，不等 router.refresh 回来 */
   const [cleared, setCleared] = useState<Set<number>>(() => new Set());
   /** AI 分析草稿确认面板 */
   const [aiOpen, setAiOpen] = useState(false);
+
+  // AI 文书「放进发送框」：跨页带来的草稿，打开对应对话并注入撰写栏
+  useEffect(() => {
+    const raw = sessionStorage.getItem("mail-draft");
+    if (!raw) return;
+    try {
+      const d = JSON.parse(raw) as { advisorId: number; subject: string; body: string; html?: string };
+      setMailId(d.advisorId);
+      setMailDraft(d);
+    } finally {
+      sessionStorage.removeItem("mail-draft");
+    }
+  }, []);
 
   // 位置记忆：恢复上次正对的导师（并展开其学校/学院分组），切走再回来不丢位置
   useEffect(() => {
@@ -248,7 +260,7 @@ export function AdvisorBoard({
   const unanalyzedPill = (extra?: string) => (
     <button
       onClick={() => setStage(stage === "unanalyzed" ? "" : "unanalyzed")}
-      title="有未分析来信"
+      title="未读来信"
       className={cn(
         "flex h-8 items-center justify-between gap-2 whitespace-nowrap rounded-lg border text-[12px] transition-colors duration-200",
         mailFor ? "px-2.5" : "px-2",
@@ -460,7 +472,7 @@ export function AdvisorBoard({
                                 e.stopPropagation();
                                 setEditor({ mode: "new", school: g.name, college: c.name });
                               }}
-                              title="在这个学院新增导师"
+                              title="新增"
                               className="ml-auto flex size-6 items-center justify-center rounded text-neutral-400 opacity-0 transition-all hover:bg-white hover:text-neutral-800 group-hover/col:opacity-100"
                             >
                               <Plus size={13} />
@@ -502,9 +514,8 @@ export function AdvisorBoard({
       {editor ? (
         <AdvisorEditor
           state={editor}
-          schools={[...new Set([...all.map((g) => g.name), ...targets.map((t) => t.school)])].filter(
-            (x) => x && x !== "未填学校",
-          )}
+          schools={[...new Set(all.map((g) => g.name))].filter((x) => x && x !== "未填学校")}
+          colleges={Object.fromEntries(all.map((g) => [g.name, g.colleges.map((c) => c.name)]))}
           onSaved={({ school, college }) => {
             const s = schoolLabel(school);
             const c = collegeLabel(college);
@@ -525,15 +536,17 @@ export function AdvisorBoard({
       />
       </div>
 
-      {/* 右侧对话栏：fixed 钉在视口（top 77 = 页头卡底缘 69 + mb-2 8，左缘 = 列表列右缘 + gap，底/右随视口留 8px），
+      {/* 右侧对话栏：fixed 钉在视口（top 102 = 滚动区顶 78 + ContentShell 顶部留白 24，与工具行上缘对齐；
+          改 ContentShell 顶部留白必须联动改这个值。左缘 = 列表列右缘 + gap，底/右随视口留 8px），
           页面滚动只滚左侧列表，对话栏与撰写栏纹丝不动；左缘 700 = 列表定宽 340 + 左侧 344 + 间距 16 */}
       {mailFor ? (
-        <div className="fixed bottom-2 top-[77px] left-[700px] right-2 z-20 mx-auto hidden w-full max-w-[780px] lg:block">
+        <div className="fixed bottom-2 top-[102px] left-[700px] right-2 z-20 mx-auto hidden w-full max-w-[780px] lg:block">
           <MailPanel
             advisor={mailFor}
             onEdit={() => setEditor({ mode: "edit", row: mailFor })}
             onClose={() => setMailId(null)}
             onChanged={() => router.refresh()}
+            initialDraft={mailDraft}
           />
         </div>
       ) : null}
@@ -671,7 +684,7 @@ function AdvisorLine({
           </span>
         }
         summaryClass="shrink-0"
-        title="改老师意向"
+        title="改意向"
       >
         {(close) => (
           <div className="flex w-[168px] flex-col">
