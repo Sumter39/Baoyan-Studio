@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/site-header";
 import { ContentShell } from "@/components/content-shell";
 import { Toaster } from "@/components/ui/sonner";
 import { DevRouteWarmer } from "@/components/dev-route-warmer";
+import { TitleCards } from "@/components/title-cards";
 import { prisma } from "@/lib/prisma";
 import { folderGroupCounts } from "@/lib/folders";
 import { schoolRank } from "@/lib/advisors";
@@ -87,10 +88,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <SiteHeader />
             </div>
             {/* scrollbar-gutter 常驻：筛选/展开导致内容高度变化时滚动条出现消失不再推动整行内容 */}
-            <div data-scroll-root className="relative min-h-0 flex-1 overflow-y-auto rounded-xl bg-neutral-100 [scrollbar-gutter:stable] lg:bg-white">
-              {/* h-full 给后代一个确定高度的百分比链（AI 文书工作台靠它撑满）；长内容自然溢出由外层滚动 */}
+            <div data-scroll-root className="relative min-h-0 flex-1 overflow-y-auto scroll-inset-y rounded-xl bg-neutral-100 [scrollbar-gutter:stable] lg:bg-white">
+              {/* h-full 给后代一个确定高度的链（ContentShell 靠它撑满/居中）；min-h-0 保证工作台这类整屏应用不被内容撑破，滚动收进各栏内部 */}
               <div className="flex h-full flex-col bg-white">
-                <div className="flex-1 bg-white">
+                <div className="min-h-0 flex flex-1 flex-col bg-white">
                   <ContentShell>{children}</ContentShell>
                 </div>
               </div>
@@ -99,6 +100,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </div>
         {/* 全局 toast 出口（sonner）：同步/删除/复制提示都走这里 */}
         <Toaster position="top-center" richColors />
+        {/* 全站 title 悬停卡：原生 title 统一转成自定义浮动卡片（各板块按钮只写 title 即可） */}
+        <TitleCards />
         {/* dev 路由预热：首次启动后空闲时预编译全部页面，消除首次点击的编译延迟（仅 dev 生效） */}
         <DevRouteWarmer />
       </body>
