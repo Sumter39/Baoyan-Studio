@@ -26,9 +26,10 @@ _trash/
 .tmp/
 
 # ---- 本地工具状态 ----
-# playwright CLI 调试输出（根目录与 web/ 下都有）；WorkBuddy 助手本地记忆
+# playwright CLI 调试输出（根目录与 web/ 下都有）；WorkBuddy/ZCode 助手本地状态（记忆、计划稿）
 .playwright-cli/
 .workbuddy/
+.zcode/
 
 # ---- 第三方参考快照 ----
 # dub（partners.dub.co/programs 页面的本地复刻），仅作 UI/交互设计基准，不是本项目代码
@@ -51,4 +52,5 @@ docs/测试数据.md
 .env
 
 # ---- dev server 日志 ----
-web/.next-dev.log
+# 启动目录不同会落在根目录或 web/，按文件名统一忽略
+.next-dev.log
