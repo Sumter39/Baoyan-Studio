@@ -60,7 +60,7 @@ export function FilePreview({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto bg-neutral-100">
+        <div className="min-h-0 flex-1 overflow-auto scroll-inset-b bg-neutral-100">
           {image ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={url()} alt={file.name} className="mx-auto max-w-full" />

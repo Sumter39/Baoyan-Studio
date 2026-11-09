@@ -49,7 +49,7 @@ export function Popover({
       </button>
       {open ? (
         <div
-          className={`absolute z-40 rounded-lg border border-border-subtle bg-white p-1 shadow-[0_8px_24px_#00000014] ${
+          className={`absolute z-40 overflow-hidden rounded-lg border border-border-subtle bg-white p-1 shadow-[0_8px_24px_#00000014] ${
             side === "top" ? "bottom-full mb-1" : "top-full mt-1"
           } ${align === "left" ? "left-0" : "right-0"} ${panelClass ?? ""}`}
         >

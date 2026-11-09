@@ -39,7 +39,7 @@ export function DocxPreview({ src, className }: { src: string; className?: strin
   }, [src]);
 
   return (
-    <div className={cn("h-full overflow-auto bg-neutral-200 p-6", className)}>
+    <div className={cn("h-full overflow-auto scroll-inset-b bg-neutral-200 p-6", className)}>
       {state === "loading" ? (
         <div className="flex h-full items-center justify-center gap-2 text-[13px] text-neutral-500">
           <Loader2 size={14} className="animate-spin" />
