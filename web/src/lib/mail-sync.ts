@@ -92,8 +92,8 @@ function extractText(parsed: ParsedMail): string {
   return "";
 }
 
-/** 消毒邮件 HTML：只留结构与排版属性，剥掉脚本/图片/字体颜色等，供气泡安全渲染 */
-function sanitizeMailHtml(html: string): string {
+/** 消毒邮件 HTML：只留结构与排版属性，剥掉脚本/图片/字体颜色等，供气泡安全渲染（收信与发信共用） */
+export function sanitizeMailHtml(html: string): string {
   return sanitizeHtml(html, {
     allowedTags: [
       "p", "div", "span", "br", "b", "strong", "i", "em", "u", "s", "a",

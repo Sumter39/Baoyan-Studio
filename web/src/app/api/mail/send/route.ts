@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { firstSubject, replySubject, sendMail } from "@/lib/mail-send";
-import { saveAttachment } from "@/lib/mail-sync";
+import { saveAttachment, sanitizeMailHtml } from "@/lib/mail-sync";
 
 /** 硬编码软限制：防手抖与触发邮箱风控的保险丝 */
 const DAILY_OUT_LIMIT = 50;
@@ -43,6 +43,8 @@ export async function POST(req: Request) {
   const advisorId = Number(form.get("advisorId") ?? 0);
   const subject = String(form.get("subject") ?? "").trim();
   const body = String(form.get("body") ?? "").replace(/\r\n/g, "\n").trim();
+  // 撰写栏带来的富文本：服务端再消毒一次（与收件 HTML 同一白名单）才入库与外发
+  const html = body ? sanitizeMailHtml(String(form.get("html") ?? "")).slice(0, 100_000) : "";
   const files = form.getAll("attachments").filter((f): f is File => f instanceof File && f.size > 0);
   if (!Number.isInteger(advisorId) || advisorId <= 0) {
     return Response.json({ ok: false, error: "缺少 advisorId" }, { status: 400 });
@@ -130,6 +132,7 @@ export async function POST(req: Request) {
       to: advisor.email,
       subject,
       body,
+      html,
       inReplyTo: lastIn?.messageId ?? null,
       attachments: attachments.map(({ filename, content, contentType }) => ({ filename, content, contentType })),
     });
@@ -142,6 +145,7 @@ export async function POST(req: Request) {
         inReplyTo: lastIn?.messageId ?? "",
         subject,
         body,
+        html,
         attachments: attachments.length ? JSON.stringify(attachments.map((a) => a.saved)) : "[]",
         sentAt: new Date(),
         // 自己发的信无需 AI 分析，直接标记避免进「未分析」统计

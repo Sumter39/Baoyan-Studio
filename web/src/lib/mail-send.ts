@@ -24,10 +24,12 @@ export async function sendMail(options: {
   to: string;
   subject: string;
   body: string;
+  /** 消毒后的 HTML 正文；缺省时用转义纯文本兜底 */
+  html?: string | null;
   inReplyTo?: string | null;
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }): Promise<string> {
-  const { account, fromName, to, subject, body, inReplyTo, attachments } = options;
+  const { account, fromName, to, subject, body, html, inReplyTo, attachments } = options;
   const host = account.smtpHost || deriveSmtpHost(account.imapHost);
   if (!host) {
     throw new Error(`无法从 IMAP 地址（${account.imapHost}）推导 SMTP 服务器，请到邮箱设置补填`);
@@ -43,12 +45,14 @@ export async function sendMail(options: {
     from: `"${fromName}" <${account.email}>`,
     to,
     subject,
-    // 正文同时给纯文本与简单 HTML：面板/对方客户端各自取最合适的
+    // 正文同时给纯文本与 HTML：对方客户端各自取最合适的；HTML 优先用传入的富文本
     text: body,
-    html: `<div style="font-family:inherit;white-space:pre-wrap">${body
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")}</div>`,
+    html: html?.trim()
+      ? html
+      : `<div style="font-family:inherit;white-space:pre-wrap">${body
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")}</div>`,
     ...(inReplyTo ? { inReplyTo, references: inReplyTo } : {}),
     ...(attachments?.length ? { attachments } : {}),
   });
