@@ -377,7 +377,7 @@ function MajorCard({
         <span className="h-px flex-1 bg-gradient-to-r from-neutral-300/70 to-transparent" />
         <button
           onClick={() => (majorEmpty ? onDelete() : setConfirmDel(true))}
-          title="删除这个专业"
+          title="删除"
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-500"
         >
           <Trash2 size={13} />
@@ -766,7 +766,7 @@ export function TargetDetail({
             }
             className="h-9 rounded-md border-border-subtle pr-9 text-[12px] shadow-none"
           />
-          {target.link ? <LinkOpen href={target.link} title="打开报名系统" /> : null}
+          {target.link ? <LinkOpen href={target.link} title="报名系统" /> : null}
         </div>
       </div>
 

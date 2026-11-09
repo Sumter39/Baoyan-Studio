@@ -24,7 +24,7 @@ const ITEMS: {
   { area: "materials", href: "/materials", label: "材料库", Icon: IconWallet },
   { area: "targets", href: "/targets", label: "院校", Icon: IconStore },
   { area: "advisors", href: "/advisors", label: "导师", Icon: ROUTE_ICONS["/advisors"] },
-  { area: "chat", href: "/statement", label: "AI 对话", Icon: IconMsgs },
+  { area: "chat", href: "/statement", label: "AI 文书", Icon: IconMsgs },
   { area: "learn", href: "/learn", label: "课程学习", Icon: LearnIcon },
 ];
 
@@ -55,7 +55,7 @@ export function AppRail({
           <button
             type="button"
             onClick={onTogglePanel}
-            title="收起 / 展开侧栏"
+            title="侧栏"
             className="block cursor-pointer overflow-visible rounded-lg px-2 py-4 outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-black/50"
           >
             <span
@@ -97,10 +97,10 @@ export function AppRail({
               }}
               onPointerLeave={() => setHovered(null)}
               onClick={() => onNavigate?.(area)}
-              className={`relative flex w-14 flex-col items-center gap-1.5 rounded-lg py-2.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-black/50 ${
+              className={`relative flex w-14 flex-col items-center gap-1.5 rounded-lg border bg-transparent py-2.5 outline-none transition-[background-color,border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-black/50 ${
                 activeArea === area
-                  ? "bg-white"
-                  : "hover:bg-bg-inverted/5 active:bg-bg-inverted/10"
+                  ? "border-black/[0.06] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+                  : "border-transparent hover:bg-neutral-100 active:bg-neutral-100"
               }`}
             >
               <Icon
@@ -125,10 +125,10 @@ export function AppRail({
           }}
           onPointerLeave={() => setHovered(null)}
           onClick={() => onNavigate?.("ai")}
-          className={`flex w-14 flex-col items-center gap-1.5 rounded-lg py-2.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-black/50 ${
+          className={`flex w-14 flex-col items-center gap-1.5 rounded-lg border bg-transparent py-2.5 outline-none transition-[background-color,border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-black/50 ${
             activeArea === "ai"
-              ? "bg-white"
-              : "hover:bg-bg-inverted/5 active:bg-bg-inverted/10"
+              ? "border-black/[0.06] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+              : "border-transparent hover:bg-neutral-100 active:bg-neutral-100"
           }`}
         >
           <IconSpark

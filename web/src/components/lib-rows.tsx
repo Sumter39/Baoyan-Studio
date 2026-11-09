@@ -307,7 +307,7 @@ export function AwardRow({ a, sections }: { a: AwardData; sections: DropdownSect
           type="button"
           onClick={askRemove}
           disabled={deleting}
-          title="删除这条奖励"
+          title="删除"
           className="flex size-7 items-center justify-center justify-self-end rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
         >
           {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
@@ -315,7 +315,7 @@ export function AwardRow({ a, sections }: { a: AwardData; sections: DropdownSect
       </form>
       <ConfirmDialog
         open={confirming}
-        title="删除这条奖励"
+        title="删除"
         subtitle={a.content || "未命名奖励"}
         description="奖励名称、级别、等级、颁奖单位与材料证据将一并删除，此操作无法恢复。"
         busy={deleting}
@@ -414,7 +414,7 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
           {ongoing ? (
             <button
               type="button"
-              title="点击取消「至今」"
+              title="取消至今"
               onClick={() => {
                 setOngoing(false);
                 autosave();
@@ -429,7 +429,7 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
               <YMBoxes y={ey} m={em} onY={setEy} onM={setEm} />
               <button
                 type="button"
-                title="标记为持续至今"
+                title="至今"
                 onClick={() => {
                   setOngoing(true);
                   autosave();
@@ -455,7 +455,7 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
           type="button"
           onClick={askRemove}
           disabled={deleting}
-          title="删除这条经历"
+          title="删除"
           className="flex size-7 items-center justify-center justify-self-end rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
         >
           {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
@@ -463,7 +463,7 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
       </form>
     <ConfirmDialog
       open={confirming}
-      title="删除这条经历"
+      title="删除"
       subtitle={e.title || "未命名经历"}
       description="经历名称、时间、说明与关联的奖励引用将一并删除，此操作无法恢复。"
       busy={deleting}

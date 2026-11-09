@@ -302,7 +302,7 @@ export function AiDraftSheet({
                               {c.evidence ? (
                                 <button
                                   onClick={() => toggleEvidence(evKey)}
-                                  title="查看来信依据"
+                                  title="来信依据"
                                   className="flex size-5 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-neutral-100 hover:text-neutral-600"
                                 >
                                   <ChevronDown

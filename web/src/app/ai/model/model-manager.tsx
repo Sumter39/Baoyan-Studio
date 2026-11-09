@@ -482,7 +482,7 @@ function ProviderActions({
     <>
       <button
         onClick={() => setEditOpen(true)}
-        title="编辑服务商"
+        title="编辑"
         className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
       >
         <Pencil size={12} />
@@ -497,7 +497,7 @@ function ProviderActions({
       </button>
       <button
         onClick={() => setConfirmOpen(true)}
-        title="删除服务商"
+        title="删除"
         className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
       >
         <Trash2 size={12} />
