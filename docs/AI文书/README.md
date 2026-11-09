@@ -1,22 +1,29 @@
 # AI 文书（/statement）
 
-> 三栏文书工作台：场景 → 事实素材 → LLM 流式生成 → 事实锁校验 → 版本留痕。改名前为「AI 对话」（本地模板拼装时代）。
-
-## 已实现
-
-- **五个场景**：套磁信（选导师）/ 回复邮件（选导师 + 意图）/ 个人陈述（选院校）/ 面试介绍（时长）/ 推荐信（老师口吻）。左侧抽屉「场景」组深链直达对应场景（?scene=）。
-- **LLM 接入**：`feature:statement-doc` 走模型指派（模型管理页会多出该功能行）；`api/statement/generate` 流式输出（streamText → toTextStreamResponse），编辑区实时打字。
-- **事实素材注入**：Profile（含成绩摘要开关）+ 勾选的经历/荣誉 → `lib/statement.ts` 的 `factsBlock` 拼成【事实素材】段；提示词明确「素材里没有的一律不得出现」。
-- **事实锁**：生成完成后提取正文数字与素材数字比对，未溯源的数字以红色芯片列出（逐个「认可」入白名单）；有失败数字时保存不受阻但持续提示。
-- **版本留痕**：润色/扩写/重写前自动把当前稿压入版本历史；保存时当前稿入档（上限 20 版）；点版本回看内容。
-- **落库**：`StatementDoc`（scene/title/content/versions/facts + 目标/导师关联）；右栏文书清单点击载入、✕ 删除（确认弹窗）。
-- **导出**：复制全文 / 下载 .txt。
-- **回复邮件打通**：回复场景生成后「放进发送框」→ sessionStorage 携带草稿跳转导师页 → 对话面板自动打开并注入主题与正文（不直接发出，仍需确认）。
+> 三栏文书工作台：场景 → 事实素材 → LLM 流式生成 → 事实锁校验 → 版本图谱。
+> 数据模型：`StatementDoc`（scene/title/content/facts + 目标与导师关联 + headId/lastRestoredAt）+ `StatementCommit`（版本链）。
 
 ## 数据依赖
 
-`Profile`（含全部成绩字段）/ `Experience` / `Award` / `Target` / `Advisor` / `AdvisorMail`（回复场景的往来摘录）/ `StatementDoc`。
+`Profile` / `Experience` / `Award` / `Target` / `Advisor` / `AdvisorMail`（回复场景的往来摘录）/ `StatementDoc`。
+
+## 功能文档
+
+- [场景与会话](./场景与会话.md) —— 五场景、会话列表与默认落位
+- [生成与事实锁](./生成与事实锁.md) —— SSE 双流、思考流、[ASK]、事实素材注入、数字校验
+- [版本图谱](./版本图谱.md) —— commit 链、服务端 diff、恢复语义
+- [正文格式与导出](./正文格式与导出.md) —— 受约束 HTML、复制/下载、放进发送框
+
+## 组件分工
+
+`app/statement/editor.tsx` 编排三栏；`statement-sessions.tsx` 会话列表、`statement-params.tsx` 配置卡字段、`statement-composer.tsx` 指令输入框（附件以内嵌芯片插在光标处）、`statement-chat.tsx` 对话流与思考块、`statement-graph.tsx` 版本图谱弹窗。
 
 ## 提示词
 
 五场景模板在 `src/lib/ai-prompts.ts`（statement-*），事实素材块由 `lib/statement.ts` 的 `factsBlock` 构造——提示词与事实锁共用同一份素材文本。
+
+## 待实现（原「Agent 机制」方案余项）
+
+- `[ASK]` 文本协议升级为结构化载荷（消息 JSON 扩展 ask 字段，渲染对齐 AskUserQuestion：2~4 项、不允许 Other、一题一选/多选；现有单题场景向后兼容）。
+- 材料库检索工具：模型按需取材料而非全量注入（形态对齐 rag_search，底层与课程学习的 sqlite-vec / BGE 计划共用，二期再议）。
+- **不做的事**：文件编辑工具链（单文档场景，diff+版本已覆盖）、git 工具化（版本表即快照层）、自建网页搜索。若将来需要联网搜索（院校公开信息查询），走客户端编排：DeepSeek 官方 Search API（约 5 元/1000 次成功请求，需另注册充值）或智谱 `search_std`（0.01 元/次）——SiliconFlow 平台本身无服务端搜索工具（2026-11 查证）。

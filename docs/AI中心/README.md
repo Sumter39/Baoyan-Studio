@@ -1,33 +1,27 @@
-# AI 中心
+# AI 中心（/ai）
 
-> 侧栏底部（原「帮助」占位处），定位是**纯配置管理**：模型、密钥、提示词、消耗明细。
-> 具体的 AI 产物（对话、文书、套磁信）在各业务板块内联完成，AI 中心只管「引擎和油表」。
+> 侧栏底部（原「帮助」占位处），定位是**纯配置管理**：模型、密钥、提示词、消耗明细。具体的 AI 产物（文书、来信分析、对话）在各业务板块内联完成，这里只管「引擎和油表」。
+> 路由隔离四页：`/ai/model` 模型管理、`/ai/assign` 模型指派、`/ai/prompts` 提示词、`/ai/stats` 统计信息、`/ai/usage` 消耗明细（`/ai` 重定向到 `/ai/model`）。
 
-## 已实现
+## 模型层（lib/ai.ts）
 
-- **模型接入**：OpenAI 兼容协议（默认 SiliconFlow），**服务商与密钥前端可配**，**每个 AI 功能各自选模型**。
-  - `src/lib/ai.ts`：模型层统一入口。**服务商是实体**（`AiProvider`：名称 / 官网链接 / 接口地址 / API Key 密文，AES-256-GCM 复用 `.mail-secret` 密钥），模型条目 `AiModel`（**完整模型 id 即其身份**，`@@unique([providerId, model])` 同服务商不重复）必属一个服务商；功能 → 模型分配在 `AiSetting`（`feature:<key>` → `AiModel.id`）；`modelForFeature(feature)` 每次调用现读配置，**保存即生效**；**未分配返回 null，没有默认兜底**——调用方给出「未分配模型」的引导错误。来信分析提示词为三段式：已保存备注（防重复提取）+ 最近 3 封已分析回信（仅作背景）+ 全部未分析来信（无上限，正文先经 `splitQuoted`（lib/mail-quote.ts）剥掉回复嵌的原文引用再单封截 1600 字），字段与备注只从待分析段提取。
-  - `/api/ai/models`（POST：代理服务商 `GET /models`，按 providerId 或表单临时配置拉取）、`/api/ai/model-registry`（两级 CRUD：服务商 建改删 + 模型条目 建改删复制 + 功能分配 PUT；备注名重名自动加 (1)(2) 后缀；删服务商级联删其模型并清空相关分配；`/api/reorder` 支持 `aiProvider` / `aiModel` 拖动排序）。
-  - `POST /api/chat`：流式对话端点（`streamText` + `toUIMessageStreamResponse`），系统提示词在服务端组装，事实注入待接入数据库后在此扩展。
-  - `POST /api/ai/test`：连通性测试（最小请求，回传延迟与 token 用量）。
-- **路由隔离**（四个独立页面，`/ai` 重定向到 `/ai/model`）：
-  - `/ai/model` 模型管理（合并原「模型与密钥」+「功能模型」两页，表格交互参考同济 my-apikey）：三个区块从上到下——
-    - **服务商**：服务商 / 接口地址 / 密钥掩码展示 + 状态徽标（已配置=存库 / 环境变量 / 缺失）+「编辑」弹框（服务商预设 SiliconFlow/DeepSeek/自定义 + 接口地址 + 密钥留空不改，**点保存才生效**）+「测试连通」按钮（`test-button.tsx`）。
-    - **模型清单**（cc-switch 式**按服务商分组**的卡片）：组头 = 拖动把手（**可拖动排序**，落库 `/api/reorder` 的 `aiProvider`）+ 彩色首字头像 + 服务商名 + 蓝色接口链接 + 元信息（N 个模型 | 密钥 sk-…/未设密钥）+ **常显按钮**：「+ 添加模型」（就地弹出该服务商的模型列表，已添加的自动排除）、「✎ 编辑服务商」、「🗑 删除服务商」（级联确认）+ 折叠；组内子类 = 模型条目（**只显示完整模型 id**，功能色**指派功能**徽标，悬停出垃圾桶删除——没有编辑抽屉，选错删了重加，同服务商重复被路由与 `@@unique` 双重拦截）；右上「添加服务商」（描边）+ 搜索框，标题行有「N 条 · N 个服务商」。**「编辑服务商」抽屉** = 名称 / 官网链接（可空）/ API Key（带显隐切换，明文回填显示）/ API 请求地址（必填标红星），字段改动 **800ms 防抖自动保存**（底部「保存中…/已保存 HH:MM」状态行，关闭前未落库改动立即补存，无变化不重复写库）。
-    - `/ai/assign` **模型指派**（独立页，侧栏新图标 Waypoints）：每个 AI 功能一行——功能色点 + 名称 + **双下拉二级选择**（服务商 → 该服务商下的模型，完整 id 区分）+「取消指派」；指派即时生效，初始留空、右侧显「未指派」，未指派的功能调用时直接报「未分配模型」引导错误（无默认兜底）。连通测试不参与指派（不计入 token 统计）。
-    - `/ai/assign` **模型指派**（独立页，侧栏新图标 Waypoints）：每个 AI 功能一行——功能色点 + 名称 + **双下拉二级选择**（服务商 → 该服务商下的模型，完整 id 区分）+「取消指派」；指派即时生效，初始留空、右侧显「未指派」，未指派的功能调用时直接报「未分配模型」引导错误。图标动效按层级统一（除文件夹图标外全部有动效）：轨道 750ms、中间栏 700ms，幅度统一为整标脉冲 ≤1.18 / 元素位移 ≤3px；新增套磁信 mailFly、推荐信 fileLines、面试演练 bubblePop、模型指派 waypointsPulse 四个工厂；教育背景重写为「抛帽」（帽体弹起带旋转落定 + 流苏甩动）。共享下拉组件修了三个 bug：带吸顶搜索框的面板原来会把选中项滚到搜索框底下盖住，现改为手动对齐；面板顶部原有 4px 内边距会让滚动时选项从搜索框上方缝隙露出，可搜索面板已去顶边距（搜索框贴住面板顶）；外层是 label 时（AI 统计/明细的时间范围、功能、统计口径筛选）点框内文字，浏览器会把激活转发给 label 里第一个可交互后代（右侧箭头按钮），转发来的 click 与 pointerup 的开合相抵、面板开而又关——已在控件冒泡处 `preventDefault` 取消转发，点框内任意位置都能正常开合。字段标题不带括号说明、输入框无占位灰字。
-  - **图标动效**（`icons.tsx` 动画工厂，与 gaugeSwing / sunSpin 同一套 PulseIcon 悬停机制）：模型管理 `gearTurn`（齿轮转 90° + 中轴缩放 + 整体脉冲）、提示词 `scrollDraw`（文案行擦出 + 卷纸描线 + 整轴轻晃）、统计信息 `barsRise`（三根柱子错峰长出）、消耗明细 `coinsBounce`（两枚硬币先后弹跳）；侧栏轨 `IconSpark` 沿用原有星火动效。
-  - `/ai/prompts` 提示词：**只读**展示所有 AI 功能的提示词（`src/lib/ai-prompts.ts` 注册表）；每条卡片 = 「XXX / XXX / XXX」形式大标题 + 一句灰字功能概述 + id 徽标 + 模板全文（`{变量}` 高亮，分【字段】【备注】等小节）；单一事实源在代码库，路由用 `renderPrompt()` 渲染，**不支持在线修改**。
-  - `/ai/stats` 统计信息（结构、字体规格均对照同济 my-dashboard：**卡片标签 14px 深灰 #404040、大数字 30px 粗体、副文/单位 13px 中灰、卡片标题 17px 粗体且英文走 Times 衬线（`TITLE_FONT`，与同济一致）**；容器去 max-width 全宽铺满）：指标四格（调用次数 / Token 消耗 / 平均耗时 / 日均 Tokens；平均耗时、日均 Tokens 用 **ⓘ 圆圈感叹号 + 悬停深色气泡**（纯 CSS group-hover，气泡在 ⓘ 同高度右侧）；Token 消耗卡「输入+输出」副文仅在有拆分时显示）+ 卡下筛选行（时间范围、功能 = SelectFilter + 重置按钮）+ Token 趋势（**统计口径下拉在标题行**；**图表抽成客户端组件 `src/app/ai/trend-chart.tsx`**，同济 UsageTrend 全对齐：**逐点 circle 符号**（r=2）+ **x 轴线与网格线 #e5e5e5**（同济轴线同深浅，用我们的 border-subtle 基调）+ **面积仅总量模式**（平铺 fillOpacity 0.08，不再是渐变，分功能模式无面积）+ x 标签 MM-DD + 折线仍单调三次插值（ECharts smooth 的不过冲等价实现）+ 描线入场动画；**悬停 = axis 触发**：竖向指针线（#c9c9ce）+ **跟随气泡列出全系列值**（标题 MM-DD 灰字，每行「色点 + 系列名 + 粗体数值 + 单位」，按值降序，位置 transform 过渡 0.3s 平滑跟随、越界翻转，与 heat-calendar 同一套 place() 逻辑）+ **emphasis focus:"series"**（悬停某条线（透明宽描边捕获层）→ 其余系列 opacity 0.22 变淡）；服务端只算数值（labels/vals/max/split/unit），几何与交互全在客户端；空态画网格+x 轴线和 x 轴标签、左下「当前筛选范围暂无数据」；选「全部」且跨度 >45 天自动按周）+ 功能占比（卡片与趋势卡同网格行**等高**，内容纵向 flex：环图在剩余空间居中、图例贴底，余白不堆卡底；**客户端组件 `src/app/ai/donut-chart.tsx`**，同济 UsageDonut 全对齐：**段间 2px 白缝**（背景透出 = 白描边）、单段圆头、hover 加粗（`.donut-seg:hover` stroke-width 19）、**悬停环心切换该段明细**（色点+名称 / 粗体数值 / Token·占比 / 调用次数、输入·输出；输入输出为 0 时自动隐藏，数据来自 groupBy 补齐的 promptTokens/completionTokens/_count；卡片宽度放不下跟随气泡——必压环心数字，故用环心切换这一标准做法，离开恢复合计；趋势图/日历的跟随气泡不受影响）、环心默认 18px 合计数字（170px 渲染下≈22px 与同济一致），`<title>` 原生提示已删，空态两行）+ Token 活动（**本日历年 1–12 月全量**；**格子 flex-1 横向拉伸铺满整卡宽度**（同济同款扁宽格子 13px 高），月份标签行与格子行同构 flex-1 对齐、`min-w-0 + whitespace-nowrap` 溢出不截断；星期列一到日全标；**无粒度切换**（天/周/月三档与「N 年 1–12 月」标签已删，固定天粒度全年日历），悬停格子 = **客户端组件 `src/app/ai/heat-calendar.tsx`**（日历抽成 "use client"，服务端只传序列化格子数据）：**单个浮动 tooltip 跟随鼠标**（echarts 同款：位置 `transform` 过渡 0.3s ease-out，首次出现无过渡定位再淡入，越界自动翻转防溢出，内容「M月D日 **N** token / **M** 次」照抄同济 `UsageActivityHeat` chunk 的真实 echarts formatter，数字 `<b>` 同款加粗）；**格子悬停特效 = 一圈发光 + 微放大**（`globals.css` 的 `.heat-cell:hover`：scale 1.18 + box-shadow 双层，发光色由逐格注入的 `--cell-ring`/`--cell-glow` 决定——有数据的格子发绿光、空格子灰描边；同济原版格子无特效，这是用户点名要的替代方案），不受筛选影响）。图表动效 keyframes 在 `globals.css` 的 `@layer base`（heat-cell / heat-tip / chart-line / chart-rise / donut-seg）。原副标题与「统计说明」折叠块已删。
-  - `/ai/usage` 消耗明细（样式对照同济 model-usage，副标题已删）：白色圆角筛选容器条（时间范围 / 功能下拉 + **描边按钮「重置筛选」**（与统计信息页同款：白底圆角描边 h-9，不再是下划线链接））+ 「消耗记录」表卡（左标题右「共 N 条记录」；表头浅灰底深色字；时间↓排序可切换 / 功能带色点 / 模型纯文本 / 输入·输出·合计 Token / 耗时；「时间」「Token 合计」两列可点击排序，排序经 searchParams 服务端执行）+ 空态为纸箱插图 +「该时段暂无消耗记录」+ 超 100 条脚注。全宽布局（无 max-width），字号与统计信息页一致（标签 14px、表格 13.5px）。筛选 UI 统一为 `src/app/ai/select-filter.tsx`（**复用应用统一下拉框 `ui/dropdown.tsx`**，Dropdown 只收字符串选项、内部做 label↔key 互转，onChange 拼 URL 跳转），`filters.tsx` 只存选项定义。
-- **消耗记录埋点**：`AiUsage` 表每次模型调用记一条（feature / model / 输入输出与总 tokens / 耗时 / meta JSON）；埋点统一走 `src/lib/ai-usage.ts` 的 `recordAiUsage()`（记录失败只打日志不影响主流程），目前埋点：`advisor-analyze`（导师来信分析，按导师一次一条）、`chat`（AI 对话，`onFinish`）、`test`（连通测试）。功能配色 `AI_FEATURE_COLORS`：来信分析绿 / 对话蓝 / 连通测试琥珀。注意 SiliconFlow 对 DeepSeek-V4.1-Flash 只回 `totalTokens`（入/出拆分为 0），页面做了「—」与「模型仅回报总量」兼容展示。
-- **侧栏与顶栏**：`AreaKey` 新增 `"ai"`（真路由 `/ai/model` `/ai/prompts` `/ai/stats` `/ai/usage`，高亮按 pathname）；底部图标为自绘星火 `IconSpark`（主星弹出 + 小星闪烁）；顶栏四个子页各显其名（site-header 的 `AI_SUBS`，与院校批次页同理）。
-- **首个业务落地——导师来信分析**（详见 [导师](../导师/README.md) 的「AI 助手」节）：导师抽屉底部 AI 助手块 → 未分析来信批量结构化抽取（tool call 模式）→ 草稿确认面板（多选/全选、逐条可编辑、证据引用）→ 人工确认落库。
-- **踩坑记录**：SiliconFlow 的 openai-compatible 实现**不支持** json_schema 响应格式（`generateObject` 的 `structuredOutputs` 不可用），结构化输出一律走 `generateText` + `tool` + `toolChoice: "required"`；DeepSeek-V4.1-Flash 是推理型，单次抽取 8–25s，批量按导师分组 4 路并发。
+- OpenAI 兼容协议（默认 SiliconFlow），**服务商是实体**：`AiProvider`（名称/官网链接/接口地址/API Key 密文，AES-256-GCM 复用 `.mail-secret` 密钥）→ `AiModel`（**完整模型 id 即其身份**，`@@unique([providerId, model])` 同服务商不重复）必属一个服务商。
+- 功能 → 模型分配在 `AiSetting`（`feature:<key>` → 模型 id）；`modelForFeature(feature)` **每次调用现读配置，保存即生效；未分配返回 null，没有默认兜底**——调用方给出「未分配模型」的引导错误。
+- 功能注册表在 `lib/ai-features.ts`；提示词模板在 `lib/ai-prompts.ts`。`/ai/prompts` 页**只读**展示注册表（`renderPrompt()` 渲染，`{变量}` 高亮），**不支持在线修改**——单一事实源在代码库。
+
+## 功能文档
+
+- [模型与指派](./模型与指派.md) —— 服务商/模型 CRUD、连通测试、功能指派
+- [用量统计](./用量统计.md) —— AiUsage 埋点、统计页与明细页
+
+## 踩坑
+
+- SiliconFlow 的 openai-compatible 实现**不支持 json_schema 响应格式**（`generateObject` 的 `structuredOutputs` 不可用）——结构化输出一律 `generateText` + `tool` + `toolChoice: "required"`。
+- SiliconFlow 对 DeepSeek-V4.1-Flash 只回 `totalTokens`（入/出拆分为 0），页面做了「—」与「模型仅回报总量」兼容展示。
 
 ## 待实现
 
 - 事实注入：对话时从 Prisma 组装档案/经历/奖励事实进系统提示词；生成后抽取校验（事实锁）。
 - Agent 工具循环：结构化直查（Prisma 工具）+ `maxSteps`；AI 导入老师（粘贴文本/网页正文 → 结构化抽取 → 预填抽屉 → 人工确认落库）。
-- 知识库向量检索：非结构化材料文件走 `sqlite-vec`（建在现有 dev.db）；结构化数据一律 Prisma 直查，不走向量。
+- 知识库向量检索：非结构化材料文件走 `sqlite-vec`（建在现有库）；结构化数据一律 Prisma 直查，不走向量。
 - 全局开关：各板块 AI 功能启停。
