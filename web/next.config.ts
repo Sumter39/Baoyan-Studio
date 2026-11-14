@@ -1,4 +1,17 @@
+import os from "node:os";
+import type { NetworkInterfaceInfo } from "node:os";
 import type { NextConfig } from "next";
+
+// dev 允许来源：动态收集本机全部 IPv4。校园网 DHCP 天天换 IP（100.77.224.18 用一天就作废），
+// 热点固定 137.1，写死名单会过期，动态收集一劳永逸
+const devOrigins = [
+  "127.0.0.1",
+  "localhost",
+  ...Object.values(os.networkInterfaces())
+    .flat()
+    .filter((info): info is NetworkInterfaceInfo => !!info && String(info.family) === "IPv4" && !info.internal)
+    .map((info) => info.address),
+];
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -24,7 +37,7 @@ const nextConfig: NextConfig = {
       "./.scratch/**",
     ],
   },
-  allowedDevOrigins: ["127.0.0.1", "localhost"],
+  allowedDevOrigins: devOrigins,
   // 纯跳转走 Next 层重定向（真 307）；放在页面里 redirect() 会被流式渲染成
   // 「HTML + meta refresh」，首屏要多等 1 秒
   async redirects() {
