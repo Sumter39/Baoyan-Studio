@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader2, MailPlus, Pencil, RefreshCw, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { MailBind } from "@/components/mail-bind";
 import { FilePreview } from "@/components/file-preview";
 import { MailCompose } from "@/components/mail-compose";

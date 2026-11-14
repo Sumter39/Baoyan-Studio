@@ -24,7 +24,7 @@ const ITEMS: {
   { area: "materials", href: "/materials", label: "材料库", Icon: IconWallet },
   { area: "targets", href: "/targets", label: "院校", Icon: IconStore },
   { area: "advisors", href: "/advisors", label: "导师", Icon: ROUTE_ICONS["/advisors"] },
-  { area: "chat", href: "/statement", label: "AI 文书", Icon: IconMsgs },
+  { area: "statement", href: "/statement", label: "AI 文书", Icon: IconMsgs },
   { area: "learn", href: "/learn", label: "课程学习", Icon: LearnIcon },
 ];
 

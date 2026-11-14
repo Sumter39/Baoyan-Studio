@@ -73,7 +73,7 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-打开 <http://127.0.0.1:3001>。
+打开 <http://localhost:3001>。
 
 > **已有数据？** 把备份的 `data/` 文件夹放回项目根即可——数据库、密钥、全部文件都在里面，无需任何导入步骤。
 

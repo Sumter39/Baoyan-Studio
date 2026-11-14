@@ -15,6 +15,7 @@ import {
   Settings,
   Users,
   Waypoints,
+  Wrench,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -32,6 +33,7 @@ import {
   scrollDraw,
   usersWave,
   waypointsPulse,
+  wrenchSwing,
 } from "@/components/icons";
 import {
   IconMsgs,
@@ -224,7 +226,7 @@ export function areaConfig(
         ],
       };
     }
-    case "chat":
+    case "statement":
       // 场景即 AI 文书的子导航，与档案/导师等板块的栏2子项同模式
       return {
         title: plainTitle("AI 文书"),
@@ -264,6 +266,7 @@ export function areaConfig(
             items: [
               { name: "模型管理", href: "/ai/model", icon: anim(Settings, gearTurn), activeOverride: isOn("/ai/model") },
               { name: "模型指派", href: "/ai/assign", icon: anim(Waypoints, waypointsPulse), activeOverride: isOn("/ai/assign") },
+              { name: "工具箱", href: "/ai/tools", icon: anim(Wrench, wrenchSwing), activeOverride: isOn("/ai/tools") },
               { name: "提示词", href: "/ai/prompts", icon: anim(ScrollText, scrollDraw), activeOverride: isOn("/ai/prompts") },
               { name: "统计信息", href: "/ai/stats", icon: anim(ChartColumn, barsRise), activeOverride: isOn("/ai/stats") },
               { name: "消耗明细", href: "/ai/usage", icon: anim(Coins, coinsBounce), activeOverride: isOn("/ai/usage") },
@@ -280,7 +283,7 @@ export const AREAS: AreaKey[] = [
   "materials",
   "targets",
   "advisors",
-  "chat",
+  "statement",
   "learn",
   "ai",
 ];

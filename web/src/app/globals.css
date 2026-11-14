@@ -313,6 +313,13 @@ body {
   }
 }
 
+/* 圆锥渐变角度注册为可插值属性，雾溪边框的光带才能连续旋转（不支持的引擎退化为静止光带） */
+@property --ang {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
 @layer base {
   /* 魔法棒生成中的摇摆动效 */
   @keyframes wand-wiggle {
@@ -379,24 +386,52 @@ body {
   @media (prefers-reduced-motion: reduce) {
     .thinking-breathe { animation: none; }
   }
-  /* 正文编辑态边框呼吸（浅色系统，替代文字徽标）：描边深浅缓慢往复 */
-  @keyframes editing-border {
-    0%, 100% { border-color: #d4d4d4; }
-    50% { border-color: #8f8f8f; }
+  /* 正文编辑态边框「雾溪」：一圈水光沿边巡游，身后拖一段同速雾光（::after 模糊拷贝负延迟半拍），外圈雾气缓慢呼吸。
+     光带圆环画在边框外侧（负 inset + mask 环），宿主须 overflow-visible，否则整圈被裁掉 */
+  @keyframes editing-flow {
+    to { --ang: 360deg; }
   }
-  .editing-border { animation: editing-border 1.6s ease-in-out infinite; }
+  @keyframes editing-haze {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.3), 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 10px 1px rgba(103, 232, 249, 0.12); }
+    50% { box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.3), 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 16px 3px rgba(103, 232, 249, 0.24); }
+  }
+  .editing-fx { animation: editing-haze 6s ease-in-out infinite; }
+  .editing-fx::before,
+  .editing-fx::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 14px; /* 宿主 rounded-xl(12px) + 环外扩 2px */
+    padding: 2px;
+    pointer-events: none;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    background: conic-gradient(from var(--ang),
+      rgba(125, 211, 252, 0) 0deg, rgba(125, 211, 252, 0.25) 30deg, rgba(125, 211, 252, 0.9) 74deg,
+      rgba(103, 232, 249, 0.95) 98deg, rgba(56, 189, 248, 0.4) 144deg, rgba(125, 211, 252, 0) 190deg,
+      rgba(125, 211, 252, 0) 360deg);
+    animation: editing-flow 6s linear infinite;
+  }
+  .editing-fx::after {
+    filter: blur(3px);
+    opacity: 0.65;
+    animation-delay: -0.38s;
+  }
   @media (prefers-reduced-motion: reduce) {
-    .editing-border { animation: none; }
+    .editing-fx { animation: none; }
+    .editing-fx::before,
+    .editing-fx::after { content: none; }
   }
-  /* 编辑态切换时铅笔弹跳一下（进入/退出各弹一次，组件按状态换 key 重挂载触发）：
-     提醒用户这枚钮既是进入也是退出 */
+  /* 编辑态切换时铅笔轻微放大一下（进入/退出各一次，组件按状态换 key 重挂载触发）：
+     提醒用户这枚钮既是进入也是退出——幅度克制，不抢视线 */
   @keyframes pencil-pop {
-    0% { transform: scale(1) rotate(0deg); }
-    35% { transform: scale(1.35) rotate(-14deg); }
-    65% { transform: scale(0.92) rotate(8deg); }
-    100% { transform: scale(1) rotate(0deg); }
+    0% { transform: scale(1); }
+    45% { transform: scale(1.14); }
+    100% { transform: scale(1); }
   }
-  .pencil-pop { animation: pencil-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); transform-origin: center; }
+  .pencil-pop { animation: pencil-pop 0.28s ease-out; transform-origin: center; }
   @media (prefers-reduced-motion: reduce) {
     .pencil-pop { animation: none; }
   }

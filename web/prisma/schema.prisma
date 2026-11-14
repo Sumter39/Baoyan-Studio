@@ -261,6 +261,58 @@ model AdvisorAiDraft {
   createdAt DateTime @default(now())
 }
 
+/// AI 文书工作台的产出：按场景生成，多版本留痕，人工编辑后导出
+model StatementDoc {
+  id        Int      @id @default(autoincrement())
+  /// 场景：taocixin / reply / ps / interview / recommend
+  scene     String
+  targetId  Int?
+  advisorId Int?
+  /// 标题（默认按场景 + 目标自动生成，可改）
+  title     String   @default("")
+  content   String   @default("")
+  /// 版本图谱 HEAD；null = 还没有任何 commit
+  headId    Int?
+  /// 最近一次「恢复到旧版」的时间：生成路由据此注入「回退后旧意见作废」提示
+  lastRestoredAt DateTime?
+  /// 生成时注入的事实素材 JSON（经历/荣誉 id、成绩开关、认可白名单），事实锁校验依据
+  facts     String   @default("{}")
+  /// 对话记录 JSON：[{ role: "user" | "assistant", at, content }]，多轮修改意见的上下文
+  messages  String   @default("[]")
+  /// 最近一次生成动作：generate / chat / polish / expand / rewrite（历史会话列表展示用）
+  lastAction String   @default("")
+  /// 存档时间：非空 = 已存档，从活动列表移出但保留
+  archivedAt DateTime?
+  /// 置顶：会话列表内排在最前
+  pinned     Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  /// 版本图谱：每次生成/保存/恢复一个 commit，全文 + 与父版的段落 diff
+  commits   StatementCommit[]
+}
+
+model StatementCommit {
+  id        Int      @id @default(autoincrement())
+  docId     Int
+  doc       StatementDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+  /// 父 commit；null = 初始快照（纯列非外键，图谱按 id 映射走链）
+  parentId  Int?
+  at        DateTime @default(now())
+  /// init / generate / chat / polish / expand / rewrite / save / restore
+  action    String   @default("save")
+  /// 全文 HTML（每 commit 存全文，patch 只是预览附件）
+  content   String
+  /// 与父版的段落级 diff JSON：[{ type: "add" | "del" | "ctx" | "more", text }]；null = 未算（初始快照）
+  patch     String?
+  /// 与父版相比的增/删段数
+  additions Int      @default(0)
+  deletions Int      @default(0)
+  words     Int      @default(0)
+  /// 产出该版的对话轮次在 messages 数组中的下标；restore/init 为 null
+  messageIndex Int?
+  createdAt DateTime @default(now())
+}
+
 /// AI 调用消耗明细：每次模型调用记一条
 model AiUsage {
   id               Int      @id @default(autoincrement())

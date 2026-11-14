@@ -17,7 +17,7 @@ import (
 )
 
 const port = "3001"
-const url = "http://127.0.0.1:" + port
+const url = "http://localhost:" + port
 
 var (
 	kernel32                     = syscall.NewLazyDLL("kernel32.dll")
@@ -244,7 +244,7 @@ func main() {
 	cmd.Dir = appDir
 	env := os.Environ()
 	// 三个路径以绝对形式注入，Node 侧直接用；.env 里的相对路径已按本目录换算过
-	env = append(env, "PORT="+port, "HOSTNAME=127.0.0.1", "NODE_ENV=production",
+	env = append(env, "PORT="+port, "HOSTNAME=localhost", "NODE_ENV=production",
 		"APP_DB_URL=file:"+toPosix(dbPath),
 		"APP_UPLOAD_DIR="+toPosix(uploadDir),
 		"APP_SECRET_FILE="+toPosix(secretPath))

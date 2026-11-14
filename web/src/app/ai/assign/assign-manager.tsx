@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Dropdown } from "@/components/ui/dropdown";
 import { AI_FEATURE_COLORS, AI_FEATURE_LABELS } from "@/lib/ai-features";
 

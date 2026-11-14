@@ -13,7 +13,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       className="toaster group"
       icons={{
         success: (
-          <CircleCheckIcon className="size-4" />
+          <CircleCheckIcon className="size-4" style={{ color: "#10b981" }} />
         ),
         info: (
           <InfoIcon className="size-4" />
@@ -22,7 +22,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           <TriangleAlertIcon className="size-4" />
         ),
         error: (
-          <OctagonXIcon className="size-4" />
+          <OctagonXIcon className="size-4" style={{ color: "#ef4444" }} />
         ),
         loading: (
           <Loader2Icon className="size-4 animate-spin" />
@@ -34,6 +34,13 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          // 富色覆盖（方案二）：浅色底 + 深色字，替换 sonner 默认的极深墨绿/红
+          "--success-bg": "#ecfdf5",
+          "--success-text": "#047857",
+          "--success-border": "#a7f3d0",
+          "--error-bg": "#fef2f2",
+          "--error-text": "#b91c1c",
+          "--error-border": "#fecaca",
         } as React.CSSProperties
       }
       toastOptions={{

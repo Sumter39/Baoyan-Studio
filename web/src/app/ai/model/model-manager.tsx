@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dropdown } from "@/components/ui/dropdown";
 import { AI_FEATURE_COLORS, AI_FEATURE_LABELS } from "@/lib/ai-features";
@@ -64,7 +64,7 @@ const avatarTint = (seed: string) => {
 /** 功能徽标：用功能色系（与统计页同源） */
 const FEATURE_CHIP: Record<string, string> = {
   "advisor-analyze": "bg-emerald-50 text-emerald-700",
-  chat: "bg-blue-50 text-blue-700",
+  "statement-doc": "bg-violet-50 text-violet-700",
   test: "bg-amber-50 text-amber-700",
 };
 

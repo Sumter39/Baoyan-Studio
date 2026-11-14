@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Loader2, MailPlus } from "lucide-react";
 import { createPortal } from "react-dom";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { IconSpark } from "@/components/icons";
 import { MailBind } from "@/components/mail-bind";
 import { cn } from "@/lib/utils";

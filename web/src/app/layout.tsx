@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -19,6 +19,12 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: "保研 Studio",
   description: "把保研材料沉淀成一份事实库，按院校自动产出文书",
+};
+
+// 手机上按桌面宽度排版：视口定成 1024 CSS px（Tailwind lg 断点），
+// 横屏约缩放 0.85 呈电脑版布局；数字越大字越小，1024/1280 两档按手感挑
+export const viewport: Viewport = {
+  width: 1024,
 };
 
 // 侧栏计数来自本地数据库、且按当前时间算「最近到点」，整棵树按请求渲染

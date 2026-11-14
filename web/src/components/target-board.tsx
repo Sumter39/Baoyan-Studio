@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpDown, Check, Clock, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { addTarget, deleteTarget } from "@/app/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useCardDrag } from "@/lib/use-card-drag";

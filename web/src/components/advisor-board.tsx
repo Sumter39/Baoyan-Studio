@@ -14,7 +14,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { deleteAdvisor, patchAdvisor } from "@/app/actions";
 import { AdvisorEditor, type EditorState } from "@/components/advisor-editor";
 import { AiDraftSheet } from "@/components/ai-draft-sheet";

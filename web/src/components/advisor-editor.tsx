@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Star, Trash2, X } from "lucide-react";
+import { Loader2, Save, Star, Trash2, X } from "lucide-react";
 import { addAdvisor, deleteAdvisor, patchAdvisor } from "@/app/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dropdown, LockedSlot } from "@/components/ui/dropdown";
+import { toast } from "@/lib/toast";
 import {
   RECRUITING,
   type AdvisorRow,
 } from "@/lib/advisors";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
 import { cn } from "@/lib/utils";
 
 export type EditorState =
@@ -22,8 +24,8 @@ const INPUT =
 /** 必填项冒红时的红框（盖过默认边框与 hover/focus 灰） */
 const INPUT_INVALID = "border-red-400 hover:border-red-400 focus:border-red-400";
 
-/** 新增导师的草稿持久化键：退出抽屉再进来不丢已填内容 */
-const DRAFT_KEY = "advisor-new-draft";
+/** 新增导师的草稿键（服务端草稿库 data/drafts.db）：退出抽屉再进来不丢已填内容 */
+const NEW_DRAFT_KEY = "advisor-new";
 
 /** 草稿只存用户可填的字段 */
 const draftOf = (v: AdvisorRow) => ({
@@ -84,16 +86,69 @@ export function AdvisorEditor({
   const [confirm, setConfirm] = useState(false);
   /** 必填项的行内红提示（保存未过时点亮，重新输入即清除） */
   const [errors, setErrors] = useState<{ school?: string; college?: string; name?: string }>({});
+  const [v, setV] = useState<AdvisorRow>(() =>
+    state.mode === "edit" ? state.row : blank(state.school, state.college),
+  );
 
-  const [v, setV] = useState<AdvisorRow>(() => {
-    if (state.mode === "edit") return state.row;
-    // 新增模式恢复上次没保存的草稿，退出再进来不丢
-    try {
-      const raw = localStorage.getItem(DRAFT_KEY);
-      if (raw) return { ...blank(state.school, state.college), ...JSON.parse(raw) };
-    } catch {}
-    return blank(state.school, state.college);
-  });
+  const rowId = state.mode === "edit" ? state.row.id : 0;
+  /** 草稿键：编辑按导师分键，新增共用一键 */
+  const draftKey = state.mode === "edit" ? `advisor-edit-${rowId}` : NEW_DRAFT_KEY;
+  // 脏检查基线：编辑 = 打开时的快照，新增 = 预填空表单（保存键只在有修改时亮）
+  const baseline = useMemo(
+    () => (state.mode === "edit" ? draftOf(state.row) : draftOf(blank(state.school, state.college))),
+    [state],
+  );
+  const dirty = useMemo(() => JSON.stringify(draftOf(v)) !== JSON.stringify(baseline), [v, baseline]);
+
+  // 打开时自动恢复上次没保存的草稿（编辑/新增都走草稿库）
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setRestored(false);
+    (async () => {
+      const d = await loadDraft<Partial<AdvisorRow>>(draftKey);
+      if (!alive) return;
+      if (d?.data) setV((prev) => ({ ...prev, ...d.data }));
+      setRestored(true);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
+
+  // 草稿写透（防抖 400ms）：偏离基线落草稿库，改回基线清草稿。
+  // 恢复完成前不写不删——否则挂载帧会把上次草稿当「无改动」删掉（打开即丢草稿的根源）
+  useEffect(() => {
+    if (!restored) return;
+    const t = window.setTimeout(() => {
+      if (dirty) void saveDraft(draftKey, draftOf(v));
+      else void clearDraft(draftKey);
+    }, 400);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v, dirty, restored, draftKey]);
+
+  // 卸载补写：防抖窗口内直接跳走（切板块/关抽屉）时最后一笔立即落库；
+  // 保存/删除/「不保存」成功路径会置 skip，避免刚清掉的草稿又被补写回来
+  const latestRef = useRef({ key: draftKey, data: draftOf(v), dirty });
+  latestRef.current = { key: draftKey, data: draftOf(v), dirty };
+  const skipFlushRef = useRef(false);
+  useEffect(
+    () => () => {
+      const s = latestRef.current;
+      if (!skipFlushRef.current && s.dirty) void saveDraft(s.key, s.data);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // 关闭前的未保存确认：脏 → 询问（保存并关闭 / 不保存 / 继续编辑）；Esc/遮罩同此
+  const [exitConfirm, setExitConfirm] = useState(false);
+  const attemptClose = () => {
+    if (state.mode === "edit" && dirty) setExitConfirm(true);
+    else onClose();
+  };
   const set = <K extends keyof AdvisorRow>(key: K, value: AdvisorRow[K]) => {
     setV((prev) => ({ ...prev, [key]: value }));
     if (key === "school" || key === "college" || key === "name") {
@@ -101,12 +156,6 @@ export function AdvisorEditor({
       setErrors((prev) => (prev[k] ? { ...prev, [k]: undefined } : prev));
     }
   };
-
-  // 新增模式：草稿随输入实时落盘
-  useEffect(() => {
-    if (state.mode !== "new") return;
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draftOf(v)));
-  }, [state.mode, v]);
 
   // 学校选项 = 导师库已有的学校；自定义值只落在表单里（框上原样显示），不回填进清单
   const schoolOptions = useMemo(
@@ -117,10 +166,11 @@ export function AdvisorEditor({
   const collegesOf = (school: string) => colleges[school.trim()] ?? [];
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && attemptClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onClose, dirty, state.mode]);
 
   const title = useMemo(
     () => (state.mode === "edit" ? "编辑导师" : "新增导师"),
@@ -155,10 +205,11 @@ export function AdvisorEditor({
         note: v.note,
       };
       if (state.mode === "edit") await patchAdvisor(state.row.id, payload);
-      else {
-        await addAdvisor(payload);
-        localStorage.removeItem(DRAFT_KEY);
-      }
+      else await addAdvisor(payload);
+      // 保存成功：草稿完成使命（先停卸载补写再清，防止刚清掉的草稿又被写回去）
+      skipFlushRef.current = true;
+      void clearDraft(draftKey);
+      toast.success("导师信息已保存");
       onSaved?.({ school: payload.school, college: payload.college });
       router.refresh();
       onClose();
@@ -168,7 +219,8 @@ export function AdvisorEditor({
   /** 新增模式的重置：清空草稿与必填提示，回到打开时的预填状态 */
   const reset = () => {
     if (state.mode !== "new") return;
-    localStorage.removeItem(DRAFT_KEY);
+    if (dirty) toast.error("导师信息草稿已重置", { duration: 3000 });
+    void clearDraft(NEW_DRAFT_KEY);
     setErrors({});
     setV(blank(state.school, state.college));
   };
@@ -177,6 +229,8 @@ export function AdvisorEditor({
     if (state.mode !== "edit") return;
     start(async () => {
       await deleteAdvisor(state.row.id);
+      skipFlushRef.current = true;
+      void clearDraft(draftKey); // 导师已删，草稿一并清
       router.refresh();
       setConfirm(false);
       onClose();
@@ -188,19 +242,19 @@ export function AdvisorEditor({
       <div className="fixed inset-0 z-[60] flex justify-end" role="dialog" aria-modal="true">
         <div
           className="absolute inset-0 bg-black/25 backdrop-blur-[1px]"
-          onClick={onClose}
+          onClick={attemptClose}
           style={{ animation: "fade-in 160ms ease-out" }}
         />
         <aside
           className="relative flex h-full w-full max-w-[460px] flex-col bg-white shadow-[-24px_0_60px_-24px_rgba(16,24,40,0.28)]"
           style={{ animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)" }}
         >
-          <header className="flex items-center gap-2 border-b border-border-subtle px-5 py-3.5">
+          <header className="flex items-center gap-2 border-b border-border-subtle px-5 py-3">
             <div className="min-w-0 flex-1">
               <div className="text-[14px] font-semibold text-content-emphasis">{title}</div>
             </div>
             <button
-              onClick={onClose}
+              onClick={attemptClose}
               title="关闭"
               className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
             >
@@ -208,7 +262,9 @@ export function AdvisorEditor({
             </button>
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            {/* 内容不足一屏时由备注框吸收余量：min-h-full 撑到容器高，flex-1 逐层传导到 textarea */}
+            <div className="flex min-h-full flex-col">
             <Group title="基本信息">
               <div className="grid grid-cols-2 gap-3">
                 <Field label="学校" required error={errors.school}>
@@ -348,16 +404,17 @@ export function AdvisorEditor({
               </Field>
             </Group>
 
-            <Group title="备注">
+            <Group title="备注" grow>
               <textarea
-                className="min-h-[120px] w-full resize-y rounded-md border border-border-subtle bg-white px-2 py-1.5 text-[13px] leading-5 text-content-default outline-none transition-colors hover:border-neutral-300 focus:border-neutral-400"
+                className="min-h-[96px] w-full flex-1 resize-y rounded-md border border-border-subtle bg-white px-2 py-1.5 text-[13px] leading-5 text-content-default outline-none transition-colors hover:border-neutral-300 focus:border-neutral-400"
                 value={v.note}
                 onChange={(e) => set("note", e.target.value)}
               />
             </Group>
+            </div>
           </div>
 
-          <footer className="flex items-center gap-2 border-t border-border-subtle px-5 py-3.5">
+          <footer className="flex items-center gap-2 border-t border-border-subtle px-5 py-3">
             {state.mode === "edit" ? (
               <button
                 onClick={() => setConfirm(true)}
@@ -377,7 +434,7 @@ export function AdvisorEditor({
                 </button>
               ) : (
                 <button
-                  onClick={onClose}
+                  onClick={attemptClose}
                   className="h-9 rounded-md px-3 text-[12.5px] text-neutral-600 transition-colors hover:bg-neutral-100"
                 >
                   取消
@@ -385,8 +442,8 @@ export function AdvisorEditor({
               )}
               <button
                 onClick={save}
-                disabled={busy}
-                className="flex h-9 items-center gap-1.5 rounded-md bg-neutral-900 px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:opacity-60"
+                disabled={busy || !dirty}
+                className="flex h-9 items-center gap-1.5 rounded-md bg-neutral-900 px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-default disabled:bg-neutral-200 disabled:text-neutral-400"
               >
                 {busy ? <Loader2 size={13} className="animate-spin" /> : null}
                 保存
@@ -405,16 +462,47 @@ export function AdvisorEditor({
         onCancel={() => setConfirm(false)}
         onConfirm={remove}
       />
+
+      <ConfirmDialog
+        open={exitConfirm}
+        tone="neutral"
+        title="未保存的修改"
+        description="表单有尚未保存的修改，不保存将丢弃这些改动。"
+        confirmText="保存并关闭"
+        icon={<Save size={16} />}
+        confirmIcon={<Save size={13} />}
+        secondaryText="不保存"
+        secondaryTone="danger"
+        busy={busy}
+        onCancel={() => setExitConfirm(false)}
+        // 「不保存」＝丢弃：清掉表单改动与草稿，回到打开时的原值（与 AI 文书退出编辑一致）
+        onSecondary={() => {
+          skipFlushRef.current = true;
+          void clearDraft(draftKey);
+          toast.error("导师信息草稿已丢弃", { duration: 3000 });
+          onClose();
+        }}
+        onConfirm={() => save()}
+      />
     </>
   );
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({
+  title,
+  children,
+  grow,
+}: {
+  title: string;
+  children: React.ReactNode;
+  /** 末组撑满剩余高度（备注框随视口伸缩，默认状态恰好填满抽屉） */
+  grow?: boolean;
+}) {
   return (
-    <section className="mb-7">
-      {/* 分组标题是上层级：比字段标签大半号、更粗、更深；组间距 mb-6 也要大于组内 gap-2.5 */}
-      <div className="mb-3 text-[12.5px] font-semibold text-neutral-700">{title}</div>
-      <div className="flex flex-col gap-3">{children}</div>
+    <section className={grow ? "flex flex-1 flex-col" : "mb-6"}>
+      {/* 分组标题是上层级：比字段标签大半号、更粗、更深；组间距 mb-6 也要大于组内 gap-3 */}
+      <div className="mb-2.5 text-[12.5px] font-semibold text-neutral-700">{title}</div>
+      <div className={`flex flex-col gap-3 ${grow ? "flex-1" : ""}`}>{children}</div>
     </section>
   );
 }
@@ -431,7 +519,7 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1.5">
+    <label className="flex flex-col gap-1">
       <span className="text-[11px] text-neutral-400">
         {label} {required ? <span className="text-red-500">*</span> : null}
       </span>

@@ -10,7 +10,7 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover } from "@/components/ui/popover";
 import { FileTypeIcon } from "@/components/file-type-icon";
@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { RichText } from "@/components/rich-text";
 import { RichToolbar, useFormatToolbar } from "@/components/rich-toolbar";
 import { docPlain, docWords, plainToDocHtml } from "@/lib/doc-html";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
 import type { AdvisorRow } from "@/lib/advisors";
 import { cn, fmtSize } from "@/lib/utils";
 
@@ -85,6 +86,82 @@ export function MailCompose({
     setPendingAtt((prev) => [...prev, ...next]);
   };
 
+  // —— 草稿持久化（服务端专用草稿库，与主库隔离）：按导师分键。
+  //     主题+正文防抖写透；附件一并持久化（本地文件落 BLOB、材料库附件记 id）；
+  //     切对话/跳板块/刷新回来都自动恢复进撰写框；只有发送成功才清 ——
+  const draftKey = (id: number) => `mail-${id}`;
+  const draftRef = useRef({ id: advisor.id, subject, html: draftHtml });
+  draftRef.current = { id: advisor.id, subject, html: draftHtml };
+  const attsRef = useRef(pendingAtt);
+  attsRef.current = pendingAtt;
+  const prevAdvisorIdRef = useRef(advisor.id);
+  const writeDraftNow = () => {
+    void saveDraft(
+      draftKey(draftRef.current.id),
+      {
+        subject: draftRef.current.subject,
+        html: draftRef.current.html,
+        libraryAtts: attsRef.current
+          .filter((a) => a.origin === "library" && a.materialId)
+          .map((a) => ({ materialId: a.materialId, name: a.name, size: a.size })),
+      },
+      attsRef.current.filter((a) => a.origin === "local" && a.file && !a.error).map((a) => a.file!),
+    );
+  };
+
+  // 切换对话：旧草稿立即写透（防抖兜底）→ 异步载入新对话草稿（含附件恢复）；
+  // 优先级：放进发送框的一次性交接 > 草稿 > 空白（正文空时主题走 Re: 自动预填）
+  useEffect(() => {
+    let alive = true;
+    if (prevAdvisorIdRef.current !== advisor.id) writeDraftNow(); // refs 里还是旧对话的草稿
+    prevAdvisorIdRef.current = advisor.id;
+    setPendingAtt([]);
+    if (initialDraft && initialDraft.advisorId === advisor.id) {
+      setSubject(initialDraft.subject);
+      setDraftHtml(initialDraft.html?.trim() ? initialDraft.html : plainToDocHtml(initialDraft.body));
+      return;
+    }
+    (async () => {
+      const d = await loadDraft<{ subject?: string; html?: string; libraryAtts?: { materialId: number; name: string; size: number }[] }>(draftKey(advisor.id));
+      if (!alive) return;
+      const data = d?.data ?? {};
+      const restored = !!((data.html ?? "").trim() || (data.subject ?? "").trim());
+      setSubject(data.subject ?? "");
+      setDraftHtml(data.html ?? "");
+      if (d) {
+        const rebuilt: PendingAtt[] = d.files.map((f) => ({
+          key: `a${++attSeq.current}`,
+          name: f.name,
+          size: f.size,
+          origin: "local",
+          file: f,
+        }));
+        for (const la of data.libraryAtts ?? [])
+          rebuilt.push({ key: `a${++attSeq.current}`, name: la.name, size: la.size, origin: "library", materialId: la.materialId });
+        setPendingAtt(rebuilt);
+      }
+      if (restored || !advisor.email) return;
+      let reqAlive = true;
+      fetch(`/api/mail/send?advisorId=${advisor.id}`)
+        .then((r) => r.json())
+        .then((j) => {
+          if (reqAlive && j.ok) setSubject((cur) => (cur.trim() ? cur : j.subject));
+        })
+        .catch(() => {});
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [advisor.id, advisor.email]);
+
+  // 写透：主题/正文/附件随编辑落草稿库（防抖 400ms）
+  useEffect(() => {
+    const t = window.setTimeout(writeDraftNow, 400);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftHtml, subject, advisor.id, pendingAtt]);
+
   // AI 文书带来的草稿：优先于主题预填注入撰写栏（正文带格式注入）
   useEffect(() => {
     if (initialDraft && initialDraft.advisorId === advisor.id) {
@@ -93,29 +170,6 @@ export function MailCompose({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDraft]);
-
-  // 切换对话时清空附件、拉取主题预填：有往来信 = Re: 原主题；空对话 = 按档案信息拼首封主题
-  useEffect(() => {
-    setPendingAtt([]);
-    setDraftHtml("");
-    setSubject(initialDraft && initialDraft.advisorId === advisor.id ? initialDraft.subject : "");
-    if (initialDraft && initialDraft.advisorId === advisor.id) {
-      setDraftHtml(initialDraft.html?.trim() ? initialDraft.html : plainToDocHtml(initialDraft.body));
-      return;
-    }
-    if (!advisor.email) return;
-    let alive = true;
-    fetch(`/api/mail/send?advisorId=${advisor.id}`)
-      .then((r) => r.json())
-      .then((j) => {
-        if (alive && j.ok) setSubject(j.subject);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [advisor.id, advisor.email]);
 
   // 确认后才真实发送；不绑任何快捷键，Enter 只换行，避免误发。
   // 附件有失败态（超限）时禁止发送；材料库来源的附件发送时经文件接口取内容。
@@ -144,6 +198,10 @@ export function MailCompose({
         .catch(() => ({ ok: false, error: "网络错误" }));
       if (res.ok) {
         toast.success(`邮件已发送至 ${advisor.email}`);
+        try {
+          void clearDraft(draftKey(advisor.id)); // 发送成功 = 草稿完成使命
+        } catch {}
+        setDraftHtml("");
         setDraftHtml("");
         setPendingAtt([]);
         onSent();

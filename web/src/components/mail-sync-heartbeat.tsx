@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 /** 全局邮件心跳：网站开着就活——挂载先拉一次，之后每 5 分钟同步所有已绑定邮箱
  *  （收件箱 + 已发送，双向）。拉到新邮件 toast 提示、广播 mail:synced 并刷新角标计数。

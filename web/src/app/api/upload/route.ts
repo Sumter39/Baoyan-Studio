@@ -34,11 +34,17 @@ export async function POST(request: Request) {
     // 多选上传：每个文件各自新建一个组；单个失败不影响其余
     const failed: { name: string; error: string }[] = [];
     const groups: string[] = [];
+    const created: { id: number; name: string }[] = [];
     for (const file of files) {
       try {
         if (file.size > MAX_SIZE) throw new Error("超过 50MB");
         const { group } = await uploadAsGroup(folder, file);
         groups.push(group);
+        const row = await prisma.material.findFirst({
+          where: { group, kind: "source" },
+          select: { id: true, name: true },
+        });
+        if (row) created.push(row);
       } catch (e) {
         failed.push({
           name: file.name,
@@ -52,7 +58,7 @@ export async function POST(request: Request) {
         { status: 500 },
       );
     }
-    return NextResponse.json({ ok: true, count: groups.length, failed });
+    return NextResponse.json({ ok: true, count: groups.length, failed, files: created });
   } catch (e) {
     return NextResponse.json(
       { ok: false, error: e instanceof Error ? e.message : "上传失败" },

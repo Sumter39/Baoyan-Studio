@@ -10,7 +10,7 @@ export type AreaKey =
   | "materials"
   | "targets"
   | "advisors"
-  | "chat"
+  | "statement"
   | "learn"
   | "ai";
 
@@ -25,7 +25,7 @@ export function currentAreaOf(pathname: string): AreaKey | null {
     return "materials";
   if (pathname.startsWith("/targets")) return "targets";
   if (pathname.startsWith("/advisors")) return "advisors";
-  if (pathname.startsWith("/statement")) return "chat";
+  if (pathname.startsWith("/statement")) return "statement";
   if (pathname.startsWith("/learn")) return "learn";
   if (pathname.startsWith("/ai")) return "ai";
   // 概览已删除：根路径与其余页面无抽屉，侧栏收成纯图标轨

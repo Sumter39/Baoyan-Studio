@@ -3,7 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { GripVertical } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useCardDrag } from "@/lib/use-card-drag";
 

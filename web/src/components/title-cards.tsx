@@ -29,8 +29,9 @@ export function TitleCards() {
       }
       const cw = card.offsetWidth;
       const ch = card.offsetHeight;
-      // 默认悬在元素上方居中；顶部放不下改到下方
-      const below = r.top < ch + 12;
+      // 默认悬在元素上方居中；元素声明 data-tt-side="bottom" 时强制下方（如聊天动作行，对齐 ZCode side:bottom）；
+      // 顶部放不下也改到下方
+      const below = el.dataset.ttSide === "bottom" || r.top < ch + 12;
       const left = Math.max(8, Math.min(r.left + r.width / 2 - cw / 2, window.innerWidth - cw - 8));
       card.style.left = `${left}px`;
       card.style.top = below ? `${r.bottom + 6}px` : `${r.top - ch - 6}px`;
