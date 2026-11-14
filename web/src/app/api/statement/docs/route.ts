@@ -1,0 +1,222 @@
+import { prisma } from "@/lib/prisma";
+import { statementWords } from "@/lib/doc-diff";
+
+/** 会话记录清单：GET → 按 updatedAt 倒序（含已存档，前端分组展示） */
+export async function GET() {
+  const docs = await prisma.statementDoc.findMany({
+    orderBy: { updatedAt: "desc" },
+    select: {
+      id: true,
+      scene: true,
+      title: true,
+      advisorId: true,
+      targetId: true,
+      content: true,
+      headId: true,
+      facts: true,
+      messages: true,
+      lastAction: true,
+      archivedAt: true,
+      pinned: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+  return Response.json({ ok: true, docs }, { headers: { "Cache-Control": "no-store" } });
+}
+
+const ACTIONS = new Set(["generate", "chat", "polish", "expand", "rewrite"]);
+
+/**
+ * POST 动作：
+ * - action=archive / unarchive：存档与恢复，不动内容
+ * - action=rename：仅改标题（会话列表行内重命名）
+ * - action=pin / unpin：置顶与取消
+ * - action=restore：正文恢复到目标 commit（对话不动），本身也记一条 commit
+ * - 其余：保存会话。无 id 新建；有 id 且正文有变时自动记一条版本 commit
+ */
+export async function POST(req: Request) {
+  const fd = await req.json().catch(() => null);
+  if (!fd) return Response.json({ ok: false, error: "请求体解析失败" }, { status: 400 });
+  const id = Number(fd.id ?? 0) || 0;
+
+  if (fd.action === "archive" || fd.action === "unarchive") {
+    if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
+    const doc = await prisma.statementDoc.update({
+      where: { id },
+      data: { archivedAt: fd.action === "archive" ? new Date() : null },
+    });
+    return Response.json({ ok: true, doc });
+  }
+
+  if (fd.action === "rename") {
+    if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
+    const title = String(fd.title ?? "").slice(0, 120);
+    const doc = await prisma.statementDoc.update({ where: { id }, data: { title } });
+    return Response.json({ ok: true, doc });
+  }
+
+  if (fd.action === "pin" || fd.action === "unpin") {
+    if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
+    const doc = await prisma.statementDoc.update({
+      where: { id },
+      data: { pinned: fd.action === "pin" },
+    });
+    return Response.json({ ok: true, doc });
+  }
+
+  // 正文恢复：HEAD 指回目标 + 追加 restore commit（弃用尾巴留在图谱上，非破坏）。
+  // patch/加减数由客户端按规范块序列算好上送（与服务端无关的统一口径）；
+  // 内容一致（原文相同，或客户端 diff 为空）→ 只把 HEAD 指到目标，不记节点
+  if (fd.action === "restore") {
+    if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
+    const doc = await prisma.statementDoc.findUnique({ where: { id } });
+    if (!doc) return Response.json({ ok: false, error: "原稿不存在" }, { status: 404 });
+    const target = await prisma.statementCommit.findFirst({
+      where: { id: Number(fd.targetCommitId ?? 0) || 0, docId: id },
+    });
+    if (!target) return Response.json({ ok: false, error: "目标版本不存在" }, { status: 404 });
+    const patch = Array.isArray(fd.patch) ? (fd.patch as { type: string; html: string }[]) : null;
+    const additions = Number(fd.additions ?? 0) || 0;
+    const deletions = Number(fd.deletions ?? 0) || 0;
+    if (doc.headId === target.id || doc.content === target.content || (patch !== null && patch.length === 0)) {
+      const moved = await prisma.statementDoc.update({
+        where: { id },
+        data: { headId: target.id, lastRestoredAt: new Date() },
+      });
+      return Response.json({ ok: true, doc: moved, unchanged: true });
+    }
+    const commit = await prisma.statementCommit.create({
+      data: {
+        docId: id,
+        // parent 指向目标节点（而非旧 HEAD）：旧 HEAD 之后的链脱离主线，在图谱上成弃用岔道。
+        // patch 仍按「恢复前正文 → 目标正文」计算，恢复节点的红绿卡展示的才是这次恢复动了什么
+        parentId: target.id,
+        action: "restore",
+        content: target.content,
+        patch: JSON.stringify(patch ?? []),
+        additions,
+        deletions,
+        words: statementWords(target.content),
+        messageIndex: Number(fd.messageIndex ?? 0) || null,
+      },
+    });
+    const row = await prisma.statementDoc.update({
+      where: { id },
+      data: {
+        content: target.content,
+        headId: commit.id,
+        lastRestoredAt: new Date(),
+        ...(Array.isArray(fd.messages) ? { messages: JSON.stringify(fd.messages.slice(-40)) } : {}),
+      },
+    });
+    return Response.json({ ok: true, doc: row, commit });
+  }
+
+  const scene = String(fd.scene ?? "taocixin");
+  const title = String(fd.title ?? "").slice(0, 120);
+  const content = String(fd.content ?? "");
+  const facts = JSON.stringify(fd.facts ?? {});
+  const messagesArr = Array.isArray(fd.messages) ? fd.messages.slice(-40) : [];
+  const messages = JSON.stringify(messagesArr);
+  const advisorId = Number(fd.advisorId ?? 0) || null;
+  const targetId = Number(fd.targetId ?? 0) || null;
+
+  if (id) {
+    const old = await prisma.statementDoc.findUnique({ where: { id } });
+    if (!old) return Response.json({ ok: false, error: "原稿不存在" }, { status: 404 });
+    // 是否记 commit 由客户端按规范块序列判定（与脏检查/图谱加减同源），patch 也是客户端算好上送的；
+    // 原文与现值相同（纯保存元数据）时不记。连续手动编辑并入 HEAD 的编辑节点：一次编辑会话只有一个节点
+    let headId = old.headId;
+    if (fd.recordCommit !== false && old.content !== content) {
+      const patch = Array.isArray(fd.patch) ? (fd.patch as { type: string; html: string }[]) : null;
+      const head = old.headId ? await prisma.statementCommit.findUnique({ where: { id: old.headId } }) : null;
+      // 连续手动编辑并入 HEAD 的编辑节点：一次编辑会话在图谱上只有一个节点，
+      // diff 与时间都取最后一次（生成轮有自己的 lastAction，不算连续编辑，照常新建节点）
+      if (head && head.action === "save" && !ACTIONS.has(fd.lastAction)) {
+        await prisma.statementCommit.update({
+          where: { id: head.id },
+          data: {
+            content,
+            patch: JSON.stringify(patch ?? []),
+            additions: Number(fd.additions ?? 0) || 0,
+            deletions: Number(fd.deletions ?? 0) || 0,
+            words: statementWords(content),
+            messageIndex: Number(fd.messageIndex ?? 0) || null,
+            at: new Date(),
+          },
+        });
+      } else {
+        const commit = await prisma.statementCommit.create({
+          data: {
+            docId: id,
+            parentId: old.headId,
+            action: ACTIONS.has(fd.lastAction) ? fd.lastAction : "save",
+            content,
+            patch: JSON.stringify(patch ?? []),
+            additions: Number(fd.additions ?? 0) || 0,
+            deletions: Number(fd.deletions ?? 0) || 0,
+            words: statementWords(content),
+            messageIndex: Number(fd.messageIndex ?? 0) || null,
+          },
+        });
+        headId = commit.id;
+      }
+    }
+    const row = await prisma.statementDoc.update({
+      where: { id },
+      data: {
+        scene,
+        title,
+        content,
+        headId,
+        facts,
+        messages,
+        advisorId,
+        targetId,
+        // 未传 lastAction（手动存版本）时保持原值
+        ...(fd.lastAction === undefined ? {} : { lastAction: ACTIONS.has(fd.lastAction) ? fd.lastAction : "" }),
+        // 再次生成视为回到活动状态
+        archivedAt: null,
+      },
+    });
+    return Response.json({ ok: true, doc: row });
+  }
+
+  const row = await prisma.statementDoc.create({
+    data: {
+      scene,
+      title,
+      content,
+      facts,
+      messages,
+      advisorId,
+      targetId,
+      lastAction: ACTIONS.has(fd.lastAction) ? fd.lastAction : "",
+    },
+  });
+  // 首个非空正文 = 初始快照（无父版，无 diff）；关联生成这版的首条回复，图谱上初始节点据此显示生成指令
+  if (content.trim()) {
+    const assistantIdx = messagesArr.findIndex((m: { role?: string }) => m?.role === "assistant");
+    const commit = await prisma.statementCommit.create({
+      data: {
+        docId: row.id,
+        action: "init",
+        content,
+        words: statementWords(content),
+        messageIndex: assistantIdx >= 0 ? assistantIdx + 1 : null,
+      },
+    });
+    await prisma.statementDoc.update({ where: { id: row.id }, data: { headId: commit.id } });
+  }
+  const doc = await prisma.statementDoc.findUnique({ where: { id: row.id } });
+  return Response.json({ ok: true, doc });
+}
+
+/** 删除会话记录 */
+export async function DELETE(req: Request) {
+  const id = Number(new URL(req.url).searchParams.get("id") ?? 0);
+  if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
+  await prisma.statementDoc.delete({ where: { id } });
+  return Response.json({ ok: true });
+}
