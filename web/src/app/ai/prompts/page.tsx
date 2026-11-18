@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { Lock, ScrollText } from "lucide-react";
 import { AI_PROMPTS, buildSystemPrompt, buildToolSection } from "@/lib/ai-prompts";
 import { resolveTools } from "@/lib/ai-tools";
-import { PromptsView, type PromptViewData } from "./prompts-view";
+import { PromptsView, type PromptViewData } from "@/features/ai/prompts-view";
 
 export const instant = false;
 

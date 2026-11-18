@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { StatementEditor } from "./editor";
+import { StatementEditor } from "@/features/writer/editor";
 
 // 页面读本地数据库并按当前时间计算，改为请求时渲染
 export const instant = false;

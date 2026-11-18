@@ -1,8 +1,8 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { FOLDERS, folderOf, groupCounts } from "@/lib/folders";
-import { FolderMemory, FolderView } from "@/components/folder-view";
-import type { FileRow } from "@/components/folder-file-group";
+import { FolderMemory, FolderView } from "@/features/materials/folder-view";
+import type { FileRow } from "@/features/materials/folder-file-group";
 
 export const instant = false;
 

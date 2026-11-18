@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { ModelManager } from "./model-manager";
+import { ModelManager } from "@/features/ai/model-manager";
 
 export const instant = false;
 

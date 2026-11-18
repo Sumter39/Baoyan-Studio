@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { TargetChannelView } from "@/components/target-channel-view";
+import { TargetChannelView } from "@/features/targets/target-channel-view";
 
 export const instant = false;
 

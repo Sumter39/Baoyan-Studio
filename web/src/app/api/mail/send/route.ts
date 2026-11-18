@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { firstSubject, replySubject, sendMail } from "@/lib/mail-send";
-import { saveAttachment, sanitizeMailHtml } from "@/lib/mail-sync";
+import { firstSubject, replySubject, sendMail } from "@/features/advisors/mail-send";
+import { saveAttachment, sanitizeMailHtml } from "@/features/advisors/mail-sync";
 
 /** 硬编码软限制：防手抖与触发邮箱风控的保险丝 */
 const DAILY_OUT_LIMIT = 50;

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { NextResponse } from "next/server";
 import { dataProfile } from "@/lib/data-profile";
-import { parseChapters, parseMdTitle } from "@/lib/learn-md";
+import { parseChapters, parseMdTitle } from "@/features/courses/learn-md";
 import { prisma } from "@/lib/prisma";
 
 const MAX_SIZE = 50 * 1024 * 1024;

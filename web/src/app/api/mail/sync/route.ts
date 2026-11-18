@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { syncAccount } from "@/lib/mail-sync";
+import { syncAccount } from "@/features/advisors/mail-sync";
 
 /** 全量同步所有已绑定账号：POST → { ok, results } */
 export async function POST() {

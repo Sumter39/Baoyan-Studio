@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { statementWords } from "@/lib/doc-diff";
+import { statementWords } from "@/features/writer/doc-diff";
 
 /** 自动存档扫描：开关开启（AiSetting archive:autoEnabled）时，把最后更新时间早于保留期
  *  （archive:autoDays，默认 14 天）的未存档会话在列表读取时顺带归档；置顶不受影响 */

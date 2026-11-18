@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, imapConfigFor } from "@/lib/mail-crypto";
-import { verifyLogin } from "@/lib/mail-sync";
+import { verifyLogin } from "@/features/advisors/mail-sync";
 
 /** 已绑定邮箱（授权码只回传是否已设置，不回明文；mailCount 供解绑确认提示） */
 export async function GET() {

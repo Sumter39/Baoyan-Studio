@@ -1,4 +1,4 @@
-import { AssignManager } from "./assign-manager";
+import { AssignManager } from "@/features/ai/assign-manager";
 
 export const instant = false;
 

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { listJobs, queuePosition, startDerive } from "@/lib/derive-jobs";
+import { listJobs, queuePosition, startDerive } from "@/features/materials/derive-jobs";
 
 /** 查询所有生成任务（含排队/进行中/刚完成的）；前端轮询它恢复进度，刷新页面也能接上 */
 export async function GET() {

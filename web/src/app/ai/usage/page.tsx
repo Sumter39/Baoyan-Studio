@@ -2,9 +2,9 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai-usage";
-import { DAY_MS, fmtNumber, pad2 } from "@/lib/ai-format";
-import { FEATURE_FILTERS, RANGES, normalizeRange, rangeDays } from "../filters";
-import { SelectFilter } from "../select-filter";
+import { DAY_MS, fmtNumber, pad2 } from "@/features/ai/ai-format";
+import { FEATURE_FILTERS, RANGES, normalizeRange, rangeDays } from "@/features/ai/filters";
+import { SelectFilter } from "@/features/ai/select-filter";
 
 export const instant = false;
 

@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { ArchiveManager } from "./archive-manager";
+import { ArchiveManager } from "@/features/ai/archive-manager";
 
 export const instant = false;
 

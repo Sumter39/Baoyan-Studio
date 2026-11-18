@@ -3,13 +3,13 @@ import { z } from "zod";
 import { AI_PROMPTS, buildSystemPrompt, buildToolSection } from "@/lib/ai-prompts";
 import { modelForFeature } from "@/lib/ai";
 import { recordAiUsage } from "@/lib/ai-usage";
-import { buildStatementContext } from "@/lib/statement-server";
+import { buildStatementContext } from "@/features/writer/statement-server";
 import { resolveTools } from "@/lib/ai-tools";
-import { encodeSseFrame } from "@/lib/statement-stream";
+import { encodeSseFrame } from "@/features/writer/statement-stream";
 import { execFromFrames } from "@/lib/statement";
-import { diffDocBlocksServer, statementWords } from "@/lib/doc-diff";
-import { broadcastFrame, endRun, getRun, removeRun, startRun, updateRun, type RunFrame } from "@/lib/statement-runs";
-import { getDraft, putDraft } from "@/lib/drafts";
+import { diffDocBlocksServer, statementWords } from "@/features/writer/doc-diff";
+import { broadcastFrame, endRun, getRun, removeRun, startRun, updateRun, type RunFrame } from "@/features/writer/statement-runs";
+import { getDraft, putDraft } from "@/features/writer/drafts";
 import { prisma } from "@/lib/prisma";
 
 export const maxDuration = 120;
