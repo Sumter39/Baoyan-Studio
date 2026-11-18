@@ -16,7 +16,7 @@
 
 ## 组件分工
 
-`app/statement/editor.tsx` 编排三栏；`statement-sessions.tsx` 会话列表、`statement-params.tsx` 配置卡字段、`statement-composer.tsx` 指令输入框（附件以内嵌芯片插在光标处）、`statement-chat.tsx` 对话流与思考块、`statement-graph.tsx` 版本图谱弹窗。
+`features/writer/editor.tsx` 编排三栏（观战直播 / 流式运行 / 会话存取分别在 editor-spectate / editor-run / editor-docs 三个 hook）；`statement-sessions.tsx` 会话列表、`statement-params.tsx` 配置卡字段、`statement-composer.tsx` 指令输入框（附件以内嵌芯片插在光标处）、`statement-chat.tsx` 对话流与思考块、`statement-graph.tsx` 版本图谱弹窗。
 
 ## 提示词
 

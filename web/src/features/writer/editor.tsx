@@ -12,7 +12,7 @@ import { VersionGraphDialog } from "@/features/writer/statement-graph";
 import { StatementParams } from "@/features/writer/statement-params";
 import { CollapsedRail, sceneOf, SessionsPanel } from "@/features/writer/statement-sessions";
 import { type DropdownOption } from "@/components/ui/dropdown";
-import { canonDocBlocks, canonDocDiffers, diffDocBlocks, docPlain } from "@/lib/doc-html";
+import { canonDocDiffers } from "@/lib/doc-html";
 import {
   INTERVIEW_DEFAULT_DURATION,
   INTERVIEW_DEFAULT_SPEED,
@@ -20,13 +20,10 @@ import {
   INTERVIEW_LANGS,
   clampInterviewSpeed,
   STATEMENT_SCENES,
-  ACTION_LABEL,
   defaultTitle,
   factsBlock,
   threadBlock,
   AI_TOOL_LABELS,
-  extractStreamingDoc,
-  execFromFrames,
   formatToolDetail,
   interviewWordLimit,
   sceneMeta,
@@ -46,17 +43,11 @@ import {
 } from "@/lib/statement";
 import type { GateItemId, StatementGateItem } from "@/features/writer/statement-gate-card";
 import { collegeLabel, schoolLabel } from "@/lib/advisors";
+import { useSpectate } from "@/features/writer/editor-spectate";
+import { useStatementRun } from "@/features/writer/editor-run";
+import { useDocSessions } from "@/features/writer/editor-docs";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
-import { streamStatement, type StreamEnd, type ToolEvent } from "@/features/writer/statement-stream";
-import {
-  deleteDoc as deleteDocRequest,
-  docAction,
-  fetchCommits,
-  fetchDocs,
-  restoreDoc,
-  rewindDoc,
-  saveDoc,
-} from "@/lib/statement-client";
+import { fetchCommits, fetchDocs } from "@/lib/statement-client";
 import { cn } from "@/lib/utils";
 
 type Exp = StatementExp;
@@ -588,860 +579,168 @@ export function StatementEditor({
     void loadCommits(id);
   };
 
-  // —— ZCode 式编辑重发（只允许最后一条用户消息）：保存 = 剔除该轮（其回复与后续事件行一并移除），
-  //     正文回退到该轮之前（HEAD 静默回退、不记节点），再以编辑后的文本重新发起生成。
-  //     generate 显式接收剔除后的对话与回退后的正文——读旧闭包 state 会把已剔除的轮次带上 ——
-  const editLastAndRerun = async (idx: number, text: string) => {
-    if (streaming || parked || !text.trim()) return;
-    const afterIdx = idx + 1;
-    const afterMsg = messages[afterIdx];
-    let rewindTo: number | null = null;
-    let preContent = content;
-    if (afterMsg?.role === "assistant") {
-      const node = (commits ?? []).find((c) => c.messageIndex === afterIdx);
-      if (node) {
-        preContent = node.parentId != null ? ((commits ?? []).find((c) => c.id === node.parentId)?.content ?? "") : "";
-        rewindTo = node.parentId;
-      } else {
-        // 本轮没有产出节点（ask_user 作答后未生成、流被掐断）：没有版本可回退，HEAD 原地不动。
-        // 置空会把整条历史作废成孤儿
-        rewindTo = headRef.current?.commitId ?? null;
-      }
-    } else {
-      rewindTo = headRef.current?.commitId ?? null;
-    }
-    const kept = messages.slice(0, idx);
-    setMessages(kept);
-    setContent(preContent);
-    if (savedId !== null) {
-      const res = await rewindDoc(savedId, rewindTo, preContent, kept);
-      if (res?.ok) {
-        // HEAD 静默回退后先同步 ref 再开生成：generate 的预落库读 ref，等 loadCommits 回来会晚一步
-        headRef.current = { docId: savedId, commitId: rewindTo };
-        void loadCommits(savedId);
-      }
-    }
-    void generate(text, [], null, { messages: kept, content: preContent });
-  };
-
-  // —— 对话驱动生成（流式）：AI 解读用户意图后直接生成/修改；意图不清模型调用 ask_user，
-  //     运行暂停在快照上（parked 帧渲染待答表单），回答后 resumeAsk 续跑同一回合 ——
-  /** onTool 共享工厂：call 入列（ask_user → ask 条目；write_doc → 写入邮件条目）、result/error 回填最近同工具未决条目 */
-  const makeOnTool = (execLocal: ExecEntry[]) => (ev: ToolEvent) => {
-    const label = AI_TOOL_LABELS[ev.name] ?? ev.name;
-    if (ev.name === "ask_user" && ev.phase === "call") {
-      let q = ev.detail ?? "";
-      try {
-        const j = JSON.parse(ev.detail ?? "") as { questions?: { question?: string }[] };
-        if (j.questions?.length) q = `${j.questions.length} 题：${j.questions.map((x) => x.question).join(" / ")}`;
-      } catch {}
-      execLocal.push({ kind: "ask", label, detail: q.length > 80 ? `${q.slice(0, 80)}…` : q, at: new Date().toISOString() });
-    } else if (ev.phase === "call") {
-      execLocal.push({ kind: "tool", label, detail: formatToolDetail(ev.detail), at: new Date().toISOString() });
-    } else {
-      const pending = [...execLocal].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
-      if (pending) {
-        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `${ev.name === "write_doc" ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
-        pending.tone = ev.phase === "error" ? "fail" : "ok";
-      }
-    }
-    setLiveExec([...execLocal]);
-  };
-
-  /** 终止本轮生成：唯一通道是服务端 runs 端点（连接断开不停止生成，ZCode 语义）；
-   *  本地 abort 只负责立刻掐断界面流，服务端随后按中止收尾落库（观战轮询/刷新可见） */
-  const stopStreaming = () => {
-    const id = savedIdRef.current;
-    if (id) void fetch(`/api/statement/runs?docId=${id}&action=stop`, { method: "POST" }).catch(() => {});
-    abortRef.current?.abort();
-  };
-
-  // —— 跨窗口直播（观战）——
-  /** 触发：本会话出现在服务端活跃运行清单（且不是本窗口自己在生成）→ 进入观战态 */
-  useEffect(() => {
-    if (spectateId !== null || streaming) return;
-    const t = window.setInterval(() => {
-      const id = savedIdRef.current;
-      if (!id || abortRef.current) return;
-      fetch("/api/statement/runs")
-        .then((r) => r.json())
-        .then((j: { runs?: { docId: number; phase: string }[] }) => {
-          if ((j.runs ?? []).some((x) => x.docId === id && x.phase === "running")) {
-            // streaming 置 true：live 块（思考/执行记录/正文流）只在流式态渲染，观感与发起方一致
-            setStreaming(true);
-            setPendingAction("对话");
-            setSpectateId(id);
-          }
-        })
-        .catch(() => {});
-    }, 2500);
-    return () => window.clearInterval(t);
-  }, [spectateId, streaming]);
-
-  /** 退出观战并回到服务端落库后的正常模式（终态/parked/条目消失共用） */
-  const exitSpectate = (id: number) => {
-    setSpectateId(null);
-    setStreaming(false);
-    setPendingAction("");
-    setStreamPhase(null);
-    setLiveThought("");
-    setLiveThoughtSegs([]);
-    setLiveText("");
-    setLiveExec([]);
-    void (async () => {
-      try {
-        const list = await fetchDocs();
-        setDocs(list);
-        const d = list.find((x) => x.id === id);
-        if (!d) return;
-        const msgs = JSON.parse(d.messages || "[]");
-        setMessages(
-          Array.isArray(msgs)
-            ? msgs.filter((m: ChatMsg) => m && (m.role === "user" || m.role === "assistant" || m.role === "system") && typeof m.content === "string")
-            : [],
-        );
-        setContent(d.content);
-        const f = JSON.parse(d.facts || "{}");
-        setToolFacts(typeof f.toolFacts === "string" ? f.toolFacts : "");
-        void loadCommits(id);
-      } catch {}
-    })();
-  };
-
-  /** 观战直播（仿 ZCode session/subscribe）：SSE 订阅生成帧——先收 catchup（当前累积进度），
-   *  再逐字接续与发起方相同的帧流；终态/parked/gone 即退出观战并拉落库结果 */
-  useEffect(() => {
-    if (spectateId === null) return;
-    // 进入观战：复位残留的上一轮 live 状态，从 catchup 当前进度开始
-    setLiveThought("");
-    setLiveThoughtSegs([]);
-    setLiveText("");
-    setLiveExec([]);
-    setStreamPhase(null);
-    setPendingAction("对话");
-    let docRaw = "";
-    let alive = true;
-    const finish = () => {
-      if (!alive) return;
-      alive = false;
-      es.close();
-      exitSpectate(spectateId);
-    };
-    const es = new EventSource(`/api/statement/runs/stream?docId=${spectateId}`);
-    es.onmessage = (ev) => {
-      if (!alive) return;
-      let f: {
-        type?: string;
-        phase?: string;
-        name?: string;
-        detail?: string;
-        thought?: string;
-        carriedSegs?: ThoughtSeg[];
-        text?: string;
-        frames?: { phase: "call" | "result" | "error"; name: string; detail?: string; at?: string }[];
-        doc?: string | null;
-        delta?: string;
-        content?: string;
-        pendingUser?: { content: string; at: string };
-        stopped?: boolean;
-      };
-      try {
-        f = JSON.parse(ev.data);
-      } catch {
-        return;
-      }
-      switch (f.type) {
-        case "catchup": {
-          if (f.phase !== "running") {
-            finish();
-            return;
-          }
-          const pu = f.pendingUser;
-          if (pu?.content) {
-            setMessages((cur) => {
-              const last = cur[cur.length - 1];
-              if (last?.role === "user" && last.content === pu.content) return cur;
-              return [...cur, { role: "user", at: pu.at, content: pu.content }];
-            });
-          }
-          setLiveThoughtSegs(f.carriedSegs ?? []);
-          setLiveThought(f.thought ?? "");
-          setLiveText(f.text ?? "");
-          setLiveExec(execFromFrames(f.frames ?? []));
-          setStreamPhase(f.text ? "writing" : f.thought ? "thinking" : null);
-          docRaw = "";
-          if (f.doc) setContent(f.doc);
-          break;
-        }
-        case "reasoning": {
-          setStreamPhase((p) => p ?? "thinking");
-          setLiveThought((t) => t + (f.delta ?? ""));
-          break;
-        }
-        case "text": {
-          setStreamPhase("writing");
-          setLiveText((t) => t + (f.delta ?? ""));
-          break;
-        }
-        case "tool": {
-          // 与发起方 makeOnTool 同构：call 入列、result/error 回填最近同工具未决条目
-          if (!f.name || (f.phase !== "call" && f.phase !== "result" && f.phase !== "error")) break;
-          const frame = { phase: f.phase, name: f.name, detail: f.detail, at: new Date().toISOString() };
-          setLiveExec((cur) => {
-            const next = [...cur];
-            const label = AI_TOOL_LABELS[f.name!] ?? f.name!;
-            if (f.name === "ask_user" && f.phase === "call") {
-              let q = f.detail ?? "";
-              try {
-                const j = JSON.parse(f.detail ?? "") as { questions?: { question?: string }[] };
-                if (j.questions?.length) q = `${j.questions.length} 题：${j.questions.map((x) => x.question).join(" / ")}`;
-              } catch {}
-              next.push({ kind: "ask", label, detail: q.length > 80 ? `${q.slice(0, 80)}…` : q, at: frame.at });
-            } else if (f.phase === "call") {
-              next.push({ kind: "tool", label, detail: formatToolDetail(f.detail), at: frame.at });
-            } else {
-              const pending = [...next].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
-              if (pending) {
-                pending.out = f.phase === "error" ? `失败 · ${f.detail ?? "未知错误"}` : `${f.name === "write_doc" ? "写入" : "取回"} ${f.detail ?? 0} 字`;
-                pending.tone = f.phase === "error" ? "fail" : "ok";
-              }
-            }
-            return next;
-          });
-          break;
-        }
-        case "doc": {
-          docRaw = "";
-          setContent(f.content ?? "");
-          break;
-        }
-        case "doc-delta": {
-          docRaw += f.delta ?? "";
-          setContent(extractStreamingDoc(docRaw));
-          break;
-        }
-        case "parked": {
-          finish();
-          break;
-        }
-        case "done": {
-          finish();
-          break;
-        }
-        case "gone": {
-          finish();
-          break;
-        }
-      }
-    };
-    // 断线由 EventSource 自动重连，重连后服务端会重发 catchup 对齐进度
-    return () => {
-      alive = false;
-      es.close();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spectateId]);
-
-  /** 观战中切走会话（自动落会话/手动载入）：静默退出观战态，不打扰目标会话 */
-  useEffect(() => {
-    if (spectateId !== null && savedId !== spectateId) {
-      setSpectateId(null);
-      setStreaming(false);
-      setPendingAction("");
-      setStreamPhase(null);
-      setLiveThought("");
-      setLiveThoughtSegs([]);
-      setLiveText("");
-      setLiveExec([]);
-    }
-  }, [savedId, spectateId]);
-
-  // —— 流式一轮的公共骨架（generate 新指令 / resumeAsk 问答续跑共用）：handler 构造与
-  //     parked / 主动终止 / 正常完成三种收尾都在这里，两端只准备各自的请求体与前后缀 ——
-  /** 一轮流式过程中的可变量（handler 闭包读写，收尾时取终值） */
-  type StreamRound = {
-    thought: string;
-    thoughtStart: number | null;
-    thoughtMs: number | null;
-    chatText: string;
-    docRaw: string;
-    docContent: string | null;
-    factsExtra: string;
-    /** 服务端落库后的会话 id（新会话首轮由 done/parked 帧回传） */
-    docId?: number;
-    /** 显式停止（服务端已按中止收尾落库，本地补「对话已中止」事件行） */
-    stopped?: boolean;
-  };
-  const newRound = (): StreamRound => ({
-    thought: "",
-    thoughtStart: null,
-    thoughtMs: null,
-    chatText: "",
-    docRaw: "",
-    docContent: null,
-    factsExtra: "",
+  // —— 流式运行引擎：编辑重发 / onTool 记录 / 一轮流式骨架 / generate / resumeAsk / 停止（实现在 editor-run）——
+  const { generate, resumeAsk, stopStreaming, editLastAndRerun } = useStatementRun({
+    savedIdRef,
+    abortRef,
+    headRef,
+    savedId,
+    streaming,
+    parked,
+    canGenerate,
+    content,
+    messages,
+    commits,
+    scene,
+    sceneKey,
+    meta,
+    advisor,
+    target,
+    major,
+    advisorId,
+    targetId,
+    majorId,
+    duration,
+    language,
+    role,
+    recommender,
+    recommenderTitle,
+    level,
+    title,
+    expIds,
+    awdIds,
+    useMaterials,
+    useMajorCascade,
+    approved,
+    toolFacts,
+    effectiveMailIds,
+    interviewWords,
+    adoptDoc,
+    loadDocs,
+    loadCommits,
+    setStreaming,
+    setPendingAction,
+    setApproved,
+    setMessages,
+    setParked,
+    setStreamPhase,
+    setLiveThought,
+    setLiveThoughtSegs,
+    setLiveText,
+    setLiveExec,
+    setContent,
+    setToolFacts,
+    setSpectateId,
   });
-  /** 本轮思考的分段终值 = 既有前缀 + 本轮一段（秒表口径对齐 ZCode：墙钟、秒级向上取整、最少 1s） */
-  const roundSegs = (r: StreamRound, prefix: ThoughtSeg[]): ThoughtSeg[] =>
-    r.thought.trim()
-      ? [
-          ...prefix,
-          {
-            text: r.thought,
-            ms: Math.max(1000, r.thoughtMs ?? (r.thoughtStart !== null ? Date.now() - r.thoughtStart : 0)),
-          },
-        ]
-      : prefix;
-  /** 流式结束后的界面复位（成功/失败/终止共用） */
-  const resetStreamUi = () => {
-    abortRef.current = null;
-    setStreaming(false);
-    setPendingAction("");
-    setStreamPhase(null);
-    setLiveThought("");
-    setLiveThoughtSegs([]);
-    setLiveText("");
-    setLiveExec([]);
-  };
 
-  /** 跑一轮流式并按结束方式收尾：parked 只挂起（收尾交给续跑），终止与正常完成都落库 */
-  const runStream = async (
-    body: Parameters<typeof streamStatement>[0],
-    r: StreamRound,
-    execLocal: ExecEntry[],
-    opts: {
-      /** 续跑时既有的思考分段（新指令轮 = 空前缀） */
-      segsPrefix: ThoughtSeg[];
-      /** 本轮开始时的正文：落库正文与 parked 回填的兜底 */
-      prevContent: string;
-      /** 工具快照基线（本轮开始前的 toolFacts） */
-      toolFactsBase: string;
-      /** parked 先落库与收尾 setMessages 用的对话前缀 */
-      messages: ChatMsg[];
-    },
-  ): Promise<StreamEnd> => {
-    const ac = new AbortController();
-    abortRef.current = ac;
-    const end = await streamStatement(
-      body,
-      {
-        // 起手帧：立刻采纳服务端建好的会话 id（新会话首轮的终止/观战从此有正确目标）
-        onStart: (docId) => {
-          r.docId = docId;
-          if (docId && docId !== savedIdRef.current) adoptDoc(docId);
-        },
-        onReasoning: (delta) => {
-          if (r.thoughtStart === null) {
-            r.thoughtStart = Date.now();
-            setStreamPhase("thinking");
-          }
-          r.thought += delta;
-          setLiveThought(r.thought);
-        },
-        onTool: makeOnTool(execLocal),
-        onText: (delta) => {
-          if (r.thoughtStart !== null && r.thoughtMs === null) {
-            r.thoughtMs = Date.now() - r.thoughtStart;
-            setStreamPhase("writing");
-          }
-          r.chatText += delta;
-          setLiveText(r.chatText);
-        },
-        onDocDelta: (delta) => {
-          r.docRaw += delta;
-          setContent(extractStreamingDoc(r.docRaw));
-        },
-        onDoc: (content) => {
-          r.docRaw = "";
-          r.docContent = content;
-          setContent(content);
-        },
-        onParked: (info) => {
-          // ask_user 暂停：快照已落草稿库，本回合停在这里等回答（不产生 assistant 消息）；
-          // 已写正文的服务端已在 parked 收尾落库，本地只做界面呈现
-          if (info.docId && info.docId !== savedIdRef.current) adoptDoc(info.docId);
-          setParked({
-            runKey: info.runKey,
-            questions: info.questions,
-            thoughtSegs: roundSegs(r, opts.segsPrefix),
-            exec: [...execLocal],
-          });
-          setContent(r.docContent ?? opts.prevContent);
-        },
-        onDone: (factsExtra, meta) => {
-          // 本地同步持有快照：收尾紧随流结束，读 state 会拿到旧闭包值
-          r.factsExtra = factsExtra ?? "";
-          r.docId = meta?.docId;
-          r.stopped = meta?.stopped === true;
-        },
-      },
-      ac.signal,
-    );
-    // parked = ask_user 暂停：运行停在快照上等待回答，本回合没有产出，服务端已收尾
-    if (end === "parked") return end;
-    // 连接断了（页面关闭/网络断/停止端点掐了本地流）但生成仍在服务端进行：转观战模式继续看，
-    // 终态由快照轮询带回（服务端落库完成后 loadCommits/loadDocs 刷新）
-    if (end === "closed") {
-      if (savedIdRef.current) setSpectateId(savedIdRef.current);
-      return end;
-    }
-    // 落库已由服务端完成（ZCode：宿主拥有持久化），本地只组装界面状态并刷新版本/清单
-    const stopped = r.stopped === true;
-    const segs = roundSegs(r, opts.segsPrefix);
-    const note = r.chatText.trim();
-    const toolFactsNow = r.factsExtra ? `${opts.toolFactsBase}\n${r.factsExtra}` : opts.toolFactsBase;
-    setToolFacts(toolFactsNow);
-    const finalMessages: ChatMsg[] = [
-      ...opts.messages,
-      {
-        role: "assistant",
-        at: new Date().toISOString(),
-        content: "",
-        ...(note ? { note } : {}),
-        action: "chat",
-        ...(execLocal.length ? { exec: [...execLocal] } : {}),
-        ...(segs.length ? { thoughtSegs: segs } : {}),
-      },
-      ...(stopped
-        ? [{ role: "system", at: new Date().toISOString(), content: "对话已中止" } as ChatMsg]
-        : []),
-    ];
-    setMessages(finalMessages);
-    if (r.docId && r.docId !== savedIdRef.current) {
-      adoptDoc(r.docId);
-    } else {
-      void loadDocs();
-      if (savedIdRef.current) void loadCommits(savedIdRef.current);
-    }
-    return end;
-  };
-
-  // —— 对话驱动生成（流式）：AI 解读用户意图后直接生成/修改；意图不清模型调用 ask_user，
-  //     运行暂停在快照上（parked 帧渲染待答表单），回答后 resumeAsk 续跑同一回合 ——
-  const generate = async (
-    instruction: string,
-    attachments: Attachment[] = [],
-    quote: string | null = null,
-    /** 编辑重发专用：显式给定剔除后的对话与回退后的正文（旧闭包 state 会把已剔除的轮次带上） */
-    base?: { messages: ChatMsg[]; content: string },
-  ) => {
-    if (streaming || parked || !canGenerate || !instruction.trim()) return;
-    const prev = base?.content ?? content;
-    setStreaming(true);
-    setPendingAction("对话");
-    setApproved([]);
-    const baseMessages: ChatMsg[] = [
-      ...(base?.messages ?? messages),
-      { role: "user", at: new Date().toISOString(), content: instruction.trim() },
-    ];
-    setMessages(baseMessages);
-    try {
-      // 指令轮落库由服务端在请求入口完成（含新会话建行），客户端只管界面
-      setLiveThought("");
-    setLiveThoughtSegs([]);
-    setLiveText("");
-    const end = await runStream(
-        {
-          scene,
-          docId: savedIdRef.current ?? undefined,
-          advisorId: meta.needAdvisor ? advisorId : null,
-          targetId: meta.needTarget ? targetId : null,
-          wordLimit: sceneKey === "interview" ? interviewWords : undefined,
-          mailIds: scene === "reply" ? effectiveMailIds : undefined,
-          majorId: useMajorCascade ? majorId : undefined,
-          duration,
-          language,
-          role: scene === "recommend" ? role : undefined,
-          recommender: scene === "recommend" ? recommender.trim() || undefined : undefined,
-          recommenderTitle: scene === "recommend" ? recommenderTitle.trim() || undefined : undefined,
-          level: scene === "recommend" ? level : undefined,
-          instruction,
-          attachments,
-          quote: quote ?? undefined,
-          messages: base?.messages ?? messages,
-          current: prev.trim() || undefined,
-          // 服务端落库载荷（ZCode：宿主拥有持久化）：标题 + 勾选素材（同时进 prompt 注入）+ 锁基线参数
-          title: title || defaultTitle(scene, {
-            advisorName: advisor?.name,
-            school: target?.school,
-            majorName: major?.majorName || major?.majorCode || undefined,
-            recommender: recommender || undefined,
-          }),
-          expIds: useMaterials ? expIds : [],
-          awdIds: useMaterials ? awdIds : [],
-          approved,
-          toolFacts,
-        },
-        newRound(),
-        [],
-        { segsPrefix: [], prevContent: prev, toolFactsBase: toolFacts, messages: baseMessages },
-      );
-      if (end === "parked") return;
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "生成失败");
-    } finally {
-      resetStreamUi();
-    }
-  };
-
-  // —— ASK 续跑（ZCode 同机制）：答案作为 ask_user 工具结果注入服务端快照，重建对话前缀后续跑同一回合；
-  //     不产生用户气泡；续跑产生的新思考是独立分段（ZCode：问答记录下另开思考块）；链式追问同样支持 ——
-  const resumeAsk = async (p: ParkedState, answers: { question: string; answer: string }[]) => {
-    if (streaming) return;
-    // 一次 ask_user 调用按题拆成 N 条执行记录，答案逐题回填
-    const execLocal: ExecEntry[] = p.exec.flatMap((e) => {
-      if (e.kind !== "ask") return [e];
-      return p.questions.map((q) => ({
-        kind: "ask" as const,
-        label: "意图澄清",
-        detail: q.question,
-        out: `已回答：${answers.find((x) => x.question === q.question)?.answer || "（未回答）"}`,
-        tone: "ask" as const,
-        at: e.at,
-      }));
-    });
-    setParked(null);
-    setStreaming(true);
-    setPendingAction("对话");
-    // 新思考渲染为独立块：既有分段挂在上文，本段从空开始流式（ZCode：问答记录下另开思考块）
-    setLiveThought("");
-    setLiveThoughtSegs(p.thoughtSegs);
-    setLiveText("");
-    // 问答记录提交即显示：不等首个工具事件（ask 条目已在 execLocal，后续 onTool 全量覆盖）
-    setLiveExec([...execLocal]);
-    try {
-      const end = await runStream(
-        {
-          scene,
-          docId: savedId ?? undefined,
-          advisorId: meta.needAdvisor ? advisorId : null,
-          targetId: meta.needTarget ? targetId : null,
-          wordLimit: sceneKey === "interview" ? interviewWords : undefined,
-          mailIds: scene === "reply" ? effectiveMailIds : undefined,
-          majorId: useMajorCascade ? majorId : undefined,
-          duration,
-          language,
-          role: scene === "recommend" ? role : undefined,
-          recommender: scene === "recommend" ? recommender.trim() || undefined : undefined,
-          recommenderTitle: scene === "recommend" ? recommenderTitle.trim() || undefined : undefined,
-          level: scene === "recommend" ? level : undefined,
-          // 服务端落库载荷：续跑轮的对话前缀（含原指令轮）+ 素材/锁基线参数
-          messages,
-          current: content.trim() || undefined,
-          title: title || defaultTitle(scene, {
-            advisorName: advisor?.name,
-            school: target?.school,
-            majorName: major?.majorName || major?.majorCode || undefined,
-            recommender: recommender || undefined,
-          }),
-          expIds: useMaterials ? expIds : [],
-          awdIds: useMaterials ? awdIds : [],
-          approved,
-          toolFacts,
-          resume: {
-            runKey: p.runKey,
-            answer: answers.map((a, i) => `${i + 1}. ${a.question}\n答：${a.answer || "（未回答）"}`).join("\n"),
-          },
-        },
-        newRound(),
-        execLocal,
-        { segsPrefix: p.thoughtSegs, prevContent: content, toolFactsBase: toolFacts, messages },
-      );
-      // 链式追问：续跑中再次 ask 时也走 parked 早退——不落库、不清快照（已被新快照覆盖）。
-      // 只有正常跑完（done）才消费旧快照草稿；主动终止（closed）保留现场
-      if (end === "done") void clearDraft(p.runKey);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "续跑失败");
-    } finally {
-      resetStreamUi();
-    }
-  };
-
-  // —— 保存 / 加载 / 删除 / 新建 ——
-  const save = async (): Promise<boolean> => {
-    if (!content.trim()) return false;
-    // 手动编辑入档：连续编辑算同一次——上一条消息已是本事件行且 HEAD 还是编辑节点时复用它，
-    // 服务端把新内容并进 HEAD；正文与 HEAD 规范块序列相同（改了又改回）则不插行，图谱也不出节点。
-    // 连续编辑合并为一个图谱节点：紧邻的上一次编辑已插过标记行时不再重复（一次连续编辑 = 一节点 = 一标记）
-    const headCommit = (commits ?? []).find((c) => c.id === headId);
-    const headContent = headCommit?.content;
-    // 有无 diff 与加减数同源：都按规范块序列的块级 diff 判定/计算，随请求上送服务端存储
-    const changed = headContent == null || canonDocDiffers(headContent, content);
-    const lastMsg = messages[messages.length - 1];
-    const consecutive =
-      changed && lastMsg?.role === "system" && lastMsg.content === "邮件已手动编辑" && headCommit?.action === "save";
-    const msgs: ChatMsg[] = changed && !consecutive
-      ? [...messages, { role: "system", at: new Date().toISOString(), content: "邮件已手动编辑" }]
-      : messages;
-    // diff 基线：并入连续编辑 = 该编辑链开始前的版本（HEAD 编辑节点的父），否则 = HEAD
-    const baseCommit =
-      consecutive && headCommit?.parentId != null
-        ? (commits ?? []).find((c) => c.id === headCommit.parentId)
-        : headCommit;
-    const hunks = baseCommit ? diffDocBlocks(baseCommit.content, content) : [];
-    const res = await saveDoc({
-      id: savedId,
-      scene,
-      title: title || defaultTitle(scene, {
-        advisorName: advisor?.name,
-        school: target?.school,
-        majorName: major?.majorName || major?.majorCode || undefined,
-        recommender: recommender || undefined,
-      }),
-      content,
-      messages: msgs,
-      messageIndex: changed ? msgs.slice(-40).length - 1 : undefined,
-      patch: hunks,
-      additions: hunks.filter((h) => h.type === "add").length,
-      deletions: hunks.filter((h) => h.type === "del").length,
-      recordCommit: changed,
-      facts: {
-        expIds: useMaterials ? expIds : [],
-        awdIds: useMaterials ? awdIds : [],
-        mailIds: scene === "reply" ? effectiveMailIds : [],
-        majorId: useMajorCascade ? majorId : undefined,
-        approved,
-        toolFacts,
-        duration,
-        language,
-        speed,
-        role,
-        recommender,
-        recommenderTitle,
-        level,
-      },
-      advisorId: meta.needAdvisor ? advisorId : null,
-      targetId: meta.needTarget ? targetId : null,
-    });
-    if (res.ok) {
-      toast.success("邮件已保存");
-      // 落库后草稿即过时，清掉
-      if (savedId !== null) void clearDraft(`statement-doc-${savedId}`);
-      setMessages(msgs);
-      savedIdRef.current = res.doc.id;
-      setSavedId(res.doc.id);
-      rememberDoc(res.doc.scene, res.doc.id);
-      void loadDocs();
-      void loadCommits(res.doc.id);
-      return true;
-    }
-    toast.error(res.error ?? "保存失败");
-    return false;
-  };
-
-  // —— 切换会话/板块时的未保存改动：存为草稿（服务端专用草稿库，不进正文与版本链），
-  //     回到该会话时静默载入并回到编辑态（savedId effect）——既不默认丢失也不默认入档 ——
-  const stashDraft = () => {
-    if (savedId === null || !docEditing || !docDirty) return;
-    void saveDraft(`statement-doc-${savedId}`, { content });
-    toast("未保存的修改已存为草稿", { duration: 4000 });
-  };
-
+  // —— 跨窗口直播（观战）：触发轮询 / SSE 订阅 / 退出复位（机制实现在 editor-spectate）——
+  useSpectate({
+    savedIdRef,
+    abortRef,
+    loadCommits,
+    spectateId,
+    savedId,
+    streaming,
+    setStreaming,
+    setPendingAction,
+    setSpectateId,
+    setStreamPhase,
+    setLiveThought,
+    setLiveThoughtSegs,
+    setLiveText,
+    setLiveExec,
+    setMessages,
+    setDocs,
+    setContent,
+    setToolFacts,
+  });
   /** 记住当前打开的会话（按场景）：刷新后优先回到它，而不是无脑落「最近一条」 */
   const rememberDoc = (docScene: string, id: number) => {
     localStorage.setItem(`statement-doc-${docScene}`, String(id));
   };
+  // —— 会话存取与落库：保存 / 草稿 / 载入 / 删除 / 存档 / 重命名 / 置顶 / 新建 / 恢复（实现在 editor-docs）——
+  const {
+    save,
+    stashDraft,
+    loadDoc,
+    deleteDoc,
+    archiveDoc,
+    renameDoc,
+    pinDoc,
+    newDoc,
+    restoreTargetText,
+    restoreCommit,
+    jumpToMessage,
+  } = useDocSessions({
+    savedIdRef,
+    headRef,
+    pendingRestoreRef,
+    router,
+    savedId,
+    scene,
+    sceneKey,
+    meta,
+    advisor,
+    target,
+    major,
+    advisorId,
+    targetId,
+    majorId,
+    title,
+    content,
+    messages,
+    commits,
+    headId,
+    docs,
+    docEditing,
+    docDirty,
+    speed,
+    duration,
+    language,
+    role,
+    recommenderTitle,
+    recommender,
+    level,
+    expIds,
+    awdIds,
+    approved,
+    toolFacts,
+    effectiveMailIds,
+    useMaterials,
+    useMajorCascade,
+    spectateId,
+    rememberDoc,
+    loadDocs,
+    loadCommits,
+    setScene,
+    setAdvisorId,
+    setTargetId,
+    setTitle,
+    setTitleDirty,
+    setContent,
+    setSavedId,
+    setMessages,
+    setExpIds,
+    setAwdIds,
+    setMailIds,
+    setMajorId,
+    setSelSchool,
+    setSelCollege,
+    setSelMajorSchool,
+    setSelMajorCollege,
+    setApproved,
+    setToolFacts,
+    setDuration,
+    setLanguage,
+    setSpeed,
+    setRole,
+    setRecommenderTitle,
+    setRecommender,
+    setLevel,
+    setCommits,
+    setHeadId,
+  });
 
-  const loadDoc = (d: DocRow) => {
-    // 显式载入（点击/自动落会话）即恢复意图终结：此后 scene 以本会话为准
-    pendingRestoreRef.current = null;
-    // 此刻 content 还是旧会话的：先把未保存改动存为草稿，再替换（回到该会话时由 savedId effect 静默恢复）
-    stashDraft();
-    const next = sceneMeta(d.scene).key;
-    setScene(next);
-    router.replace(`/statement?scene=${next}`);
-    rememberDoc(next, d.id);
-    setAdvisorId(d.advisorId);
-    setTargetId(d.targetId);
-    setTitle(d.title);
-    setTitleDirty(true);
-    setContent(d.content);
-    savedIdRef.current = d.id;
-    headRef.current = null;
-    setSavedId(d.id);
-    void loadCommits(d.id);
-    const msgs = JSON.parse(d.messages || "[]");
-    setMessages(
-      Array.isArray(msgs)
-        ? msgs.filter((m: ChatMsg) => m && (m.role === "user" || m.role === "assistant" || m.role === "system") && typeof m.content === "string")
-        : [],
-    );
-    const f = JSON.parse(d.facts || "{}");
-    setExpIds(f.expIds ?? []);
-    setAwdIds(f.awdIds ?? []);
-    setMailIds(Array.isArray(f.mailIds) ? (f.mailIds as number[]).filter(Number.isInteger) : null);
-    setMajorId(typeof f.majorId === "number" ? f.majorId : null);
-    setSelMajorSchool("");
-    setSelMajorCollege("");
-    setApproved(f.approved ?? []);
-    setToolFacts(typeof f.toolFacts === "string" ? f.toolFacts : "");
-    if (typeof f.duration === "string" && INTERVIEW_DURATIONS.includes(f.duration)) setDuration(f.duration);
-    if (typeof f.language === "string" && INTERVIEW_LANGS.includes(f.language)) setLanguage(f.language);
-    if (f.speed && typeof f.speed === "object") {
-      const zh = Number((f.speed as Record<string, unknown>)["中文"]);
-      const en = Number((f.speed as Record<string, unknown>)["英文"]);
-      setSpeed((p) => ({
-        中文: Number.isFinite(zh) ? clampInterviewSpeed(zh) : p["中文"],
-        英文: Number.isFinite(en) ? clampInterviewSpeed(en) : p["英文"],
-      }));
-    }
-    // 身份/职称/层次允许自定义（下拉可采纳输入值），恢复时非空才覆盖（新会话四框从空开始）
-    if (typeof f.role === "string" && f.role.trim()) setRole(f.role);
-    if (typeof f.recommenderTitle === "string" && f.recommenderTitle.trim()) setRecommenderTitle(f.recommenderTitle);
-    if (typeof f.recommender === "string") setRecommender(f.recommender);
-    if (typeof f.level === "string" && f.level.trim()) setLevel(f.level);
-  };
-
-  // 进入某板块（首进 / 换场景）自动落到该板块的最近一条未存档会话；没有历史就给全新空会话
-  // （级联同样清空）。仅在场景变化时动作：清单刷新（置顶/重命名/生成落库）不打扰当前会话，
-  // 「开启新对话」后的空会话因此得以保留。
-  const prevSceneRef = useRef<StatementSceneKey | null>(null);
-  useEffect(() => {
-    if (!docs) return;
-    // 挂载恢复意图还没落地（当帧 scene 仍是旧值——hydration 期 setScene 被吞）：先把 scene 推向
-    // 意图场景并等下一帧，绝不用旧场景抢跑「自动落最近会话」
-    if (pendingRestoreRef.current !== null && pendingRestoreRef.current !== scene) {
-      setScene(pendingRestoreRef.current);
-      return;
-    }
-    if (pendingRestoreRef.current !== null && pendingRestoreRef.current === scene) pendingRestoreRef.current = null;
-    const sceneChanged = prevSceneRef.current !== scene;
-    prevSceneRef.current = scene;
-    if (!sceneChanged) return;
-    const cur = savedId !== null ? docs.find((d) => d.id === savedId) : undefined;
-    if (cur && cur.scene === scene) return;
-    // 刷新后 savedId 为空：优先回到记住的那条（ls 按场景存当前会话 id），没有再落「最近一条」
-    const rememberedId = Number(localStorage.getItem(`statement-doc-${scene}`) ?? 0) || null;
-    const remembered = rememberedId
-      ? docs.find((d) => d.id === rememberedId && d.scene === scene && !d.archivedAt)
-      : undefined;
-    const latest = docs
-      .filter((d) => d.scene === scene && !d.archivedAt)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (remembered) loadDoc(remembered);
-    else if (latest) loadDoc(latest);
-    else newDoc();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene, docs]);
-
-  const deleteDoc = async (id: number) => {
-    await deleteDocRequest(id);
-    if (savedId === id) {
-      savedIdRef.current = null;
-      headRef.current = null;
-      setSavedId(null);
-    }
-    void loadDocs();
-  };
-
-  // 存档：会话从侧栏消失，只在 AI 中心存档管理可见/恢复（恢复不经侧栏）
-  const archiveDoc = async (id: number) => {
-    await docAction(id, "archive");
-    void loadDocs();
-  };
-
-  // 行内重命名：列表条目直接改标题；若正在编辑当前会话，顶栏标题同步
-  const renameDoc = async (id: number, title: string) => {
-    const t = title.trim();
-    if (!t) return;
-    await docAction(id, "rename", { title: t });
-    if (savedId === id) {
-      setTitle(t);
-      setTitleDirty(true);
-    }
-    void loadDocs();
-  };
-
-  const pinDoc = async (id: number, pin: boolean) => {
-    await docAction(id, pin ? "pin" : "unpin");
-    void loadDocs();
-  };
-
-  const newDoc = () => {
-    if (spectateId !== null) return; // 观战中不允许开新对话（等生成结束自动退出观战）
-    stashDraft();
-    localStorage.removeItem(`statement-doc-${scene}`);
-    setContent("");
-    savedIdRef.current = null;
-    headRef.current = null;
-    setSavedId(null);
-    setCommits(null);
-    setHeadId(null);
-    setMessages([]);
-    setApproved([]);
-    setToolFacts("");
-    setExpIds([]);
-    setAwdIds([]);
-    setMailIds(null);
-    setTitleDirty(false);
-    // 新对话不继承任何目标：右侧学校/学院/导师与目标院校全部清空，由用户重新选
-    setAdvisorId(null);
-    setSelSchool("");
-    setSelCollege("");
-    setSelMajorSchool("");
-    setSelMajorCollege("");
-    setMajorId(null);
-    setTargetId(null);
-    setRole("");
-    setRecommenderTitle("");
-    setRecommender("");
-    setLevel("");
-    setTitle(defaultTitle(scene, {}));
-  };
-
-  // —— 版本图谱：恢复正文到目标节点（对话不动，恢复本身也记一条 commit）——
-  /** 恢复目标的展示文案：顺恢复链找到内容源头——源头是编辑节点写「编辑」，
-      是对话/初始节点写生成指令；取不到就返回 null（不兜底塞内容） */
-  const restoreTargetText = (c: CommitRow): string | null => {
-    let node = c;
-    while (node.action === "restore" && node.parentId != null) {
-      const p = (commits ?? []).find((x) => x.id === node.parentId);
-      if (!p) break;
-      node = p;
-    }
-    if (node.action === "save") return ACTION_LABEL.save;
-    if (node.messageIndex != null) {
-      const user = messages[node.messageIndex - 1];
-      if (user?.role === "user" && user.content.trim()) {
-        const text = user.content.replace(/\s+/g, " ").trim();
-        return text.length > 42 ? `${text.slice(0, 42)}…` : text;
-      }
-    }
-    return null;
-  };
-  const restoreCommit = async (c: CommitRow) => {
-    if (!savedId) return;
-    // 恢复入档：对话里插一条事件行并挂到恢复节点（对比框 = 恢复前 → 恢复到的版本）。
-    // 加减数与 patch 由客户端按规范块序列算好上送；恢复到内容一致的版本 = 无 diff，HEAD 指回目标即可不记节点
-    const head = (commits ?? []).find((x) => x.id === headId);
-    const hunks = diffDocBlocks(head?.content ?? "", c.content);
-    const msgs: ChatMsg[] = [...messages, { role: "system", at: new Date().toISOString(), content: "邮件已恢复" }];
-    const res = await restoreDoc(
-      savedId,
-      c.id,
-      { patch: hunks, additions: hunks.filter((h) => h.type === "add").length, deletions: hunks.filter((h) => h.type === "del").length },
-      msgs,
-      msgs.slice(-40).length - 1,
-    );
-    if (res.ok && res.unchanged) {
-      void loadCommits(savedId); // 内容一致：HEAD 指回目标即可（图谱上不新增节点）
-      return;
-    }
-    if (res.ok) {
-      setContent(res.doc.content);
-      setMessages(msgs);
-      void clearDraft(`statement-doc-${savedId}`); // 恢复覆盖了未保存草稿，作废
-      void loadDocs();
-      void loadCommits(savedId);
-    } else {
-      toast.error(res.error ?? "恢复失败");
-    }
-  };
-
-  // 图谱节点跳回产出该版的那轮对话
-  const jumpToMessage = (index: number) => {
-    document.querySelector(`[data-mi="${index}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
 
   return (
     <div ref={workbenchRef} className="flex h-full overflow-hidden">

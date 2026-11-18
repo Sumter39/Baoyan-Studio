@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import { defaultTitle, factsBlock, sceneMeta, threadBlock, type StatementAward, type StatementExp, type StatementProfile } from "@/lib/statement";
+import { defaultTitle, execFromFrames, factsBlock, sceneMeta, threadBlock, type StatementAward, type StatementExp, type StatementProfile } from "@/lib/statement";
+import { diffDocBlocksServer, statementWords } from "@/features/writer/doc-diff";
 
-export const maxDuration = 120;
 
 type GenerateBody = {
   scene?: string;
@@ -144,3 +144,92 @@ export async function buildStatementContext(body: GenerateBody) {
 }
 
 const FACTS_MAX = 20_000;
+
+/** 落库对话轮（客户端 ChatMsg 的服务端镜像，字段按 persistDraft 口径：assistant 正文走 note，content 留空） */
+export type PersistMsg = {
+  role: "user" | "assistant" | "system";
+  at: string;
+  content: string;
+  note?: string;
+  action?: string;
+  exec?: ReturnType<typeof execFromFrames>;
+  thoughtSegs?: { text: string; ms?: number }[];
+};
+
+/** 本轮落库的事实 JSON（persistDraft 同口径：勾选=展示范围、锁基线快照、场景参数） */
+export function factsJson(body: Record<string, unknown>, toolFacts: string): string {
+  const ints = (v: unknown) => (Array.isArray(v) ? v.filter((n) => Number.isInteger(n)) : []);
+  return JSON.stringify({
+    expIds: ints(body.expIds),
+    awdIds: ints(body.awdIds),
+    mailIds: ints(body.mailIds),
+    ...(Number(body.majorId ?? 0) ? { majorId: Number(body.majorId) } : {}),
+    approved: ints(body.approved),
+    toolFacts,
+    duration: typeof body.duration === "string" ? body.duration : "",
+    language: typeof body.language === "string" ? body.language : "中文",
+    role: typeof body.role === "string" ? body.role : "",
+    recommender: typeof body.recommender === "string" ? body.recommender : "",
+    recommenderTitle: typeof body.recommenderTitle === "string" ? body.recommenderTitle : "",
+    level: typeof body.level === "string" ? body.level : "",
+  });
+}
+
+/** 生成轮落库：docs POST 保存语义的服务端镜像（无 HEAD 内容不变只同步消息；有变化记 chat 节点；新稿首个非空正文 = init 节点）。
+ *  patch 用 diffDocBlocksServer 计算（服务端无 DOM，受约束 HTML 正则切块，粒度与客户端一致） */
+export async function persistRound(args: {
+  docId: number;
+  scene: string;
+  title: string;
+  messages: PersistMsg[];
+  content: string;
+  facts: string;
+  advisorId: number | null;
+  targetId: number | null;
+}): Promise<number> {
+  const { docId, scene, title, messages, content, facts, advisorId, targetId } = args;
+  const messageIndex = messages.slice(-40).length - 1;
+
+  const createDoc = async (): Promise<number> => {
+    const row = await prisma.statementDoc.create({
+      data: { scene, title, content, facts, messages: JSON.stringify(messages.slice(-40)), advisorId, targetId, lastAction: "chat" },
+    });
+    // 首个非空正文 = 初始快照（无父版，无 diff）；关联生成这版的首条回复，图谱上初始节点据此显示生成指令
+    if (content.trim()) {
+      const assistantIdx = messages.findIndex((m) => m.role === "assistant");
+      const commit = await prisma.statementCommit.create({
+        data: { docId: row.id, action: "init", content, words: statementWords(content), messageIndex: assistantIdx >= 0 ? assistantIdx : null },
+      });
+      await prisma.statementDoc.update({ where: { id: row.id }, data: { headId: commit.id } });
+    }
+    return row.id;
+  };
+
+  if (!docId) return createDoc();
+  const old = await prisma.statementDoc.findUnique({ where: { id: docId } });
+  if (!old) return createDoc();
+  let headId = old.headId;
+  if (old.content !== content) {
+    const head = old.headId ? await prisma.statementCommit.findUnique({ where: { id: old.headId } }) : null;
+    const hunks = head ? diffDocBlocksServer(head.content, content) : [];
+    const commit = await prisma.statementCommit.create({
+      data: {
+        docId,
+        parentId: old.headId,
+        action: "chat",
+        content,
+        patch: JSON.stringify(hunks),
+        additions: hunks.filter((h) => h.type === "add").length,
+        deletions: hunks.filter((h) => h.type === "del").length,
+        words: statementWords(content),
+        messageIndex: messageIndex >= 0 ? messageIndex : null,
+      },
+    });
+    headId = commit.id;
+  }
+  const row = await prisma.statementDoc.update({
+    where: { id: docId },
+    data: { scene, title, content, headId, facts, messages: JSON.stringify(messages.slice(-40)), advisorId, targetId, lastAction: "chat", archivedAt: null },
+  });
+  return row.id;
+}
