@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useFollowTip } from "./use-follow-tip";
 
 /** 服务端序列化好的格子：d=「M月D日」 t=token 格式串 c=次数 bg=底色 ring/glow=悬停特效色 */
-export type HeatCellData = {
+type HeatCellData = {
   d: string;
   t: string;
   c: number;
@@ -19,39 +20,11 @@ const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
  * tooltip 为单个浮动元素，鼠标跟随 + 位置过渡（echarts 同款平滑滑动），不逐格挂气泡。
  */
 export default function HeatCalendar({ columns }: { columns: (HeatCellData | null)[][] }) {
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const tipRef = useRef<HTMLDivElement>(null);
+  const { wrapRef, tipRef, show: showTip, hide } = useFollowTip();
   const lastCell = useRef<HTMLElement | null>(null);
   const [tip, setTip] = useState<HeatCellData | null>(null);
 
-  const place = (x: number, y: number, first: boolean) => {
-    const tipEl = tipRef.current;
-    const wrap = wrapRef.current;
-    if (!tipEl || !wrap) return;
-    const w = tipEl.offsetWidth;
-    const h = tipEl.offsetHeight;
-    const maxX = wrap.clientWidth - w - 2;
-    const maxY = wrap.clientHeight - h - 2;
-    let px = x + 14;
-    let py = y + 18;
-    if (px > maxX) px = x - w - 14;
-    if (py > maxY) py = y - h - 16;
-    px = Math.max(2, px);
-    py = Math.max(2, py);
-    if (first) {
-      // 首次出现：先无过渡定位到光标处，再恢复过渡，避免从 (0,0) 滑过来
-      tipEl.style.transitionProperty = "opacity";
-      tipEl.style.transform = `translate(${px}px, ${py}px)`;
-      void tipEl.offsetWidth;
-      tipEl.style.transitionProperty = "";
-    } else {
-      tipEl.style.transform = `translate(${px}px, ${py}px)`;
-    }
-  };
-
   const onMove = (e: React.MouseEvent) => {
-    const tipEl = tipRef.current;
-    if (!tipEl) return;
     const wrap = wrapRef.current;
     if (!wrap) return;
     const rect = wrap.getBoundingClientRect();
@@ -65,14 +38,12 @@ export default function HeatCalendar({ columns }: { columns: (HeatCellData | nul
         const data = JSON.parse(cell.dataset.cell!) as HeatCellData;
         setTip(data);
       }
-      place(x, y, first);
-      tipEl.style.opacity = "1";
+      showTip(x, y, first);
     }
   };
 
   const onLeave = () => {
-    const tipEl = tipRef.current;
-    if (tipEl) tipEl.style.opacity = "0";
+    hide();
     lastCell.current = null;
   };
 

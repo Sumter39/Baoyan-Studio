@@ -1,46 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Dropdown } from "@/components/ui/dropdown";
 import { AI_FEATURE_COLORS, AI_FEATURE_LABELS } from "@/lib/ai-features";
+import { useAiRegistry, type Entry, type Provider } from "../use-ai-registry";
 
 /** 连通测试不参与指派（模型测试不计入 token 统计） */
 const ASSIGNABLE = Object.entries(AI_FEATURE_LABELS).filter(([k]) => k !== "test");
 
-type Provider = { id: number; name: string; baseUrl: string };
-type Entry = { id: number; model: string; providerId: number };
-
 const UNASSIGNED = "";
-const INPUT =
-  "h-9 w-full rounded-lg border border-border-subtle bg-white px-2.5 text-[13px] text-content-default outline-none transition-colors placeholder:text-neutral-300 focus:border-neutral-400";
 
 /**
  * 模型指派：每个 AI 功能各挑一条模型——行内两级下拉（先选服务商，再选该服务商下的模型），
  * 模型下拉用完整 id 区分。指派即时生效；未指派的功能调用时会收到「未分配模型」的引导错误。
  */
 export function AssignManager() {
-  const [loading, setLoading] = useState(true);
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [assignment, setAssignment] = useState<Record<string, number | null>>({});
-
-  const load = async () => {
-    const res = await fetch("/api/ai/model-registry")
-      .then((r) => r.json())
-      .catch(() => ({ ok: false }));
-    if (res.ok) {
-      setProviders(res.providers);
-      setEntries(res.entries);
-      setAssignment(res.assignment);
-    }
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
+  const { loading, providers, entries, assignment, setAssignment } = useAiRegistry();
 
   const assign = async (feature: string, id: number | null) => {
     const res = await fetch("/api/ai/model-registry", {

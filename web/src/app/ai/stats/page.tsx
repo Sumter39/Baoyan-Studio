@@ -1,23 +1,18 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai-usage";
+import { DAY_MS, fmtNumber, pad2 } from "@/lib/ai-format";
 import { normalizeRange, rangeDays, RANGES, FEATURE_FILTERS } from "../filters";
 import { SelectFilter } from "../select-filter";
+import { TREND_H, TREND_PAD, TREND_W } from "../trend-canvas";
 import HeatCalendar from "../heat-calendar";
 import TrendChart from "../trend-chart";
 import DonutChart from "../donut-chart";
 
 export const instant = false;
 
-const fmt = (n: number) => n.toLocaleString("zh-CN");
-const DAY = 86400000;
-const pad = (x: number) => String(x).padStart(2, "0");
-const dateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-/** 折线图 / 环图共用的画布常量（空态 SVG 用；组件内同值副本见 trend-chart.tsx） */
-const TREND_W = 720;
-const TREND_H = 250;
-const TREND_PAD = { l: 10, r: 10, t: 16, b: 26 };
+const dateKey = (d: Date) =>
+  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
 /** 卡片标题字体（借同济 my-dashboard：英文衬线 + 中文黑体加粗） */
 const TITLE_FONT = { fontFamily: '"Times New Roman", "Microsoft YaHei", "PingFang SC", sans-serif' } as const;
@@ -68,7 +63,7 @@ export default async function AiStatsPage({
   const metric = normalizeMetric(sp.metric);
   const days = rangeDays(range);
 
-  const since = days ? new Date(Date.now() - days * DAY) : null;
+  const since = days ? new Date(Date.now() - days * DAY_MS) : null;
   const where: { createdAt?: { gte: Date }; feature?: string } = {};
   if (since) where.createdAt = { gte: since };
   if (feature) where.feature = feature;
@@ -111,7 +106,7 @@ export default async function AiStatsPage({
   today0.setHours(0, 0, 0, 0);
   const firstAt = rows.length ? rows[0].createdAt.getTime() : Date.now();
   const spanDays =
-    days ?? Math.max(1, Math.min(365, Math.ceil((today0.getTime() - firstAt) / DAY) + 1));
+    days ?? Math.max(1, Math.min(365, Math.ceil((today0.getTime() - firstAt) / DAY_MS) + 1));
   const byWeek = !days && spanDays > 45;
   const bucketLen = byWeek ? Math.ceil(spanDays / 7) : spanDays;
 
@@ -135,7 +130,7 @@ export default async function AiStatsPage({
   for (const r of rows) {
     const d0 = new Date(r.createdAt);
     d0.setHours(0, 0, 0, 0);
-    const ago = Math.floor((today0.getTime() - d0.getTime()) / DAY);
+    const ago = Math.floor((today0.getTime() - d0.getTime()) / DAY_MS);
     const idx = byWeek ? Math.floor(ago / 7) : ago;
     if (idx < 0 || idx >= bucketLen) continue;
     const pos = bucketLen - 1 - idx;
@@ -169,8 +164,8 @@ export default async function AiStatsPage({
   );
   const bucketLabel = (i: number) => {
     const ago = byWeek ? (bucketLen - 1 - i) * 7 : bucketLen - 1 - i;
-    const d = new Date(today0.getTime() - ago * DAY);
-    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const d = new Date(today0.getTime() - ago * DAY_MS);
+    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   };
   const activeFeatures = [...new Set(rows.map((r) => r.feature))].filter((f) => AI_FEATURE_LABELS[f]);
   const xAt = (i: number) =>
@@ -250,7 +245,8 @@ export default async function AiStatsPage({
     label:
       metricSplit
         ? (AI_FEATURE_LABELS[f] ?? f)
-        : (METRICS.find((m) => m.key === metric)?.label ?? "合计"),
+        : // metric 已被 normalizeMetric 收敛进 METRICS，find 必中
+          METRICS.find((m) => m.key === metric)!.label,
     color: metricSplit ? aiFeatureColor(f) : "#171717",
     vals: buckets.map((b) => {
       const v = metricSplit ? (b as Map<string, number>).get(f) ?? 0 : (b as number);
@@ -271,7 +267,7 @@ export default async function AiStatsPage({
           <div className={`chart-rise px-6 py-5 ${card}`}>
             <div className="text-[14px] text-neutral-700">调用次数</div>
             <div className="mt-2 text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-              {fmt(calls)}
+              {fmtNumber(calls)}
               <span className="ml-1.5 text-[13px] font-normal text-neutral-400">次</span>
             </div>
           </div>
@@ -281,12 +277,12 @@ export default async function AiStatsPage({
           >
             <div className="text-[14px] text-neutral-700">Token 消耗</div>
             <div className="mt-2 text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-              {fmt(totalTokens)}
+              {fmtNumber(totalTokens)}
               <span className="ml-1.5 text-[13px] font-normal text-neutral-400">Token</span>
             </div>
             {splitAvailable ? (
               <div className="mt-2 text-[13px] text-neutral-400">
-                输入 {fmt(inTokens)} + 输出 {fmt(outTokens)}
+                输入 {fmtNumber(inTokens)} + 输出 {fmtNumber(outTokens)}
               </div>
             ) : null}
           </div>
@@ -312,7 +308,7 @@ export default async function AiStatsPage({
               <InfoTip text="日均 Tokens = Token 合计 ÷ 区间天数" />
             </div>
             <div className="mt-2 text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-              {calls > 0 ? fmt(Math.round(totalTokens / spanDays)) : "0"}
+              {calls > 0 ? fmtNumber(Math.round(totalTokens / spanDays)) : "0"}
               <span className="ml-1.5 text-[13px] font-normal text-neutral-400">Token</span>
             </div>
           </div>
@@ -369,8 +365,8 @@ export default async function AiStatsPage({
                     ? (avgMs / 1000).toFixed(1)
                     : "0"
                   : metricKind === "calls"
-                    ? fmt(calls)
-                    : fmt(totalTokens)}
+                    ? fmtNumber(calls)
+                    : fmtNumber(totalTokens)}
               </span>
               <span className="text-[13px] text-neutral-400">
                 {metricUnitY} 区间合计
@@ -473,7 +469,7 @@ export default async function AiStatsPage({
                           {Math.round((v / donutTotal) * 100)}%
                         </span>
                         <span className="w-16 text-right tabular-nums text-neutral-500">
-                          {fmt(v)}
+                          {fmtNumber(v)}
                         </span>
                       </div>
                     );
@@ -490,7 +486,7 @@ export default async function AiStatsPage({
                 </p>
                 {splitAvailable ? (
                   <p className="mt-1.5 text-[13px] text-neutral-400">
-                    输入 {fmt(inTokens)} · 输出 {fmt(outTokens)}
+                    输入 {fmtNumber(inTokens)} · 输出 {fmtNumber(outTokens)}
                   </p>
                 ) : null}
               </div>
@@ -513,7 +509,7 @@ export default async function AiStatsPage({
                 const a = heatAlpha(c.value);
                 return {
                   d: `${c.date.getMonth() + 1}月${c.date.getDate()}日`,
-                  t: fmt(c.value),
+                  t: fmtNumber(c.value),
                   c: c.calls,
                   bg: a > 0 ? `rgba(16,185,129,${a})` : "#f0f1f3",
                   ring: a > 0 ? "rgba(16,185,129,0.65)" : "rgba(0,0,0,0.22)",

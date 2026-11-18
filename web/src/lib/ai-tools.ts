@@ -62,8 +62,8 @@ export const statementTools = {
   }),
 
   search_experiences: tool({
-    description: "检索本人经历素材（科研/竞赛/实习/实践等），返回编号、类型、标题、时段、简介与佐证。可传关键词过滤；不传返回全部。",
-    inputSchema: z.object({ keyword: z.string().optional().describe("标题、类型、简介或佐证中的关键词") }),
+    description: "检索本人经历素材（科研/竞赛/实习/实践等），返回编号、类型、标题、时间、简介与对应奖励。可传关键词过滤；不传返回全部。",
+    inputSchema: z.object({ keyword: z.string().optional().describe("标题、类型、简介或对应奖励中的关键词") }),
     execute: async ({ keyword }) => {
       const k = kw(keyword);
       const list = await prisma.experience.findMany({ orderBy: { id: "asc" } });
@@ -72,7 +72,7 @@ export const statementTools = {
       return hits
         .map((e) => {
           const head = [`#${e.id}`, e.type, e.title, e.period ? `（${e.period}）` : ""].filter(Boolean).join(" ");
-          const body = [e.description && `简介：${cap(e.description, 400)}`, e.evidence && `佐证：${cap(e.evidence, 200)}`].filter(Boolean).join("\n");
+          const body = [e.description && `简介：${cap(e.description, 400)}`, e.evidence && `对应奖励：${cap(e.evidence, 200)}`].filter(Boolean).join("\n");
           return [head, body].filter(Boolean).join("\n");
         })
         .join("\n\n");

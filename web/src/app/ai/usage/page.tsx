@@ -2,16 +2,14 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai-usage";
+import { DAY_MS, fmtNumber, pad2 } from "@/lib/ai-format";
 import { FEATURE_FILTERS, RANGES, normalizeRange, rangeDays } from "../filters";
 import { SelectFilter } from "../select-filter";
 
 export const instant = false;
 
-const fmt = (n: number) => n.toLocaleString("zh-CN");
-const DAY = 86400000;
-const pad = (x: number) => String(x).padStart(2, "0");
 const fmtTime = (d: Date) =>
-  `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 const fmtDur = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`);
 
 type SortKey = "time_desc" | "time_asc" | "tokens_desc" | "tokens_asc";
@@ -31,7 +29,7 @@ export default async function AiUsagePage({
       : "time_desc";
 
   const days = rangeDays(range);
-  const since = days ? new Date(Date.now() - days * DAY) : null;
+  const since = days ? new Date(Date.now() - days * DAY_MS) : null;
   const where: { createdAt?: { gte: Date }; feature?: string } = {};
   if (since) where.createdAt = { gte: since };
   if (feature) where.feature = feature;
@@ -96,7 +94,7 @@ export default async function AiUsagePage({
       <div className="overflow-hidden rounded-[14px] border border-border-subtle bg-white">
         <div className="flex items-baseline justify-between gap-3 px-6 pb-3 pt-5">
           <span className="text-[14px] font-semibold text-content-emphasis">消耗记录</span>
-          <span className="text-[13px] text-neutral-400">共 {fmt(count)} 条记录</span>
+          <span className="text-[13px] text-neutral-400">共 {fmtNumber(count)} 条记录</span>
         </div>
         <table className="w-full text-[13.5px]">
           <thead>
@@ -175,13 +173,13 @@ export default async function AiUsagePage({
                     </td>
                     <td className="px-4 py-3 text-neutral-600">{r.model.split("/").pop()}</td>
                     <td className="px-4 py-3 text-right tabular-nums text-neutral-600">
-                      {r.promptTokens > 0 ? fmt(r.promptTokens) : "—"}
+                      {r.promptTokens > 0 ? fmtNumber(r.promptTokens) : "—"}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-neutral-600">
-                      {r.completionTokens > 0 ? fmt(r.completionTokens) : "—"}
+                      {r.completionTokens > 0 ? fmtNumber(r.completionTokens) : "—"}
                     </td>
                     <td className="px-4 py-3 text-right font-medium tabular-nums text-content-emphasis">
-                      {fmt(r.totalTokens)}
+                      {fmtNumber(r.totalTokens)}
                     </td>
                     <td className="px-6 py-3 text-right tabular-nums text-neutral-500">
                       {fmtDur(r.durationMs)}

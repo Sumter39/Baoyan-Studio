@@ -22,29 +22,10 @@ import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dropdown } from "@/components/ui/dropdown";
 import { AI_FEATURE_COLORS, AI_FEATURE_LABELS } from "@/lib/ai-features";
+import { reorderRows } from "@/lib/reorder";
 import { useCardDrag } from "@/lib/use-card-drag";
 import { cn } from "@/lib/utils";
-
-type Provider = {
-  id: number;
-  name: string;
-  website: string;
-  baseUrl: string;
-  /** 明文（GET 时解密回传，编辑抽屉直接回填显示） */
-  apiKey: string;
-  keyMasked: string;
-  createdAt: string;
-};
-
-type Entry = {
-  id: number;
-  model: string;
-  providerId: number;
-  createdAt: string;
-};
-
-const INPUT =
-  "h-9 w-full rounded-lg border border-border-subtle bg-white px-2.5 text-[13px] text-content-default outline-none transition-colors placeholder:text-neutral-300 focus:border-neutral-400";
+import { INPUT, useAiRegistry, type Entry, type Provider } from "../use-ai-registry";
 
 /** 头像底色：按服务商名稳定取色（同站同色，不同站错开） */
 const AVATAR_TINTS = [
@@ -65,7 +46,6 @@ const avatarTint = (seed: string) => {
 const FEATURE_CHIP: Record<string, string> = {
   "advisor-analyze": "bg-emerald-50 text-emerald-700",
   "statement-doc": "bg-violet-50 text-violet-700",
-  test: "bg-amber-50 text-amber-700",
 };
 
 /**
@@ -74,29 +54,10 @@ const FEATURE_CHIP: Record<string, string> = {
  * 模型条目没有编辑抽屉——选错就删了重加。指派哪个功能用哪条模型在「模型指派」页。
  */
 export function ModelManager() {
-  const [loading, setLoading] = useState(true);
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [assignment, setAssignment] = useState<Record<string, number | null>>({});
+  const { loading, providers, setProviders, entries, assignment, load } = useAiRegistry();
   const [query, setQuery] = useState("");
   /** 收起的服务商分组（默认全展开） */
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-
-  const load = async () => {
-    const res = await fetch("/api/ai/model-registry")
-      .then((r) => r.json())
-      .catch(() => ({ ok: false }));
-    if (res.ok) {
-      setProviders(res.providers);
-      setEntries(res.entries);
-      setAssignment(res.assignment);
-    }
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -107,10 +68,11 @@ export function ModelManager() {
     );
   }, [entries, providers, query]);
 
+  /** 挂了该模型的功能（key + 展示名），徽标渲染直接用 */
   const featuresOf = (id: number) =>
     Object.entries(assignment)
-      .filter(([k, v]) => v === id && k !== "test")
-      .map(([k]) => AI_FEATURE_LABELS[k] ?? k);
+      .filter(([, v]) => v === id)
+      .map(([k]) => ({ key: k, label: AI_FEATURE_LABELS[k] }));
 
   /** 分组 = 服务商（按拖动顺序），条目必属一个服务商 */
   const groups = useMemo<{ key: string; provider: Provider; items: Entry[] }[]>(() => {
@@ -125,26 +87,13 @@ export function ModelManager() {
   /** 组头拖动排序（经历库同一套指针拖拽） */
   const groupDrag = useCardDrag({
     keys: groups.map((g) => g.key),
-    onPersist: (ordered) => {
-      const ids = ordered.map(Number);
+    onPersist: async (ordered) => {
       setProviders((prev) => {
         const map = new Map(prev.map((p) => [String(p.id), p]));
         const next = ordered.map((k) => map.get(k)).filter(Boolean) as Provider[];
         return next.concat(prev.filter((p) => !ordered.includes(String(p.id))));
       });
-      fetch("/api/reorder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "aiProvider", ids }),
-      })
-        .then((r) => r.json())
-        .then((j) => {
-          if (!j.ok) throw new Error(j.error ?? "保存失败");
-        })
-        .catch(() => {
-          toast.error("排序保存失败");
-          void load();
-        });
+      await reorderRows("aiProvider", ordered.map(Number), { onFailRefresh: () => void load() });
     },
   });
 
@@ -194,7 +143,7 @@ export function ModelManager() {
             const p = g.provider;
             const isCollapsed = collapsed.has(g.key);
             const active = groupDrag.isActive(key);
-            const groupKey = p.keyMasked ?? "";
+            const groupKey = p.keyMasked;
             return (
               <Fragment key={key}>
                 <div
@@ -294,27 +243,21 @@ export function ModelManager() {
                                 {e.model}
                               </span>
                                 <span className="flex shrink-0 items-center justify-end gap-1 whitespace-nowrap">
-                                  {badges.map((label) => {
-                                    const key =
-                                      Object.keys(AI_FEATURE_LABELS).find(
-                                        (k) => AI_FEATURE_LABELS[k] === label,
-                                      ) ?? "";
-                                    return (
+                                  {badges.map(({ key, label }) => (
+                                    <span
+                                      key={key}
+                                      className={cn(
+                                        "flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium",
+                                        FEATURE_CHIP[key],
+                                      )}
+                                    >
                                       <span
-                                        key={label}
-                                        className={cn(
-                                          "flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium",
-                                          FEATURE_CHIP[key],
-                                        )}
-                                      >
-                                        <span
-                                          className="size-1.5 rounded-full"
-                                          style={{ backgroundColor: AI_FEATURE_COLORS[key] }}
-                                        />
-                                        {label}
-                                      </span>
-                                    );
-                                  })}
+                                        className="size-1.5 rounded-full"
+                                        style={{ backgroundColor: AI_FEATURE_COLORS[key] }}
+                                      />
+                                      {label}
+                                    </span>
+                                  ))}
                                 </span>
                               {/* 行操作：连通测试 / 删除（常显） */}
                               <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -392,7 +335,7 @@ function RowActions({
       return;
     }
     toast.success(
-      res.unassigned?.length
+      res.unassigned.length
         ? `已删除 ${providerName}/${entry.model}，${res.unassigned.map((f: string) => AI_FEATURE_LABELS[f]).join("、")} 取消指派`
         : `已删除 ${providerName}/${entry.model}`,
     );
@@ -731,11 +674,20 @@ function ProviderDrawer({
     await onChanged?.();
   };
 
-  // 编辑模式：字段变化 800ms 后自动保存（档案页同款防抖）
+  // 编辑模式：字段变化 800ms 后自动保存（档案页同款防抖）。timer 记进 ref，
+  // 关抽屉时若有未落库的防抖挂起，立刻补存（否则关抽屉卸载会连同挂起的保存一起丢）
   useEffect(() => {
     if (mode !== "edit") return;
-    const t = setTimeout(() => void saveNow(), 800);
-    return () => clearTimeout(t);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      void saveNow();
+    }, 800);
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, website, baseUrl, apiKey]);
 

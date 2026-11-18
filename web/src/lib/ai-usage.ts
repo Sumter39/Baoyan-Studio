@@ -6,8 +6,7 @@
 import type { AiFeature } from "@/lib/ai-features";
 import { prisma } from "@/lib/prisma";
 
-export type { AiFeature } from "@/lib/ai-features";
-export { AI_FEATURE_COLORS, AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai-features";
+export { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai-features";
 
 export async function recordAiUsage(params: {
   feature: AiFeature;

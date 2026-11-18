@@ -19,16 +19,19 @@ const serializeProvider = (p: {
   baseUrl: string;
   apiKey: string;
   createdAt: Date;
-}) => ({
-  id: p.id,
-  name: p.name,
-  website: p.website,
-  baseUrl: p.baseUrl,
-  /** 明文回传给编辑抽屉回填（用户要求框里直接显示 Key） */
-  apiKey: p.apiKey ? decryptSecret(p.apiKey) : "",
-  keyMasked: p.apiKey ? maskKey(decryptSecret(p.apiKey)) : "",
-  createdAt: p.createdAt.toISOString(),
-});
+}) => {
+  const apiKey = decryptSecret(p.apiKey);
+  return {
+    id: p.id,
+    name: p.name,
+    website: p.website,
+    baseUrl: p.baseUrl,
+    /** 明文回传给编辑抽屉回填（用户要求框里直接显示 Key） */
+    apiKey,
+    keyMasked: maskKey(apiKey),
+    createdAt: p.createdAt.toISOString(),
+  };
+};
 
 /** 模型管理页 + 模型指派页一次拉全：服务商分组 + 模型条目 + 功能指派，均按拖动排序 */
 export async function GET() {

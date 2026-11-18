@@ -5,7 +5,7 @@
 
 import { AI_FEATURE_LABELS } from "@/lib/ai-usage";
 
-export type RangeKey = "7d" | "30d" | "all";
+type RangeKey = "7d" | "30d" | "all";
 
 export const RANGES: { key: RangeKey; label: string }[] = [
   { key: "7d", label: "近 7 天" },

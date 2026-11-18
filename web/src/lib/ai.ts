@@ -10,6 +10,15 @@ import { prisma } from "@/lib/prisma";
  * 每次调用现读配置，保存即生效。密钥只在服务端解密使用，不进客户端日志。
  */
 
+/** 服务商 → OpenAI 兼容客户端（正式调用与连通测试共用同一构造） */
+export function clientFor(provider: { baseUrl: string; apiKey: string }) {
+  return createOpenAICompatible({
+    name: provider.baseUrl.replace(/^https?:\/\/(www\.)?/, "").split(/[./]/)[0] || "provider",
+    baseURL: provider.baseUrl,
+    apiKey: provider.apiKey,
+  });
+}
+
 /** 功能 → 模型实例；未分配返回 null（调用方须给出明确的引导错误） */
 export async function modelForFeature(feature: string) {
   const row = await prisma.aiSetting.findUnique({ where: { key: `feature:${feature}` } });
@@ -20,10 +29,9 @@ export async function modelForFeature(feature: string) {
       })
     : null;
   if (!entry) return null;
-  const provider = createOpenAICompatible({
-    name: "siliconflow",
-    baseURL: entry.provider.baseUrl,
-    apiKey: entry.provider.apiKey ? decryptSecret(entry.provider.apiKey) : "",
+  const provider = clientFor({
+    baseUrl: entry.provider.baseUrl,
+    apiKey: decryptSecret(entry.provider.apiKey),
   });
   return { id: entry.model, model: provider(entry.model) };
 }

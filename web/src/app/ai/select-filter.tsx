@@ -25,7 +25,7 @@ export function SelectFilter({
   const router = useRouter();
   const keyOf = new Map(options.map((o) => [o.label, o.key]));
   const labelOf = new Map(options.map((o) => [o.key, o.label]));
-  const current = labelOf.get(value) ?? options[0]?.label ?? "";
+  const current = labelOf.get(value) ?? "";
 
   return (
     <label className="flex items-center gap-2 text-[12.5px] text-neutral-500">

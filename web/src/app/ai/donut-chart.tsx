@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { fmtNumber } from "@/lib/ai-format";
 
 const DONUT_R = 52;
 const DONUT_C = 2 * Math.PI * DONUT_R;
 
 /** 服务端序列化好的环图数据 */
-export type DonutItemData = {
+type DonutItemData = {
   key: string;
   label: string;
   color: string;
@@ -15,8 +16,6 @@ export type DonutItemData = {
   outTok: number;
   count: number;
 };
-
-const fmt = (n: number) => n.toLocaleString("zh-CN");
 
 /**
  * 功能占比环图（同济 UsageDonut 对齐）：
@@ -89,23 +88,23 @@ export default function DonutChart({ items, total }: { items: DonutItemData[]; t
                 <span className="truncate">{tip.label}</span>
               </span>
               <span className="text-[17px] font-bold leading-none tabular-nums text-content-emphasis">
-                {fmt(tip.v)}
+                {fmtNumber(tip.v)}
               </span>
               <span className="text-[10.5px] leading-none text-neutral-400">Token · {tip.pct}%</span>
               {tip.count > 0 ? (
                 <span className="text-[10.5px] leading-none text-neutral-400">
-                  调用 {fmt(tip.count)} 次
+                  调用 {fmtNumber(tip.count)} 次
                 </span>
               ) : null}
               {tip.inTok + tip.outTok > 0 ? (
                 <span className="max-w-[104px] truncate text-[10.5px] leading-none text-neutral-400">
-                  输入 {fmt(tip.inTok)} · 输出 {fmt(tip.outTok)}
+                  输入 {fmtNumber(tip.inTok)} · 输出 {fmtNumber(tip.outTok)}
                 </span>
               ) : null}
             </>
           ) : (
             <span className="text-[18px] font-bold leading-none tabular-nums text-content-emphasis">
-              {fmt(total)}
+              {fmtNumber(total)}
             </span>
           )}
         </div>

@@ -1,14 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-
-/** 画布常量（与 stats/page.tsx 空态 SVG 保持一致） */
-export const TREND_W = 720;
-export const TREND_H = 250;
-export const TREND_PAD = { l: 10, r: 10, t: 16, b: 26 } as const;
+import { TREND_H, TREND_PAD, TREND_W } from "./trend-canvas";
+import { useFollowTip } from "./use-follow-tip";
 
 /** 服务端序列化好的系列数据 */
-export type TrendSeriesData = {
+type TrendSeriesData = {
   key: string;
   label: string;
   color: string;
@@ -69,8 +66,7 @@ export default function TrendChart({
   split: boolean;
   unit: string;
 }) {
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const tipRef = useRef<HTMLDivElement>(null);
+  const { wrapRef, tipRef, show, hide: hideTip } = useFollowTip();
   const lastIdx = useRef<number | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
@@ -82,42 +78,15 @@ export default function TrendChart({
   const yAt = (v: number) =>
     TREND_PAD.t + (1 - v / max) * (TREND_H - TREND_PAD.t - TREND_PAD.b);
 
-  const place = (x: number, y: number, first: boolean) => {
-    const tipEl = tipRef.current;
-    const wrap = wrapRef.current;
-    if (!tipEl || !wrap) return;
-    const w = tipEl.offsetWidth;
-    const h = tipEl.offsetHeight;
-    const maxX = wrap.clientWidth - w - 2;
-    const maxY = wrap.clientHeight - h - 2;
-    let px = x + 14;
-    let py = y + 18;
-    if (px > maxX) px = x - w - 14;
-    if (py > maxY) py = y - h - 16;
-    px = Math.max(2, px);
-    py = Math.max(2, py);
-    if (first) {
-      // 首次出现：先无过渡定位到光标处，再恢复过渡，避免从 (0,0) 滑过来
-      tipEl.style.transitionProperty = "opacity";
-      tipEl.style.transform = `translate(${px}px, ${py}px)`;
-      void tipEl.offsetWidth;
-      tipEl.style.transitionProperty = "";
-    } else {
-      tipEl.style.transform = `translate(${px}px, ${py}px)`;
-    }
-  };
-
   const hide = () => {
-    const tipEl = tipRef.current;
-    if (tipEl) tipEl.style.opacity = "0";
+    hideTip();
     lastIdx.current = null;
     setHoverIdx(null);
   };
 
   const onMove = (e: React.MouseEvent) => {
     const wrap = wrapRef.current;
-    const tipEl = tipRef.current;
-    if (!wrap || !tipEl || bucketLen === 0) return;
+    if (!wrap || bucketLen === 0) return;
     const rect = wrap.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -131,8 +100,7 @@ export default function TrendChart({
     const first = lastIdx.current !== idx;
     lastIdx.current = idx;
     setHoverIdx(idx);
-    place(x, y, first);
-    tipEl.style.opacity = "1";
+    show(x, y, first);
   };
 
   const geo = series.map((s) => {

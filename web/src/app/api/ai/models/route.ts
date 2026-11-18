@@ -15,10 +15,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "服务商不存在" }, { status: 404 });
   }
   try {
-    const models = await fetchProviderModels(
-      provider.baseUrl,
-      provider.apiKey ? decryptSecret(provider.apiKey) : "",
-    );
+    const models = await fetchProviderModels(provider.baseUrl, decryptSecret(provider.apiKey));
     return NextResponse.json({ ok: true, models });
   } catch (e) {
     return NextResponse.json(
