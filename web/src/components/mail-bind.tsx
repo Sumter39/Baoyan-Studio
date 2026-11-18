@@ -63,7 +63,7 @@ export function MailBind({
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  /** 待确认解绑的账号（弹窗确认，防误触；解绑会级联删除已同步邮件） */
+  /** 待确认解绑的账号（弹窗确认，防误触；解绑只停同步，已同步邮件保留） */
   const [confirming, setConfirming] = useState<Account | null>(null);
 
   const load = async () => {

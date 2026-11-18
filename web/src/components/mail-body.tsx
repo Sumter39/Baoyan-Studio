@@ -18,28 +18,8 @@ export type MailMsg = {
 
 export type Att = { name: string; ext: string; size: number };
 
-const fmtHM = (iso: string) => {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-};
-
-const sameDay = (a: Date, b: Date) =>
-  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-
-/** 微信式时间戳：今天只显时刻，昨天「昨天 HH:mm」，更早写具体日期（跨年带年份） */
-export function stampLabel(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const hm = fmtHM(iso);
-  if (sameDay(d, now)) return hm;
-  if (sameDay(d, yesterday)) return `昨天 ${hm}`;
-  const day = `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
-  return d.getFullYear() === now.getFullYear() ? day : `${d.getFullYear()}年${day}`;
-}
-
-/** 距上一条消息超过这个分钟数就插入一条时间行（微信同款规则） */
+/** 距上一条消息超过这个分钟数就插入一条时间行（微信同款规则）；
+ *  时间行文案统一用 lib/statement 的 formatChatTime（今天 HH:mm / 昨天 / M月d日 / 跨年带年份） */
 export const TIME_GAP_MIN = 3;
 
 /** 头像：取名字首字；「我」用尘蓝浅底深字，对方中性灰（气泡同族色系） */
@@ -72,7 +52,8 @@ function cleanBody(raw: string) {
     .trim();
 }
 
-/** 引用条（微信式）：能定位到原信时显示「名字 + 摘要」，点击打开原信详情；否则回退为可展开的引用块 */
+/** 引用条（微信式）：能定位到原信时显示「名字 + 摘要」，点击打开原信详情；否则回退为可展开的引用块，
+ *  折叠态渲染与跳转条同一套摘要（B 方案），展开才出引文原文 */
 function Quote({
   text,
   html,
@@ -98,11 +79,30 @@ function Quote({
       doc.body.querySelectorAll("p, div, tr, li, h1, h2, h3, blockquote, br").forEach((el) => el.after("\n"));
       raw = doc.body.textContent ?? "";
     }
-    const lines = raw
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l && !QUOTE_START.test(l) && !/^(收件人|抄\s*送|主题|日期|发送时间|发件时间|时\s*间)\s*[：:]/.test(l));
-    return lines.join(" ").replace(/\s+/g, " ").trim().slice(0, 120);
+    const lines = raw.split("\n").map((l) => l.trim());
+    // 邮件头行（发件人:/主题:/日期:…）整行丢；纯标签行（QQ 转发把值放下一行）连其值行一起丢，
+    // 免得摘要是「日期 + 邮箱地址」而正文一个字不剩
+    const HEADER_FIELD = /^(收件人|抄\s*送|主题|日期|发送时间|发件时间|时\s*间|发件人|From)\s*[：:]\s*(.*)$/i;
+    const keptLines: string[] = [];
+    let skipValue = false;
+    for (const l of lines) {
+      if (!l) continue;
+      if (QUOTE_START.test(l) && !HEADER_FIELD.test(l)) {
+        skipValue = false;
+        continue;
+      }
+      const f = l.match(HEADER_FIELD);
+      if (f) {
+        skipValue = !f[2].trim();
+        continue;
+      }
+      if (skipValue) {
+        skipValue = false;
+        continue;
+      }
+      keptLines.push(l);
+    }
+    return keptLines.join(" ").replace(/\s+/g, " ").trim().slice(0, 120);
   }, [html, text]);
 
   if (target) {
@@ -137,14 +137,26 @@ function Quote({
         out ? "bg-white/60 hover:bg-white/85" : "bg-bg-subtle hover:bg-bg-emphasis",
       )}
     >
-      {html?.trim() ? (
-        <div className={cn("break-words text-content-subtle [&_blockquote]:m-0 [&_div]:m-0 [&_p]:m-0", !open && "line-clamp-2")}>
-          <span dangerouslySetInnerHTML={{ __html: html }} />
-        </div>
+      {open ? (
+        html?.trim() ? (
+          <div className="break-words text-content-subtle [&_blockquote]:m-0 [&_div]:m-0 [&_p]:m-0">
+            <span dangerouslySetInnerHTML={{ __html: html }} />
+          </div>
+        ) : (
+          <div className="whitespace-pre-wrap break-words text-content-subtle">{text}</div>
+        )
+      ) : snippet ? (
+        // 折叠态与「查看原信」跳转条同一套摘要：头字段行/空标签值行整行丢，压平截 120 字
+        <div className="line-clamp-2 break-words text-content-subtle">{snippet}</div>
       ) : (
-        <div className={cn("whitespace-pre-wrap break-words text-content-subtle", !open && "line-clamp-2")}>
-          {text}
-        </div>
+        // 摘要过滤后一无所有（整段都是邮件头）才回退原文
+        html?.trim() ? (
+          <div className="line-clamp-2 break-words text-content-subtle [&_blockquote]:m-0 [&_div]:m-0 [&_p]:m-0">
+            <span dangerouslySetInnerHTML={{ __html: html }} />
+          </div>
+        ) : (
+          <div className="line-clamp-2 whitespace-pre-wrap break-words text-content-subtle">{text}</div>
+        )
       )}
     </div>
   );
@@ -167,6 +179,12 @@ function splitHtmlBlocks(html: string): { main: string; quote: string; tail: str
         while (s && s.nodeType === 3 && !(s.textContent ?? "").trim()) s = s.previousSibling;
         return s;
       })();
+      // 段首 br：前面没有任何有效内容（开头就是空行），删——引文块常以 <br><br>分隔线 开头
+      if (!prevMeaning) {
+        br.remove();
+        shrunk = true;
+        return;
+      }
       // 前一个有效兄弟也是 br → 连串，删
       if (prevMeaning?.nodeType === 1 && (prevMeaning as Element).tagName === "BR") {
         br.remove();
@@ -220,11 +238,20 @@ function splitHtmlBlocks(html: string): { main: string; quote: string; tail: str
     const t = (el.textContent ?? "").trim();
     return QUOTE_MARK.test(t) || (i > 0 && QUOTE_START.test(t));
   });
-  // 引文连续段：从引文起点起，后续块仍长得像引文头/分隔线就继续收；第一个不像的（落款、补充说明）划回正文，保住原文顺序
+  // 引文连续段：从引文起点起，后续块长得像引文头/分隔线、本身是 <blockquote>、
+  // 或（引文头块挤了 ≥2 个邮件头字段 = QQ 答复式，其后普通段落是被引原文）是普通段落，都继续收；
+  // 第一个不像的（落款、补充说明）划回正文，保住原文顺序
   let qe = kept.length;
   if (qi !== -1) {
+    const headerFields =
+      (kept[qi].textContent ?? "").match(/发件人\s*[：:]|发送时间|收件人\s*[：:]|主题\s*[：:]/g)?.length ?? 0;
+    const headerBlock = headerFields >= 2;
     qe = qi + 1;
-    while (qe < kept.length && QUOTE_START.test((kept[qe].textContent ?? "").trim())) qe++;
+    while (qe < kept.length) {
+      const t = (kept[qe].textContent ?? "").trim();
+      if (QUOTE_START.test(t) || kept[qe].tagName === "BLOCKQUOTE" || (headerBlock && kept[qe].tagName === "P")) qe++;
+      else break;
+    }
   }
   const main = kept.slice(0, qi === -1 ? kept.length : qi).map((el) => el.outerHTML).join("");
   const quote = qi === -1 ? "" : kept.slice(qi, qe).map((el) => el.outerHTML).join("");

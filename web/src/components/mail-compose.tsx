@@ -6,7 +6,6 @@ import {
   Loader2,
   Paperclip,
   PenLine,
-  Search,
   Send,
   X,
 } from "lucide-react";
@@ -14,16 +13,18 @@ import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover } from "@/components/ui/popover";
 import { FileTypeIcon } from "@/components/file-type-icon";
+import { MaterialPicker } from "@/components/material-picker";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { RichText } from "@/components/rich-text";
 import { RichToolbar, useFormatToolbar } from "@/components/rich-toolbar";
 import { docPlain, docWords, plainToDocHtml } from "@/lib/doc-html";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
 import type { AdvisorRow } from "@/lib/advisors";
+import type { MaterialFile } from "@/lib/statement";
 import { cn, fmtSize } from "@/lib/utils";
 
 /** 撰写栏待发送附件：origin=local（本地文件）/ library（材料库文件）；error 非空为超限失败态 */
-export type PendingAtt = {
+type PendingAtt = {
   key: string;
   name: string;
   size: number;
@@ -32,8 +33,6 @@ export type PendingAtt = {
   materialId?: number;
   error?: string;
 };
-
-type LibFile = { id: number; name: string; category: string; ext: string; size: number; kind: string };
 
 /** 撰写卡：主题 + 富文本 + 附件 + 发送（二次确认）。草稿与发送状态自持；发送成功回调 onSent，父层负责刷新往来列表 */
 export function MailCompose({
@@ -53,8 +52,7 @@ export function MailCompose({
   const [confirmOpen, setConfirmOpen] = useState(false);
   /** 待发送附件：本地文件或材料库文件；error 非空 = 超限失败态，不参与发送且发送按钮禁用 */
   const [pendingAtt, setPendingAtt] = useState<PendingAtt[]>([]);
-  const [libFiles, setLibFiles] = useState<LibFile[] | null>(null);
-  const [libQuery, setLibQuery] = useState("");
+  const [libFiles, setLibFiles] = useState<MaterialFile[] | null>(null);
   const attInputRef = useRef<HTMLInputElement>(null);
   const attSeq = useRef(0);
   /** 撰写框底层元素：工具栏 execCommand 的作用对象 */
@@ -198,10 +196,7 @@ export function MailCompose({
         .catch(() => ({ ok: false, error: "网络错误" }));
       if (res.ok) {
         toast.success(`邮件已发送至 ${advisor.email}`);
-        try {
-          void clearDraft(draftKey(advisor.id)); // 发送成功 = 草稿完成使命
-        } catch {}
-        setDraftHtml("");
+        void clearDraft(draftKey(advisor.id)); // 发送成功 = 草稿完成使命
         setDraftHtml("");
         setPendingAtt([]);
         onSent();
@@ -314,68 +309,27 @@ export function MailCompose({
                 align="left"
                 side="top"
               >
-                {(close) => {
-                  const q = libQuery.trim().toLowerCase();
-                  const hit = libFiles.filter((f) => !q || f.name.toLowerCase().includes(q) || f.category.toLowerCase().includes(q));
-                  const groups = new Map<string, LibFile[]>();
-                  for (const f of hit) {
-                    const list = groups.get(f.category) ?? [];
-                    list.push(f);
-                    groups.set(f.category, list);
-                  }
-                  return (
-                    <div className="w-max min-w-72 max-w-[440px]" style={{ animation: "picker-in 160ms ease-out" }}>
-                      {/* 动态宽度：随最长文件名伸缩，288~440px；超上限由行内截断 + tooltip 兜底 */}
-                      <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border-subtle bg-white px-1.5 py-1">
-                        <Search size={11} className="shrink-0 text-neutral-400" />
-                        <input
-                          value={libQuery}
-                          onChange={(e) => setLibQuery(e.target.value)}
-                          placeholder="搜索材料…"
-                          className="h-6 w-full rounded bg-neutral-50 px-1.5 text-[11.5px] outline-none focus:bg-neutral-100"
-                        />
-                      </div>
-                      <div className="max-h-56 overflow-y-auto py-1">
-                        {[...groups.entries()].map(([cat, files]) => (
-                          <div key={cat}>
-                            <div className="px-2 pb-0.5 pt-1.5 text-[10px] text-neutral-400">{cat}</div>
-                            {files.map((f) => (
-                              <TooltipProvider key={f.id} delay={300}>
-                              <Tooltip>
-                              <button
-                                key={f.id}
-                                onClick={async () => {
-                                  try {
-                                    const res = await fetch(`/api/files/file?id=${f.id}`);
-                                    if (!res.ok) throw new Error();
-                                    const blob = await res.blob();
-                                    addFiles([
-                                      { name: f.name, size: blob.size, origin: "library", file: new File([blob], f.name, { type: blob.type }) },
-                                    ]);
-                                    close();
-                                  } catch {
-                                    toast.error("读取材料库文件失败");
-                                  }
-                                }}
-                                className="flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-[12px] transition-colors hover:bg-neutral-100"
-                              >
-                                <TooltipTrigger render={<span className="flex min-w-0 cursor-default items-center gap-1.5" />}>
-                                  <FileTypeIcon ext={f.ext} size={13} />
-                                  <span className="min-w-0 truncate text-content-default">{f.name}</span>
-                                </TooltipTrigger>
-                                <span className="shrink-0 text-[10px] text-neutral-400">{fmtSize(f.size)}</span>
-                              </button>
-                                <TooltipContent side="top">{f.name}</TooltipContent>
-                              </Tooltip>
-                            </TooltipProvider>
-                            ))}
-                          </div>
-                        ))}
-                        {hit.length === 0 ? <p className="px-2.5 py-2 text-[11.5px] text-neutral-400">没有匹配的材料</p> : null}
-                      </div>
-                    </div>
-                  );
-                }}
+                {(close) => (
+                  <div className="w-max min-w-72 max-w-[440px]" style={{ animation: "picker-in 160ms ease-out" }}>
+                    {/* 动态宽度：随最长文件名伸缩，288~440px；超上限由行内截断 + tooltip 兜底 */}
+                    <MaterialPicker
+                      files={libFiles}
+                      onPick={async (f) => {
+                        try {
+                          const res = await fetch(`/api/files/file?id=${f.id}`);
+                          if (!res.ok) throw new Error();
+                          const blob = await res.blob();
+                          addFiles([
+                            { name: f.name, size: blob.size, origin: "library", file: new File([blob], f.name, { type: blob.type }) },
+                          ]);
+                          close();
+                        } catch {
+                          toast.error("读取材料库文件失败");
+                        }
+                      }}
+                    />
+                  </div>
+                )}
               </Popover>
             ) : null}
           </div>

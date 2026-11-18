@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { FileTypeIcon } from "@/components/file-type-icon";
-import { Avatar, Body, stampLabel, TIME_GAP_MIN, type Att, type MailMsg } from "@/components/mail-body";
+import { Avatar, Body, TIME_GAP_MIN, type Att, type MailMsg } from "@/components/mail-body";
 import type { AdvisorRow } from "@/lib/advisors";
+import { formatChatTime } from "@/lib/statement";
 import { cn } from "@/lib/utils";
 
 /**
@@ -140,7 +141,7 @@ export function MailThread({
                   <div key={m.id} data-mid={m.id} className="flex flex-col gap-1.5 scroll-mt-2">
                     {/* 居中时间戳：微信式（今天显时刻 / 昨天带「昨天」 / 更早带具体日期） */}
                     {showTime ? (
-                      <div className="text-center text-[10.5px] text-neutral-400">{stampLabel(m.sentAt)}</div>
+                      <div className="text-center text-[10.5px] text-neutral-400">{formatChatTime(m.sentAt)}</div>
                     ) : null}
                     <div className={cn("flex items-start gap-2.5", out ? "flex-row-reverse" : "flex-row")}>
                       <Avatar name={advisor.name} self={out} />

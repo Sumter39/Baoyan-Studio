@@ -48,11 +48,9 @@ export async function DELETE(request: Request) {
   if (!Number.isInteger(id)) {
     return Response.json({ ok: false, error: "bad id" }, { status: 400 });
   }
-  await prisma
-    .$transaction([
-      prisma.advisorMail.updateMany({ where: { accountId: id }, data: { accountId: null } }),
-      prisma.mailAccount.delete({ where: { id } }),
-    ])
-    .catch(() => {});
+  await prisma.$transaction([
+    prisma.advisorMail.updateMany({ where: { accountId: id }, data: { accountId: null } }),
+    prisma.mailAccount.delete({ where: { id } }),
+  ]);
   return Response.json({ ok: true });
 }
