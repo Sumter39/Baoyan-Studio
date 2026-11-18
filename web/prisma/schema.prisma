@@ -354,3 +354,55 @@ model AiSetting {
   key   String @id
   value String @default("")
 }
+
+/// 课程学习：一门课 = 一份复习 MD（章节来源）+ 若干原始课件 + 章节辅助对话
+model LearnCourse {
+  id        Int      @id @default(autoincrement())
+  name      String
+  /// 复习 MD 全文（章节由标题层级解析）
+  md        String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  chapters LearnChapter[]
+  files    LearnFile[]
+  messages LearnChatMessage[]
+}
+
+/// 章节：严格按 MD 标题提取（## 一级章，###/#### 留在正文里渲染）
+model LearnChapter {
+  id       Int         @id @default(autoincrement())
+  courseId Int
+  course   LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title    String
+  /// 显示顺序（MD 中的出现序）
+  order    Int         @default(0)
+  content  String      @default("")
+
+  messages LearnChatMessage[]
+}
+
+/// 课件与插图：kind = courseware(原始课件) | figure(复习 MD 引用的插图)
+model LearnFile {
+  id         Int         @id @default(autoincrement())
+  courseId   Int
+  course     LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  name       String
+  ext        String      @default("")
+  size       Int         @default(0)
+  storedPath String      @default("")
+  kind       String      @default("courseware")
+  createdAt  DateTime    @default(now())
+}
+
+/// 章节辅助对话记录（按章隔离）
+model LearnChatMessage {
+  id        Int          @id @default(autoincrement())
+  courseId  Int
+  course    LearnCourse  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapterId Int
+  chapter   LearnChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  role      String
+  content   String       @default("")
+  createdAt DateTime     @default(now())
+}

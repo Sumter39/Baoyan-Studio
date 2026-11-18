@@ -35,10 +35,13 @@ export function currentAreaOf(pathname: string): AreaKey | null {
 export function AppSidebar({
   name,
   counts,
+  learnCourses,
 }: {
   name: string;
   /** 每个文件夹的文档组数，显示在抽屉里文件夹名右侧 */
   counts: Record<string, number>;
+  /** 课程清单（课程学习分区用） */
+  learnCourses: { id: number; name: string }[];
 }) {
   const pathname = usePathname();
   // 乐观分区：点击侧栏图标立即切换高亮与抽屉，不等路由提交（RSC 往返/编译期间界面不再停住）
@@ -123,7 +126,7 @@ export function AppSidebar({
               }`}
             >
               <Suspense fallback={null}>
-                <NavPanel currentArea={panelArea} counts={counts} />
+                <NavPanel currentArea={panelArea} counts={counts} learnCourses={learnCourses} />
               </Suspense>
             </div>
           </nav>

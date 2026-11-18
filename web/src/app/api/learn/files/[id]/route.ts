@@ -1,0 +1,49 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+
+import { NextResponse } from "next/server";
+import { resolveStored } from "@/lib/stored-path";
+import { prisma } from "@/lib/prisma";
+
+const TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+};
+
+/** 课件 / 插图读取：正文 iframe、MD 插图都走这里 */
+export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { id } = await ctx.params;
+  const row = await prisma.learnFile.findUnique({ where: { id: Number(id) } }).catch(() => null);
+  if (!row?.storedPath) return new Response("not found", { status: 404 });
+  const abs = resolveStored(row.storedPath);
+  if (!abs) return new Response("forbidden", { status: 403 });
+  try {
+    const buf = await fs.readFile(abs);
+    return new Response(new Uint8Array(buf), {
+      headers: {
+        "Content-Type": TYPES[row.ext] ?? "application/octet-stream",
+        "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  } catch {
+    return new Response("gone", { status: 404 });
+  }
+}
+
+/** 删除单个课件 / 插图登记与磁盘文件 */
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { id } = await ctx.params;
+  const row = await prisma.learnFile.findUnique({ where: { id: Number(id) } }).catch(() => null);
+  if (!row) return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
+  await prisma.learnFile.delete({ where: { id: row.id } });
+  const abs = resolveStored(row.storedPath);
+  if (abs) await fs.rm(path.join(abs), { force: true }).catch(() => null);
+  return NextResponse.json({ ok: true });
+}

@@ -1,28 +1,39 @@
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { type SceneKey, Workbench } from "./workbench";
-import { courseById, demoCourses } from "../demo-data";
-import type { QuizMode } from "./scenes/quiz";
+import { prisma } from "@/lib/prisma";
+import type { ChatMsg } from "./chat-pane";
+import { Workbench } from "./workbench";
 
 export const instant = false;
 
-const SCENES: SceneKey[] = ["home", "card", "review", "quiz", "qa"];
-
-export function generateStaticParams() {
-  return demoCourses.map((c) => ({ id: c.id }));
-}
-
-export default async function LearnCoursePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ scene?: string; point?: string; mode?: string }>;
-}) {
+export default async function LearnCoursePage({ params }: { params: Promise<{ id: string }> }) {
+  // 工作台要显示课程的最新状态，显式声明按请求时渲染
+  await connection();
   const { id } = await params;
-  const { scene, point, mode } = await searchParams;
-  const course = courseById(id);
+  const courseId = Number(id);
+  if (!Number.isInteger(courseId)) notFound();
+
+  const course = await prisma.learnCourse.findUnique({
+    where: { id: courseId },
+    include: {
+      chapters: { orderBy: { order: "asc" }, select: { id: true, title: true, content: true } },
+      files: { orderBy: { id: "asc" }, select: { id: true, name: true, ext: true, kind: true, size: true } },
+      messages: { orderBy: { id: "asc" }, select: { chapterId: true, id: true, role: true, content: true } },
+    },
+  });
   if (!course) notFound();
-  const initialScene = SCENES.includes(scene as SceneKey) ? (scene as SceneKey) : undefined;
-  const initialQuizMode: QuizMode | undefined = mode === "wrong" ? "wrong" : undefined;
-  return <Workbench course={course} initialScene={initialScene} initialPoint={point} initialQuizMode={initialQuizMode} />;
+
+  const chatByChapter: Record<string, ChatMsg[]> = {};
+  for (const m of course.messages) {
+    (chatByChapter[m.chapterId] ??= []).push({ id: m.id, role: m.role, content: m.content });
+  }
+
+  return (
+    <Workbench
+      course={{ id: course.id, name: course.name }}
+      chapters={course.chapters}
+      files={course.files}
+      chatByChapter={chatByChapter}
+    />
+  );
 }

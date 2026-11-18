@@ -16,7 +16,6 @@ const ROUTES = [
   "/advisors",
   "/statement",
   "/learn",
-  "/learn/1?scene=card",
   "/ai",
   "/ai/model",
   "/ai/assign",

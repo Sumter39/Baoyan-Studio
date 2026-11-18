@@ -254,43 +254,6 @@ body {
   animation: agent-orb 1.1s ease-in-out infinite;
 }
 
-@property --beam-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-@keyframes agent-beam {
-  to {
-    --beam-angle: 360deg;
-  }
-}
-/* 只描边不填色的流光边：conic 渐变 + 双层 mask 挖出 1px 边，父级需 relative+overflow-hidden */
-.agent-beam::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: conic-gradient(
-    from var(--beam-angle),
-    transparent 0deg,
-    transparent 250deg,
-    #a3a3a3 305deg,
-    #171717 335deg,
-    transparent 360deg
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  animation: agent-beam 2.8s linear infinite;
-  pointer-events: none;
-}
-
 /* dub 横幅方格纹理（32px 网格，右侧渐隐） */
 .dub-grid {
   background-image:

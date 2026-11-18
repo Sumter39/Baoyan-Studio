@@ -1,114 +1,101 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
-  BookOpen,
+  ChevronDown,
+  CircleAlert,
+  Download,
   FileText,
-  MessagesSquare,
+  FolderOpen,
+  ListTree,
+  Loader2,
+  MessageSquare,
+  NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
-  PanelRightOpen,
   Plus,
   Presentation,
-  RefreshCw,
-  Waypoints,
+  Star,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { IconBookFlip, IconMsgs } from "@/components/icons";
+import { Popover } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { usePaneLayout, SESSIONS_W } from "@/hooks/use-pane-layout";
-import type { DemoAttempt, DemoCourse, DemoFileKind, MasteryState } from "../demo-data";
-import { findPoint, flatPoints, wrongQuestions } from "../demo-data";
-import { UploadOverlay } from "../learn-upload";
-import { CardPane } from "./scenes/card";
-import { HomeScene } from "./scenes/home";
-import { QaScene } from "./scenes/qa";
-import { QuizPane, type QuizMode } from "./scenes/quiz";
-import { ReviewPane } from "./scenes/review";
-import { Reader } from "./reader";
+import type { FigureMap } from "../md-view";
+import { MarkdownView } from "../md-view";
+import { ChatPane, type ChatMsg } from "./chat-pane";
 
-export type SceneKey = "home" | "card" | "review" | "quiz" | "qa";
+export type WorkbenchChapter = { id: number; title: string; content: string };
+export type WorkbenchFile = { id: number; name: string; ext: string; kind: string; size: number };
 
-/** 阅读器最小宽 420 + 拖拽条 6：中区宽度按比例算出后不得越过这条硬预留 */
-const READER_RESERVE = 426;
+type QuizSub = "practice" | "wrong" | "fav";
 
-const SCENES: { key: SceneKey; label: string }[] = [
-  { key: "home", label: "主页" },
-  { key: "card", label: "知识卡" },
-  { key: "review", label: "复习" },
-  { key: "quiz", label: "自测" },
-  { key: "qa", label: "问答" },
+type LearnTab =
+  | { id: string; kind: "chapter"; refId: number; title: string }
+  | { id: string; kind: "file"; refId: number; title: string; ext: string }
+  | { id: string; kind: "quiz"; refId: QuizSub; title: string };
+
+const QUIZ_ROWS: { sub: QuizSub; label: string; icon: typeof NotebookPen }[] = [
+  { sub: "practice", label: "练习", icon: NotebookPen },
+  { sub: "wrong", label: "错题", icon: CircleAlert },
+  { sub: "fav", label: "收藏", icon: Star },
 ];
 
-const SCENE_LABEL = Object.fromEntries(SCENES.map((s) => [s.key, s.label])) as Record<SceneKey, string>;
+const QUIZ_TAB_TITLE: Record<QuizSub, string> = { practice: "练习", wrong: "错题", fav: "收藏" };
 
-function isEditable(t: EventTarget | null) {
-  const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-}
-
-/** 栏间拖拽条（statement 编辑器同款交互：hover 出线，拖拽中高亮） */
-function Sash({
-  active,
-  onDown,
-}: {
-  active: boolean;
-  onDown: (e: React.PointerEvent<HTMLDivElement>) => void;
-}) {
-  return (
-    <div
-      onPointerDown={onDown}
-      className={cn(
-        "group relative w-1.5 shrink-0 cursor-col-resize select-none",
-        active && "bg-neutral-200/70",
-      )}
-    >
-      <div className="mx-auto h-full w-px bg-transparent transition-colors duration-200 group-hover:bg-neutral-300" />
-    </div>
-  );
-}
-
-function FileIcon({ kind }: { kind: DemoFileKind }) {
-  return kind === "pptx" ? (
-    <Presentation className="h-3.5 w-3.5 shrink-0" />
-  ) : (
-    <FileText className="h-3.5 w-3.5 shrink-0" />
-  );
-}
+const tabId = {
+  chapter: (id: number) => `chapter-${id}`,
+  file: (id: number) => `file-${id}`,
+  quiz: (sub: QuizSub) => `quiz-${sub}`,
+};
 
 /**
- * 课程工作台：AI 文书同款三栏契约 —— 左栏场景导航（可拖可收）+ 中区场景工作区（比例持久化）+
- * 右栏课件阅读器（flex-1 吃剩余宽，可整体收起）。?scene= 深链与栏 2 同源，ls 记忆场景（沿用 learn-tab key）。
+ * 课程工作台：左栏三组（章节 / 题集 / 课件）+ 中区浏览器式标签页（跨会话记忆，支持关闭其他/所有）+
+ * 右栏章节辅助对话（NeoRead 式：内容与对话并排，上下文锁定当前章）。
  */
 export function Workbench({
   course,
-  initialScene,
-  initialPoint,
-  initialQuizMode,
+  chapters,
+  files,
+  chatByChapter,
 }: {
-  course: DemoCourse;
-  initialScene?: SceneKey;
-  initialPoint?: string;
-  initialQuizMode?: QuizMode;
+  course: { id: number; name: string };
+  chapters: WorkbenchChapter[];
+  files: WorkbenchFile[];
+  chatByChapter: Record<string, ChatMsg[]>;
 }) {
-  const first = course.chapters[0].sections[0].points[0];
-  const start = (initialPoint && findPoint(course, initialPoint)) || null;
   const router = useRouter();
-  const pathname = usePathname();
 
-  // 三栏宽度：中区占比与 statement 同契约（占左栏以外灵活区），右栏阅读器吃剩余；
-  // learn 中区是工作区（卡片/路径），默认占比比对话流的 0.42 放宽到 0.55
-  const [readerOpen, setReaderOpen] = useState(false);
+  // 标签页：挂载先恢复 ls 记忆（校验章节/课件仍存在），没有记忆默认开第一章；
+  // 持久化只在变更动作里同步写（StrictMode 双挂载下 effect 持久化会用过期 state 覆盖 ls）
+  const tabsKey = `learn-tabs-${course.id}`;
+  const [tabs, setTabs] = useState<LearnTab[]>([]);
+  const [activeId, setActiveId] = useState("");
+
+  function commit(next: LearnTab[], nextActive: string) {
+    setTabs(next);
+    setActiveId(nextActive);
+    try {
+      localStorage.setItem(tabsKey, JSON.stringify({ tabs: next, active: nextActive }));
+    } catch {
+      // 忽略写入失败
+    }
+  }
+
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [wide, setWide] = useState(true);
-  const readerActive = readerOpen && wide;
-  const { sessionsWidth, sessionsCollapsed, setSessionsCollapsed, chatWidth, resizing, snapAnim, dragRef, workbenchRef, sessionsBoxRef, chatBoxRef, startDrag } = usePaneLayout(
-    "learn-workbench-layout",
-    0.55,
-    readerActive ? READER_RESERVE : 0,
-  );
+  const [chatOpen, setChatOpen] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  /** 各章对话消息（含本次会话新产生的）；流式回复单独放 streaming */
+  const [chatState, setChatState] = useState<Record<number, ChatMsg[]>>(() => {
+    const init: Record<number, ChatMsg[]> = {};
+    for (const [k, v] of Object.entries(chatByChapter)) init[Number(k)] = v;
+    return init;
+  });
+  const [streaming, setStreaming] = useState<{ chapterId: number; text: string } | null>(null);
 
-  // <lg 视口阅读器不渲染（宽度假预留会让中区白窄一条），宽屏恢复
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)");
     const on = () => setWide(mq.matches);
@@ -117,607 +104,628 @@ export function Workbench({
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  const [scene, setScene] = useState<SceneKey>(initialScene ?? "home");
-  const [pointId, setPointId] = useState(start?.point.id ?? first.id);
-  const [quizMode, setQuizMode] = useState<QuizMode>(initialQuizMode ?? "points");
-  const [focusQuestionId, setFocusQuestionId] = useState<string | null>(null);
-  const [attempts, setAttempts] = useState<DemoAttempt[]>(course.attempts);
-  const [extraNotes, setExtraNotes] = useState<Record<string, string[]>>({});
-  const [masteryEdits, setMasteryEdits] = useState<Record<string, MasteryState>>({});
-  /** 复习/自测聚焦的知识点（阅读器跟随）；null 回落当前知识卡 */
-  const [focusSourceId, setFocusSourceId] = useState<string | null>(null);
-  /** 阅读器状态：文件 / 页码 / 高亮知识点 */
-  const [readerFile, setReaderFile] = useState(course.files[0].name);
-  const [readerPage, setReaderPage] = useState(1);
-  const [readerPointId, setReaderPointId] = useState<string | null>(null);
-  /** 阅读器划词「转入问答」带入的引用 */
-  const [qaPrefill, setQaPrefill] = useState("");
-  const [uploadOpen, setUploadOpen] = useState(false);
-
-  // 栏 2 的功能入口改的是 ?scene=，props 变化时在渲染期同步场景（不额外跑一轮 effect）
-  const [syncedScene, setSyncedScene] = useState(initialScene);
-  if (initialScene !== syncedScene) {
-    setSyncedScene(initialScene);
-    if (initialScene) setScene(initialScene);
-  }
-  // 裸 URL 挂载：补写默认场景进 URL，栏 2 选中态与顶栏标题同源
   useEffect(() => {
-    if (!initialScene) router.replace(`${pathname}?scene=home`, { scroll: false });
-  }, [initialScene, pathname, router]);
-
-  // 场景位置记忆：无深链参数时恢复上次场景（URL 深链优先；沿用 learn-tab key）
-  useEffect(() => {
-    if (initialScene) return;
-    const saved = localStorage.getItem("learn-tab");
-    if (saved && SCENES.some((s) => s.key === saved) && saved !== "home") {
-      setScene(saved as SceneKey);
-      router.replace(`${pathname}?scene=${saved}`, { scroll: false });
+    let restored: { tabs: LearnTab[]; active: string } | null = null;
+    try {
+      const raw = localStorage.getItem(tabsKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as { tabs?: LearnTab[]; active?: string | null };
+        const valid = (saved.tabs ?? []).filter((t) =>
+          t.kind === "chapter"
+            ? chapters.some((c) => c.id === t.refId)
+            : t.kind === "file"
+              ? files.some((f) => f.id === t.refId)
+              : true,
+        );
+        if (valid.length) {
+          restored = {
+            tabs: valid,
+            active: valid.some((t) => t.id === saved.active) ? saved.active! : valid[0].id,
+          };
+        }
+      }
+    } catch {
+      // 坏数据当没有记忆处理
     }
-    // 仅挂载时跑一次
+    if (!restored && chapters[0]) {
+      restored = {
+        tabs: [{ id: tabId.chapter(chapters[0].id), kind: "chapter", refId: chapters[0].id, title: chapters[0].title }],
+        active: tabId.chapter(chapters[0].id),
+      };
+    }
+    // 挂载期一次性恢复 ls 记忆（外部系统初值回填，规则对这种场景误报）
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (restored) commit(restored.tabs, restored.active);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const flat = useMemo(() => flatPoints(course), [course]);
-  const masteryMap = useMemo(() => {
-    const map: Record<string, MasteryState> = {};
-    for (const { point } of flat) map[point.id] = masteryEdits[point.id] ?? point.mastery;
+  const chapterById = useMemo(() => new Map(chapters.map((c) => [c.id, c])), [chapters]);
+  const fileById = useMemo(() => new Map(files.map((f) => [f.id, f])), [files]);
+  const figureMap = useMemo<FigureMap>(() => {
+    const map: FigureMap = {};
+    for (const f of files) if (f.kind === "figure") map[f.name.toLowerCase()] = f.id;
     return map;
-  }, [flat, masteryEdits]);
-  const masteredCount = Object.values(masteryMap).filter((m) => m === "mastered").length;
-  const masteredPercent = Math.round((masteredCount / flat.length) * 100);
-  const wrongCount = wrongQuestions(course.questions, attempts).length;
+  }, [files]);
+  const courseware = useMemo(() => files.filter((f) => f.kind === "courseware"), [files]);
 
-  const index = Math.max(0, flat.findIndex((x) => x.point.id === pointId));
-  const current = flat[index];
-  const prev = flat[index - 1];
-  const next = flat[index + 1];
-  const sourceId = (scene === "review" || scene === "quiz") && focusSourceId ? focusSourceId : pointId;
-  const readerFileObj =
-    course.files.find((f) => f.name === readerFile) ?? course.files[0];
+  const active = tabs.find((t) => t.id === activeId) ?? null;
+  const activeChapter = active?.kind === "chapter" ? chapterById.get(active.refId) : undefined;
+  const chatVisible = !!activeChapter && chatOpen && wide;
 
-  // 主页 hero：第一个未掌握知识点
-  const nextTarget = useMemo(() => {
-    const hit = flat.find((x) => (masteryMap[x.point.id] ?? x.point.mastery) !== "mastered") ?? flat[0];
-    return {
-      pointId: hit.point.id,
-      pointTitle: hit.point.title,
-      chapterTitle: hit.chapter.title,
-      mastered: masteredCount,
-      total: flat.length,
-    };
-  }, [flat, masteryMap, masteredCount]);
-
-  // 离开复习/自测时清掉跟随焦点；切到知识卡时阅读器高亮回到当前卡
-  useEffect(() => {
-    if (scene === "review" || scene === "quiz") return;
-    setFocusSourceId(null);
-    if (scene === "card" && readerOpen) setReaderPointId(pointId);
-  }, [scene]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function syncUrl(s: SceneKey, extra = "") {
-    router.replace(`${pathname}?scene=${s}${extra}`, { scroll: false });
-    localStorage.setItem("learn-tab", s);
+  function openTab(t: LearnTab) {
+    commit(tabs.some((x) => x.id === t.id) ? tabs : [...tabs, t], t.id);
   }
+  const openChapter = (c: WorkbenchChapter) =>
+    openTab({ id: tabId.chapter(c.id), kind: "chapter", refId: c.id, title: c.title });
+  const openFile = (f: WorkbenchFile) =>
+    openTab({ id: tabId.file(f.id), kind: "file", refId: f.id, title: f.name, ext: f.ext });
+  const openQuiz = (sub: QuizSub) =>
+    openTab({ id: tabId.quiz(sub), kind: "quiz", refId: sub, title: QUIZ_TAB_TITLE[sub] });
 
-  function goScene(s: SceneKey) {
-    setScene(s);
-    syncUrl(s, s === "quiz" && quizMode === "wrong" ? "&mode=wrong" : "");
+  function closeTab(id: string) {
+    const idx = tabs.findIndex((t) => t.id === id);
+    const next = tabs.filter((t) => t.id !== id);
+    const nextActive =
+      id === activeId ? (next[Math.min(idx, next.length - 1)]?.id ?? "") : activeId;
+    commit(next, nextActive);
   }
+  const closeOthers = () => {
+    if (!active) return;
+    commit(tabs.filter((t) => t.id === active.id), active.id);
+  };
+  const closeAll = () => commit([], "");
 
-  function jumpReaderTo(pointId: string) {
-    const hit = findPoint(course, pointId);
-    if (!hit) return;
-    setReaderFile(hit.point.source.file);
-    setReaderPage(hit.point.source.page);
-    setReaderPointId(pointId);
-  }
-
-  function openPoint(id: string) {
-    const hit = findPoint(course, id);
-    if (!hit) return;
-    setPointId(id);
-    setScene("card");
-    syncUrl("card", `&point=${id}`);
-    if (readerOpen) jumpReaderTo(id);
-  }
-
-  function focusPoint(id: string) {
-    const hit = findPoint(course, id);
-    if (!hit) return;
-    setPointId(id);
-    setFocusSourceId(id);
-    if (readerOpen) jumpReaderTo(id);
-  }
-
-  function openReader(file?: string, page?: number) {
-    setReaderOpen(true);
-    if (file) {
-      setReaderFile(file);
-      setReaderPage(page ?? 1);
-      setReaderPointId(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  async function uploadCourseware(list: FileList | null) {
+    if (!list?.length) return;
+    const fd = new FormData();
+    for (const f of Array.from(list)) fd.append("files", f);
+    setUploading(true);
+    try {
+      const res = await fetch(`/api/learn/courses/${course.id}/files`, { method: "POST", body: fd });
+      const j = (await res.json()) as {
+        ok: boolean;
+        created?: { id: number; name: string; ext: string }[];
+        failed?: { name: string; error: string }[];
+      };
+      if (j.failed?.length) {
+        toast.error(j.failed.map((f) => `${f.name}：${f.error}`).join("；"));
+      }
+      if (j.created?.length) {
+        router.refresh();
+        const added = j.created!.map((c) => ({ id: tabId.file(c.id), kind: "file" as const, refId: c.id, title: c.name, ext: c.ext }));
+        commit([...tabs, ...added], added[0].id);
+        toast.success(`已上传 ${j.created.length} 个课件`);
+      }
+    } catch {
+      toast.error("上传失败");
+    } finally {
+      setUploading(false);
+      if (uploadInputRef.current) uploadInputRef.current.value = "";
     }
   }
 
-  function goQuizWrong(questionId: string | null) {
-    setQuizMode("wrong");
-    setFocusQuestionId(questionId);
-    setScene("quiz");
-    syncUrl("quiz", "&mode=wrong");
-  }
-
-  function changeQuizMode(mode: QuizMode) {
-    setQuizMode(mode);
-    setFocusQuestionId(null);
-    setScene("quiz");
-    syncUrl("quiz", mode === "wrong" ? "&mode=wrong" : "");
-  }
-
-  function recordAttempt(questionId: string, correct: boolean) {
-    setAttempts((old) => [...old, { questionId, correct, when: "刚刚" }]);
-  }
-
-  function saveNote(pid: string, text: string) {
-    setExtraNotes((old) => ({ ...old, [pid]: [...(old[pid] ?? []), text] }));
-  }
-
-  function toggleMastered(id: string) {
-    const point = flat.find((x) => x.point.id === id)?.point;
-    if (!point) return;
-    setMasteryEdits((old) => {
-      const effective = old[id] ?? point.mastery;
-      const nextEdits = { ...old };
-      if (effective === "mastered") {
-        // 撤销手动标记 → 回到数据原始状态
-        if (point.mastery === "mastered") delete nextEdits[id];
-        else nextEdits[id] = point.mastery;
-      } else {
-        nextEdits[id] = "mastered";
+  async function sendChat(text: string) {
+    if (active?.kind !== "chapter" || streaming) return;
+    const chapterId = active.refId;
+    setChatState((s) => ({
+      ...s,
+      [chapterId]: [...(s[chapterId] ?? []), { id: -Date.now(), role: "user", content: text }],
+    }));
+    setStreaming({ chapterId, text: "" });
+    try {
+      const res = await fetch("/api/learn/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chapterId, message: text }),
+      });
+      if (!res.ok || !res.body) {
+        const j = (await res.json().catch(() => null)) as { error?: string } | null;
+        toast.error(j?.error ?? "发送失败");
+        setStreaming(null);
+        return;
       }
-      return nextEdits;
-    });
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let acc = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += dec.decode(value, { stream: true });
+        setStreaming({ chapterId, text: acc });
+      }
+      setChatState((s) => ({
+        ...s,
+        [chapterId]: [...(s[chapterId] ?? []), { id: -Date.now() - 1, role: "assistant", content: acc }],
+      }));
+      setStreaming(null);
+    } catch {
+      toast.error("网络中断");
+      setStreaming(null);
+    }
   }
-
-  // 知识卡场景键盘翻卡：← / →
-  useEffect(() => {
-    if (scene !== "card") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (isEditable(e.target) || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-      e.preventDefault();
-      if (e.key === "ArrowLeft" && prev) openPoint(prev.point.id);
-      if (e.key === "ArrowRight" && next) openPoint(next.point.id);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  });
-
-  /** 左栏场景条目计数 */
-  const sceneCount = (key: SceneKey) =>
-    key === "home" || key === "card"
-      ? flat.length
-      : key === "review"
-        ? course.review.length
-        : key === "quiz"
-          ? course.questions.length
-          : course.qa.filter((m) => m.role === "user").length;
 
   return (
     <TooltipProvider delay={300}>
-      <div ref={workbenchRef} className="flex h-full overflow-hidden">
-        {/* 左区：场景导航 + 课件列表（可拖宽，越过阈值吸附收起为窄条） */}
+      <div className="flex h-full overflow-hidden">
+        {/* 左栏：章节 / 题集 / 课件 三组导航（可收成窄条） */}
         <div
-          ref={sessionsBoxRef}
-          className="shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
-          style={{
-            width: sessionsCollapsed
-              ? SESSIONS_W.collapsed
-              : dragRef.current?.mode === "sessions" && dragRef.current.lastW
-                ? dragRef.current.lastW
-                : sessionsWidth,
-            transitionDuration:
-              dragRef.current?.mode === "sessions"
-                ? snapAnim === "collapse"
-                  ? "200ms"
-                  : snapAnim === "expand"
-                    ? "150ms"
-                    : "0ms"
-                : undefined,
-          }}
+          className={cn(
+            "shrink-0 overflow-hidden transition-[width] duration-200 ease-out",
+            railCollapsed ? "w-12" : "w-[248px]",
+          )}
         >
-          {sessionsCollapsed ? (
+          {railCollapsed ? (
             <RailCollapsed
-              scene={scene}
-              onExpand={() => setSessionsCollapsed(false)}
-              onScene={goScene}
+              hasChapters={chapters.length > 0}
+              onExpand={() => setRailCollapsed(false)}
             />
           ) : (
             <RailLeft
               course={course}
-              masteredCount={masteredCount}
-              total={flat.length}
-              masteredPercent={masteredPercent}
-              scene={scene}
-              sceneCount={sceneCount}
-              wrongCount={wrongCount}
-              readerFile={readerOpen ? readerFile : null}
-              onScene={goScene}
-              onCollapse={() => setSessionsCollapsed(true)}
-              onOpenFile={(f) => openReader(f.name, 1)}
-              onUpload={() => setUploadOpen(true)}
+              chapters={chapters}
+              courseware={courseware}
+              active={active}
+              uploading={uploading}
+              onCollapse={() => setRailCollapsed(true)}
+              onOpenChapter={openChapter}
+              onOpenQuiz={openQuiz}
+              onOpenFile={openFile}
+              onUploadPick={(list) => void uploadCourseware(list)}
+              uploadInputRef={uploadInputRef}
             />
           )}
         </div>
-        <Sash active={resizing === "sessions"} onDown={startDrag("sessions")} />
 
-        {/* 中区：场景工作区（可拖宽，比例持久化）；阅读器收起时铺满剩余 */}
-        <div
-          ref={chatBoxRef}
-          className={cn(
-            "flex min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-black/10 bg-white shadow-xs",
-            readerActive
-              ? "shrink-0 transition-[width] duration-200 ease-out"
-              : "flex-1",
-          )}
-          style={
-            readerActive
-              ? {
-                  width:
-                    dragRef.current?.mode === "chat" && dragRef.current.lastW
-                      ? dragRef.current.lastW
-                      : chatWidth,
-                  transitionDuration: dragRef.current?.mode === "chat" ? "0ms" : undefined,
-                }
-              : undefined
-          }
-        >
-          <div className="flex h-9 shrink-0 items-center justify-between border-b border-neutral-150 px-3.5">
-            <span className="text-[11px] font-medium text-neutral-400">{SCENE_LABEL[scene]}</span>
-            {readerOpen ? (
-              <span className="text-[10px] text-neutral-300">
-                <FileText className="mr-1 inline h-3 w-3" />
-                {readerFileObj.name}
-              </span>
-            ) : (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label="调出课件阅读器"
-                      onClick={() => {
-                        const hit = sourceId ? findPoint(course, sourceId) : null;
-                        if (hit) {
-                          setReaderOpen(true);
-                          jumpReaderTo(hit.point.id);
-                        } else {
-                          openReader();
-                        }
-                      }}
-                      className="inline-flex items-center rounded-md p-1.5 text-neutral-400 transition-colors duration-300 hover:bg-neutral-50 hover:text-neutral-700"
-                    />
-                  }
-                >
-                  <PanelRightOpen className="h-3.5 w-3.5" />
-                </TooltipTrigger>
-                <TooltipContent>调出课件阅读器</TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-
-          <div
-            className={cn(
-              "min-h-0 flex-1",
-              scene === "qa" ? "overflow-hidden" : "overflow-y-auto",
-            )}
-          >
-            {scene === "home" ? (
-              <HomeScene
-                course={course}
-                masteryMap={masteryMap}
-                dueCount={course.review.length}
-                wrongCount={wrongCount}
-                next={nextTarget}
-                activePointId={focusSourceId ?? pointId}
-                onOpenPoint={openPoint}
-                onReview={() => goScene("review")}
-                onQuizWrong={() => goQuizWrong(null)}
-              />
-            ) : null}
-
-            {scene === "card" && current ? (
-              <CardPane
-                point={current.point}
-                sectionTitle={current.section.title}
-                siblings={current.section.points.filter((p) => p.id !== current.point.id)}
-                prereq={
-                  current.point.prereqId
-                    ? (findPoint(course, current.point.prereqId)?.point ?? null)
-                    : null
-                }
-                extraNotes={extraNotes[current.point.id] ?? []}
-                mastery={(masteryMap[current.point.id] ?? current.point.mastery) === "mastered"}
-                masteryBasis={current.point.masteryBasis}
-                onOpenPoint={openPoint}
-                onToggleMastered={() => toggleMastered(current.point.id)}
-                onPrev={prev ? () => openPoint(prev.point.id) : undefined}
-                onNext={next ? () => openPoint(next.point.id) : undefined}
-                prevTitle={prev?.point.title}
-                nextTitle={next?.point.title}
-                onAsk={() => goScene("qa")}
-                onQuiz={() => changeQuizMode("points")}
-              />
-            ) : null}
-
-            {scene === "review" ? (
-              <ReviewPane
-                course={course}
-                onOpen={openPoint}
-                onActive={focusPoint}
-                onQuizWrong={(qid) => goQuizWrong(qid)}
-              />
-            ) : null}
-
-            {scene === "quiz" ? (
-              <QuizPane
-                key={quizMode}
-                course={course}
-                mode={quizMode}
-                onModeChange={changeQuizMode}
-                focusQuestionId={focusQuestionId}
-                attempts={attempts}
-                onRecord={recordAttempt}
-                onOpenPoint={openPoint}
-                onActive={focusPoint}
-              />
-            ) : null}
-
-            {scene === "qa" && current ? (
-              <QaScene
-                course={course}
-                point={current.point}
-                prefill={qaPrefill}
-                onQuiz={() => changeQuizMode("points")}
-                onCite={(id) => {
-                  openPoint(id);
-                  const hit = findPoint(course, id);
-                  if (hit) {
-                    setReaderOpen(true);
-                    setReaderFile(hit.point.source.file);
-                    setReaderPage(hit.point.source.page);
-                    setReaderPointId(id);
-                  }
-                }}
-                onSaveNote={saveNote}
-              />
+        {/* 中区：浏览器式标签页 + 内容（切标签不卸载，PDF 滚动位置保留） */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border-[0.5px] border-black/10 bg-white shadow-xs">
+          <TabStrip
+            tabs={tabs}
+            activeId={activeId}
+            chatAvailable={active?.kind === "chapter"}
+            chatOpen={chatOpen}
+            onToggleChat={() => setChatOpen((v) => !v)}
+            onSelect={(id) => commit(tabs, id)}
+            onClose={closeTab}
+            onCloseOthers={closeOthers}
+            onCloseAll={closeAll}
+          />
+          <div className="min-h-0 flex-1">
+            {tabs.map((t) => (
+              <div key={t.id} className={cn("h-full", t.id === activeId ? "" : "hidden")}>
+                {t.kind === "chapter" ? (
+                  <ChapterView chapter={chapterById.get(t.refId)} figureMap={figureMap} />
+                ) : t.kind === "file" ? (
+                  <FileView file={fileById.get(t.refId)} />
+                ) : (
+                  <QuizPlaceholder sub={t.refId} />
+                )}
+              </div>
+            ))}
+            {tabs.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-[12px] text-neutral-400">
+                从左侧打开章节或课件
+              </div>
             ) : null}
           </div>
         </div>
 
-        {/* 右区：课件阅读器（吃左栏以外的剩余宽，最小 420；可收起让中区铺满） */}
-        {readerActive ? (
-          <>
-            <Sash active={resizing === "chat"} onDown={startDrag("chat")} />
-            <aside className="flex h-full min-w-[420px] flex-1 flex-col">
-              <Reader
-                course={course}
-                file={readerFileObj}
-                page={readerPage}
-                focusPointId={readerPointId}
-                onFile={(name) => {
-                  setReaderFile(name);
-                  setReaderPage(1);
-                  setReaderPointId(null);
-                }}
-                onPage={setReaderPage}
-                onOpenPoint={openPoint}
-                onAskFull={(quote) => {
-                  setQaPrefill(`「${quote}」\n这段在讲什么？`);
-                  goScene("qa");
-                }}
-                onClose={() => setReaderOpen(false)}
-              />
-            </aside>
-          </>
+        {/* 右栏：当前章的辅助对话（课件标签下让位给内容） */}
+        {chatVisible && activeChapter ? (
+          <aside className="ml-2 flex h-full w-[400px] shrink-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-black/10 bg-white shadow-xs">
+            <ChatPane
+              chapterTitle={activeChapter.title}
+              messages={chatState[activeChapter.id] ?? []}
+              streamingText={streaming && streaming.chapterId === activeChapter.id ? streaming.text : null}
+              busy={!!streaming}
+              figureMap={figureMap}
+              onSend={(text) => void sendChat(text)}
+              onClose={() => setChatOpen(false)}
+            />
+          </aside>
         ) : null}
       </div>
-
-      <UploadOverlay open={uploadOpen} onClose={() => setUploadOpen(false)} />
     </TooltipProvider>
   );
 }
 
-/** 左栏展开态：课程头 + 场景导航 + 课件列表 + 上传入口 */
+function tabIcon(t: LearnTab) {
+  if (t.kind === "chapter") return <ListTree className="h-3.5 w-3.5" />;
+  if (t.kind === "quiz") return <NotebookPen className="h-3.5 w-3.5" />;
+  return t.ext === "pptx" ? <Presentation className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />;
+}
+
+/** 标签条：浏览器式 —— 激活页白底连内容区，中键关闭，右侧菜单关其他/所有 */
+function TabStrip({
+  tabs,
+  activeId,
+  chatAvailable,
+  chatOpen,
+  onToggleChat,
+  onSelect,
+  onClose,
+  onCloseOthers,
+  onCloseAll,
+}: {
+  tabs: LearnTab[];
+  activeId: string;
+  chatAvailable: boolean;
+  chatOpen: boolean;
+  onToggleChat: () => void;
+  onSelect: (id: string) => void;
+  onClose: (id: string) => void;
+  onCloseOthers: () => void;
+  onCloseAll: () => void;
+}) {
+  return (
+    <div className="flex h-10 shrink-0 items-stretch border-b border-neutral-150 bg-neutral-100/70 pr-1.5 pt-1.5">
+      <div className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pl-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {tabs.map((t) => {
+          const on = t.id === activeId;
+          return (
+            <div
+              key={t.id}
+              role="tab"
+              aria-selected={on}
+              onClick={() => onSelect(t.id)}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  onClose(t.id);
+                }
+              }}
+              className={cn(
+                "group flex h-[34px] min-w-0 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-lg border px-2.5 text-[12px] transition-colors duration-150",
+                on
+                  ? "-mb-px border-neutral-150 border-b-transparent bg-white font-medium text-[#171717]"
+                  : "border-transparent text-neutral-500 hover:bg-white/70 hover:text-neutral-800",
+              )}
+            >
+              <span className={cn("shrink-0", on ? "text-neutral-500" : "text-neutral-400")}>{tabIcon(t)}</span>
+              <span className="min-w-0 flex-1 truncate text-left">{t.title}</span>
+              <button
+                type="button"
+                aria-label="关闭标签"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose(t.id);
+                }}
+                className={cn(
+                  "shrink-0 rounded p-0.5 text-neutral-400 transition-all duration-150 hover:bg-neutral-200 hover:text-neutral-700",
+                  on ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                )}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex shrink-0 items-center gap-0.5 pb-0.5 pl-1.5">
+        {chatAvailable ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={chatOpen ? "收起辅助对话" : "展开辅助对话"}
+                  onClick={onToggleChat}
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150",
+                    chatOpen
+                      ? "bg-white text-neutral-800 shadow-[0_1px_2px_#00000008]"
+                      : "text-neutral-400 hover:bg-white/70 hover:text-neutral-700",
+                  )}
+                />
+              }
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+            </TooltipTrigger>
+            <TooltipContent>{chatOpen ? "收起辅助对话" : "展开辅助对话"}</TooltipContent>
+          </Tooltip>
+        ) : null}
+        <Popover
+          summary={<ChevronDown className="h-3.5 w-3.5" />}
+          summaryAriaLabel="标签操作"
+          summaryClass="flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors duration-150 hover:bg-white/70 hover:text-neutral-700"
+          panelClass="w-36 py-1"
+          portal={true}
+        >
+          {(close) => (
+            <>
+              <button
+                type="button"
+                disabled={tabs.length < 2}
+                onClick={() => {
+                  onCloseOthers();
+                  close();
+                }}
+                className="w-full px-3 py-1.5 text-left text-[12px] text-neutral-700 transition-colors hover:bg-neutral-50 disabled:text-neutral-300 disabled:hover:bg-transparent"
+              >
+                关闭其他标签
+              </button>
+              <button
+                type="button"
+                disabled={!tabs.length}
+                onClick={() => {
+                  onCloseAll();
+                  close();
+                }}
+                className="w-full px-3 py-1.5 text-left text-[12px] text-neutral-700 transition-colors hover:bg-neutral-50 disabled:text-neutral-300 disabled:hover:bg-transparent"
+              >
+                关闭所有标签
+              </button>
+            </>
+          )}
+        </Popover>
+      </div>
+    </div>
+  );
+}
+
+/** 章节正文：单列排版，右栏对话留给提问 */
+function ChapterView({ chapter, figureMap }: { chapter?: WorkbenchChapter; figureMap: FigureMap }) {
+  if (!chapter) return null;
+  return (
+    <div className="h-full overflow-y-auto">
+      <article className="mx-auto max-w-[860px] px-8 pb-16 pt-7">
+        <h1 className="text-[21px] font-semibold tracking-[-0.015em] text-[#171717]">{chapter.title}</h1>
+        <div className="mt-1">
+          <MarkdownView content={chapter.content} figureMap={figureMap} />
+        </div>
+      </article>
+    </div>
+  );
+}
+
+/** 课件：PDF 走浏览器原生预览；PPTX 浏览器渲染不了，给下载出口 */
+function FileView({ file }: { file?: WorkbenchFile }) {
+  if (!file) return null;
+  if (file.ext === "pdf") {
+    return <iframe key={file.id} src={`/api/learn/files/${file.id}`} title={file.name} className="h-full w-full border-0" />;
+  }
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3">
+      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-100 text-neutral-400">
+        <Presentation className="h-5 w-5" />
+      </span>
+      <p className="max-w-[420px] truncate text-[13px] text-neutral-600">{file.name}</p>
+      <a
+        href={`/api/learn/files/${file.id}`}
+        download={file.name}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-[12px] text-white transition-colors duration-300 hover:bg-neutral-700"
+      >
+        <Download className="h-3.5 w-3.5" />
+        下载打开
+      </a>
+    </div>
+  );
+}
+
+/** 题集占位：练习 / 错题 / 收藏的结构先立住，具体玩法待定稿 */
+function QuizPlaceholder({ sub }: { sub: QuizSub }) {
+  const row = QUIZ_ROWS.find((r) => r.sub === sub) ?? QUIZ_ROWS[0];
+  const Icon = row.icon;
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3">
+      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-100 text-neutral-400">
+        <Icon className={cn("h-5 w-5", sub === "wrong" && "text-red-300")} />
+      </span>
+      <p className="text-[12px] text-neutral-400">{row.label} · 题集定稿后接入</p>
+    </div>
+  );
+}
+
+/** 左栏展开态：课程头 + 章节 / 题集 / 课件 三组（上传收在课件组头，选中行用描边卡片） */
 function RailLeft({
   course,
-  masteredCount,
-  total,
-  masteredPercent,
-  scene,
-  sceneCount,
-  wrongCount,
-  readerFile,
-  onScene,
+  chapters,
+  courseware,
+  active,
+  uploading,
   onCollapse,
+  onOpenChapter,
+  onOpenQuiz,
   onOpenFile,
-  onUpload,
+  onUploadPick,
+  uploadInputRef,
 }: {
-  course: DemoCourse;
-  masteredCount: number;
-  total: number;
-  masteredPercent: number;
-  scene: SceneKey;
-  sceneCount: (key: SceneKey) => number;
-  wrongCount: number;
-  /** 当前阅读器打开的文件（高亮课件行）；null = 阅读器收起 */
-  readerFile: string | null;
-  onScene: (s: SceneKey) => void;
+  course: { id: number; name: string };
+  chapters: WorkbenchChapter[];
+  courseware: WorkbenchFile[];
+  active: LearnTab | null;
+  uploading: boolean;
   onCollapse: () => void;
-  onOpenFile: (f: DemoCourse["files"][number]) => void;
-  onUpload: () => void;
+  onOpenChapter: (c: WorkbenchChapter) => void;
+  onOpenQuiz: (sub: QuizSub) => void;
+  onOpenFile: (f: WorkbenchFile) => void;
+  onUploadPick: (list: FileList | null) => void;
+  uploadInputRef: React.RefObject<HTMLInputElement | null>;
 }) {
-  const sceneIcon = (key: SceneKey) => {
-    switch (key) {
-      case "home":
-        return <Waypoints className="h-4 w-4" />;
-      case "card":
-        return <IconBookFlip className="h-4 w-4" />;
-      case "review":
-        return <RefreshCw className="h-3.5 w-3.5" />;
-      case "quiz":
-        return <IconMsgs className="h-4 w-4" />;
-      case "qa":
-        return <MessagesSquare className="h-4 w-4" />;
-    }
-  };
+  const rowBase =
+    "group flex w-full items-center gap-2 rounded-lg px-2 py-[6px] text-left transition-colors duration-150";
+  const onRow =
+    "bg-white font-medium text-[#171717] ring-1 ring-neutral-150 shadow-[0_1px_2px_#00000008]";
+  const offRow = "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900";
+  const headLabel = "text-[12px] font-semibold tracking-[-0.01em] text-[#404040]";
+  const headCount = "ml-1.5 text-[10px] font-normal tabular-nums text-neutral-300";
 
   return (
     <aside className="flex h-full w-full flex-col pr-1">
-      {/* 课程头 */}
-      <div className="flex shrink-0 items-center gap-2 px-3 pt-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-900 text-white">
-          <BookOpen className="h-4 w-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold text-[#171717]">{course.name}</p>
-          <p className="mt-0.5 flex items-center gap-1 text-[10px] text-neutral-400">
-            掌握 {masteredCount}/{total}
-          </p>
-        </div>
-        <Tooltip>
-          <TooltipTrigger render={<button type="button" aria-label="收起" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors duration-300 hover:bg-neutral-100 hover:text-neutral-700" onClick={onCollapse} />}>
-            <PanelLeftClose className="h-4 w-4" />
-          </TooltipTrigger>
-          <TooltipContent>收起侧栏</TooltipContent>
-        </Tooltip>
-      </div>
-      <div className="mx-3 mt-2 h-1 shrink-0 overflow-hidden rounded-full bg-neutral-150">
-        <div
-          className="h-full rounded-full bg-emerald-500 transition-[width] duration-500"
-          style={{ width: `${masteredPercent}%` }}
-        />
-      </div>
-
-      {/* 场景导航 */}
-      <nav className="mt-3 shrink-0 space-y-0.5 px-2">
-        {SCENES.map((s) => {
-          const active = scene === s.key;
-          const count = sceneCount(s.key);
-          return (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => onScene(s.key)}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-[12.5px] transition-colors duration-300",
-                active
-                  ? "bg-white font-medium text-[#171717] shadow-[0_1px_2px_#00000008]"
-                  : "text-neutral-600 hover:bg-white/70 hover:text-neutral-900",
-              )}
+      {/* 课程头：标题按主字排（两行截断），不做导航条目相 */}
+      <header className="shrink-0 border-b border-neutral-100 px-3.5 pb-3 pt-3.5">
+        <div className="flex items-start justify-between gap-1.5">
+          <h2 className="line-clamp-2 text-[15px] font-semibold leading-[22px] tracking-[-0.01em] text-[#171717]">
+            {course.name}
+          </h2>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="收起"
+                  onClick={onCollapse}
+                  className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-300 transition-colors duration-300 hover:bg-neutral-100 hover:text-neutral-700"
+                />
+              }
             >
-              <span className={cn("shrink-0", active ? "text-neutral-800" : "text-neutral-400")}>
-                {sceneIcon(s.key)}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{s.label}</span>
-              {s.key === "quiz" && wrongCount > 0 ? (
-                <span className="rounded bg-red-50 px-1 text-[10px] text-red-500">{wrongCount}</span>
-              ) : (
-                <span className="shrink-0 text-[10px] tabular-nums text-neutral-400">{count}</span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* 课件列表 */}
-      <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2">
-        <p className="px-2 text-[10px] font-medium text-neutral-400">课件 · {course.files.length}</p>
-        <div className="mt-1 space-y-0.5">
-          {course.files.map((f) => {
-            const active = readerFile === f.name;
-            return (
-              <button
-                key={f.name}
-                type="button"
-                onClick={() => onOpenFile(f)}
-                className={cn(
-                  "group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-300",
-                  active ? "bg-white text-[#171717] shadow-[0_1px_2px_#00000008]" : "text-neutral-600 hover:bg-white/70 hover:text-neutral-900",
-                )}
-              >
-                <span className={cn("shrink-0", active ? "text-neutral-500" : "text-neutral-400")}>
-                  <FileIcon kind={f.kind} />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[12px] leading-4">{f.name}</span>
-                <span className="shrink-0 text-[10px] tabular-nums text-neutral-400">{f.pages}</span>
-              </button>
-            );
-          })}
+              <PanelLeftClose className="h-4 w-4" />
+            </TooltipTrigger>
+            <TooltipContent>收起侧栏</TooltipContent>
+          </Tooltip>
         </div>
-      </div>
+      </header>
 
-      {/* 上传入口 */}
-      <button
-        type="button"
-        onClick={onUpload}
-        className="mx-2 mb-2.5 flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-200 text-[12px] text-neutral-500 transition-all duration-300 hover:border-neutral-300 hover:bg-neutral-50 hover:text-neutral-800"
-      >
-        <Plus className="h-3.5 w-3.5" />
-        上传课件
-        <span className="flex items-center gap-1 text-[9px] text-neutral-400">
-          <span className="rounded bg-white px-1 py-0.5 ring-1 ring-neutral-150">PDF</span>
-          <span className="rounded bg-white px-1 py-0.5 ring-1 ring-neutral-150">PPTX</span>
-        </span>
-      </button>
+      <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {/* 章节：编号就在标题里，行只留文字 */}
+        <section className="pt-2">
+          <div className="flex items-center justify-between px-2">
+            <p className={headLabel}>
+              章节<span className={headCount}>{chapters.length}</span>
+            </p>
+          </div>
+          <div className="mt-1 space-y-px">
+            {chapters.map((c) => {
+              const on = active?.kind === "chapter" && active.refId === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onOpenChapter(c)}
+                  className={cn(rowBase, on ? onRow : offRow)}
+                >
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-5">{c.title}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 题集：三个并排入口，不占一整列 */}
+        <section className="mt-4 border-t border-neutral-100 pt-3">
+          <div className="flex items-center justify-between px-2">
+            <p className={headLabel}>题集</p>
+          </div>
+          <div className="mt-1.5 grid grid-cols-3 gap-1">
+            {QUIZ_ROWS.map(({ sub, label, icon }) => {
+              const on = active?.kind === "quiz" && active.refId === sub;
+              const Icon = icon;
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => onOpenQuiz(sub)}
+                  className={cn(
+                    "flex items-center justify-center gap-1 rounded-lg px-1 py-2 text-[11.5px] transition-colors duration-150",
+                    on ? onRow : "bg-neutral-50 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900",
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0",
+                      sub === "wrong" ? "text-red-400" : on ? "text-neutral-600" : "text-neutral-400",
+                    )}
+                  />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 课件：上传收在组头的加号里 */}
+        <section className="mt-4 border-t border-neutral-100 pt-3">
+          <div className="flex items-center justify-between px-2">
+            <p className={headLabel}>
+              课件<span className={headCount}>{courseware.length}</span>
+            </p>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="上传课件"
+                    onClick={() => uploadInputRef.current?.click()}
+                    className={cn(
+                      "flex h-5 w-5 items-center justify-center rounded text-neutral-400 transition-colors duration-150 hover:bg-neutral-100 hover:text-neutral-700",
+                      uploading && "pointer-events-none",
+                    )}
+                  />
+                }
+              >
+                {uploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+              </TooltipTrigger>
+              <TooltipContent>上传课件（PDF / PPTX）</TooltipContent>
+            </Tooltip>
+          </div>
+          <div className="mt-1 space-y-px">
+            {courseware.map((f) => {
+              const on = active?.kind === "file" && active.refId === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => onOpenFile(f)}
+                  className={cn(rowBase, on ? onRow : offRow)}
+                >
+                  <span className={cn("shrink-0", on ? "text-neutral-500" : "text-neutral-400")}>
+                    {f.ext === "pptx" ? (
+                      <Presentation className="h-3.5 w-3.5" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[12px] leading-5">{f.name}</span>
+                </button>
+              );
+            })}
+          </div>
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept=".pdf,.pptx"
+            multiple
+            className="hidden"
+            onChange={(e) => onUploadPick(e.target.files)}
+          />
+        </section>
+      </div>
     </aside>
   );
 }
 
-/** 左栏收起态：48px 窄条，场景图标直达 + 展开按钮（statement CollapsedRail 同款质感） */
-function RailCollapsed({
-  scene,
-  onExpand,
-  onScene,
-}: {
-  scene: SceneKey;
-  onExpand: () => void;
-  onScene: (s: SceneKey) => void;
-}) {
-  const iconFor = (key: SceneKey) => {
-    switch (key) {
-      case "home":
-        return <Waypoints className="h-4 w-4" />;
-      case "card":
-        return <IconBookFlip className="h-4 w-4" />;
-      case "review":
-        return <RefreshCw className="h-3.5 w-3.5" />;
-      case "quiz":
-        return <IconMsgs className="h-4 w-4" />;
-      case "qa":
-        return <MessagesSquare className="h-4 w-4" />;
-    }
-  };
+/** 左栏收起态：48px 窄条，三组图标点开即展开 */
+function RailCollapsed({ hasChapters, onExpand }: { hasChapters: boolean; onExpand: () => void }) {
+  const icons = [
+    { icon: <ListTree className="h-4 w-4" />, title: "章节" },
+    { icon: <NotebookPen className="h-4 w-4" />, title: "题集" },
+    { icon: <FolderOpen className="h-4 w-4" />, title: "课件" },
+  ];
   return (
     <div className="flex h-full w-full flex-col items-center gap-2 py-2">
       <button
         onClick={onExpand}
         title="展开"
+        aria-label="展开侧栏"
         className="group flex size-9 items-center justify-center rounded-xl bg-white text-neutral-400 shadow-[0_0_1px_0_rgba(0,0,0,0.2),0_2px_8px_0_rgba(0,0,0,0.06)] transition-colors hover:text-neutral-600"
       >
         <PanelLeftOpen size={16} />
       </button>
-      {SCENES.map((s) => (
+      {icons.map(({ icon, title }) => (
         <button
-          key={s.key}
+          key={title}
           type="button"
-          title={s.label}
-          onClick={() => onScene(s.key)}
+          title={title}
+          aria-label={title}
+          onClick={onExpand}
           className={cn(
             "flex size-9 items-center justify-center rounded-xl transition-colors",
-            scene === s.key
-              ? "bg-white text-neutral-800 shadow-[0_0_1px_0_rgba(0,0,0,0.2),0_2px_8px_0_rgba(0,0,0,0.06)]"
-              : "text-neutral-400 hover:bg-white/70 hover:text-neutral-700",
+            hasChapters
+              ? "text-neutral-400 hover:bg-white/70 hover:text-neutral-700"
+              : "text-neutral-300",
           )}
         >
-          {iconFor(s.key)}
+          {icon}
         </button>
       ))}
       <span

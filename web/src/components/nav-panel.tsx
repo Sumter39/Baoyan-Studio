@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { useLastTargetsRoute } from "@/lib/targets-route";
 import { scrollCurveTime, smoothScrollDuration } from "@/lib/anchor-scroll";
 import type { AreaKey } from "@/components/app-sidebar";
-import { AREAS, areaConfig, type PanelItem } from "@/components/nav-areas";
+import { AREAS, areaConfig, type LearnCourseNav, type PanelItem } from "@/components/nav-areas";
 import { AdvisorDrawerFooter } from "@/components/advisor-analysis-footer";
 import { cn } from "@/lib/utils";
 
@@ -36,10 +36,13 @@ function OpenParamWatcher({
 export function NavPanel({
   currentArea,
   counts,
+  learnCourses,
 }: {
   currentArea: AreaKey | null;
   /** 每个文件夹的文档组数 */
   counts: Record<string, number>;
+  /** 课程清单（课程学习分区用） */
+  learnCourses: LearnCourseNav[];
 }) {
   const pathname = usePathname();
   const lastTargetsRoute = useLastTargetsRoute(pathname);
@@ -161,7 +164,7 @@ export function NavPanel({
           <div className="relative flex flex-col p-3 text-neutral-500">
             <div className="relative w-full overflow-hidden">
               {AREAS.map((area) => {
-                const config = areaConfig(area, counts, pathname, lastTargetsRoute);
+                const config = areaConfig(area, counts, pathname, lastTargetsRoute, learnCourses);
                 return (
                   <Area
                     key={area}

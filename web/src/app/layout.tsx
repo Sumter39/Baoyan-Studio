@@ -35,7 +35,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // 且在预渲染期访问当前时间会直接报 blocking-prerender-current-time，故改为请求时渲染
   await connection();
 
-  const [profile, materials, experienceCount, awardCount, targets, advisors, aiUnanalyzed, aiDrafts] = await Promise.all([
+  const [profile, materials, experienceCount, awardCount, targets, advisors, aiUnanalyzed, aiDrafts, learnCourses] = await Promise.all([
     prisma.profile.findFirst(),
     prisma.material.findMany({ select: { category: true, group: true } }),
     prisma.experience.count(),
@@ -49,6 +49,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     // 导师抽屉 AI 助手的两个统计：未分析来信 / 待确认草稿
     prisma.advisorMail.count({ where: { direction: "in", aiAnalyzedAt: null } }),
     prisma.advisorAiDraft.count({ where: { status: "pending" } }),
+    prisma.learnCourse.findMany({ select: { id: true, name: true }, orderBy: { updatedAt: "desc" } }),
   ]);
 
   // experience / award 用独立 key，避免与文件夹 key（awards 已被「论文 · 专利 · 竞赛」占用）冲突
@@ -80,7 +81,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         {/* dvh 而非 vh：手机浏览器地址栏收起后的 100vh 比可见区高，页面会多出一段可滚空白 */}
         <div className="min-h-dvh lg:grid lg:grid-cols-[min-content_minmax(0,1fr)]">
           {/* 侧栏：fixed 抽层，lg 起常驻 sticky；面板按分区弹出/收起 */}
-          <AppSidebar name={profile?.name ?? "用户"} counts={counts} />
+          <AppSidebar name={profile?.name ?? "用户"} counts={counts} learnCourses={learnCourses} />
           <MailSyncHeartbeat />
 
           {/* 主区：neutral-200 底 + 白色圆角内容层；页头在滚动容器外常驻，内容只滚页头以下 */}

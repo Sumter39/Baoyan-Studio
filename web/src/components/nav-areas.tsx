@@ -12,7 +12,6 @@ import {
   MessagesSquare,
   Package,
   PenLine,
-  RefreshCw,
   ScrollText,
   Settings,
   Users,
@@ -49,9 +48,11 @@ import {
 import { anim, CHANNEL_ANIMATED, ROUTE_ICONS } from "@/components/route-icons";
 import type { AreaKey } from "@/components/app-sidebar";
 import { FOLDERS } from "@/lib/folders";
-import { courseStats, demoCourses } from "@/app/learn/demo-data";
 
 const SchoolIcon = anim(Landmark);
+
+/** 栏 2 的课程清单（根布局按数据库下发） */
+export type LearnCourseNav = { id: number; name: string };
 
 export type PanelItem = {
   name: string;
@@ -94,6 +95,7 @@ export function areaConfig(
   counts: Record<string, number>,
   pathname: string,
   lastRoute: string | null,
+  learnCourses: LearnCourseNav[] = [],
 ): PanelArea {
   switch (area) {
     case "profile":
@@ -252,45 +254,29 @@ export function areaConfig(
         ],
       };
     case "learn": {
-      // 栏 2 = 场景导航（AI 文书同模式）：课程主页 + 当前课程的五个场景；?scene= 与工作台同源。
-      // 不在课程页时列最近课程，避免进课程前栏 2 是空的；掌握地图并入工作台主页场景，不再单列
-      const courseId = /^\/learn\/(\d+)$/.exec(pathname)?.[1];
-      const course = courseId ? demoCourses.find((c) => c.id === courseId) : undefined;
-      const stats = course ? courseStats(course) : null;
+      // 栏 2 = 课程主页 + 最近课程（数据库下发）；工作台内部导航在课程左栏里
       return {
         title: plainTitle("课程学习"),
         direction: "left",
         groups: [
           {
             items: [
-              { name: "课程主页", href: "/learn", icon: IconFolderFile, count: demoCourses.length, exact: true },
+              { name: "课程主页", href: "/learn", icon: IconFolderFile, count: learnCourses.length, exact: true },
             ],
           },
-          ...(course && stats
+          ...(learnCourses.length
             ? [
                 {
-                  name: course.name,
-                  items: [
-                    { name: "主页", href: `/learn/${course.id}?scene=home`, scene: "home", icon: anim(Waypoints, waypointsPulse) },
-                    { name: "知识卡", href: `/learn/${course.id}?scene=card`, scene: "card", icon: IconBookFlip, count: stats.points },
-                    { name: "复习", href: `/learn/${course.id}?scene=review`, scene: "review", icon: RefreshCw, count: course.review.length },
-                    { name: "自测", href: `/learn/${course.id}?scene=quiz`, scene: "quiz", icon: IconMsgs, count: course.questions.length },
-                    { name: "问答", href: `/learn/${course.id}?scene=qa`, scene: "qa", icon: anim(MessagesSquare, bubblePop), count: course.qa.filter((m) => m.role === "user").length },
-                  ],
-                },
-              ]
-            : [
-                {
                   name: "最近课程",
-                  items: demoCourses.map((c) => ({
+                  items: learnCourses.map((c) => ({
                     name: c.name,
                     href: `/learn/${c.id}`,
                     icon: IconBookFlip,
-                    count: courseStats(c).points,
                     activeOverride: false,
                   })),
                 },
-              ]),
+              ]
+            : []),
         ],
       };
     }

@@ -2,12 +2,13 @@
 
 /** 可指派的功能（消耗记录枚举）。test 不在内：连通测试不计消耗，
  *  早期遗留的 test 消耗行靠 LABELS/COLORS 的 test 条目兜住展示 */
-export type AiFeature = "advisor-analyze" | "statement-doc";
+export type AiFeature = "advisor-analyze" | "statement-doc" | "learn-chat";
 
 /** 功能中文名（功能分配 / 消耗明细页展示用） */
 export const AI_FEATURE_LABELS: Record<string, string> = {
   "advisor-analyze": "导师来信分析",
   "statement-doc": "AI 文书",
+  "learn-chat": "课程问答",
   test: "连通测试",
 };
 
@@ -15,6 +16,7 @@ export const AI_FEATURE_LABELS: Record<string, string> = {
 export const AI_FEATURE_COLORS: Record<string, string> = {
   "advisor-analyze": "#10b981",
   "statement-doc": "#8b5cf6",
+  "learn-chat": "#3b82f6",
   test: "#f59e0b",
 };
 export const aiFeatureColor = (f: string) => AI_FEATURE_COLORS[f] ?? "#a1a1aa";
