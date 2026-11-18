@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 事实锁：普通界面的溯源提示行 + 管理弹窗（交互定稿出自 /fact-lock-test 测试页）。
+ * 事实锁：普通界面的溯源提示行 + 管理弹窗。
  * 提示行=内容簇可点（hover 盾牌动效）；弹窗=未确认/手动确认双栏 + 右侧全文卡；确认/撤销只在弹窗内生效。
  */
 
@@ -40,6 +40,62 @@ function splitBodyByNum(body: string, num: string): (string | { num: string })[]
     i = idx + num.length;
   }
   return parts;
+}
+
+/** 数字行：上下文摘录（点击开右侧全文卡）+ 动作钮。pending=未确认（认可/绿），approved=已确认（撤销/红） */
+function NumRow({
+  num,
+  ex,
+  active,
+  tone,
+  onOpen,
+  onAction,
+}: {
+  num: string;
+  ex: { before: string; after: string; hit: boolean };
+  /** 该数字当前是否为全文卡展示目标 */
+  active: boolean;
+  tone: "pending" | "approved";
+  onOpen: () => void;
+  onAction: () => void;
+}) {
+  const pending = tone === "pending";
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-[52px_minmax(0,1fr)_24px] items-center gap-2 rounded-md px-1.5 py-1.5 transition-colors duration-300 ease-out",
+        active && (pending ? "bg-red-50" : "bg-emerald-50"),
+      )}
+    >
+      <span className="font-mono text-[12.5px] tabular-nums text-content-emphasis">{num}</span>
+      {ex.hit ? (
+        <span
+          data-excerpt={num}
+          onClick={onOpen}
+          title="查看全文"
+          data-tt-side="bottom"
+          className="min-w-0 cursor-pointer text-[11px] leading-[1.45] text-neutral-400 line-clamp-2 transition-colors duration-300 ease-out hover:text-neutral-600"
+        >
+          {ex.before}
+          <span className={cn("font-medium", pending ? "text-red-600" : "text-emerald-600")}>{num}</span>
+          {ex.after}
+        </span>
+      ) : (
+        <span className="min-w-0 text-[11px] leading-[1.45] text-neutral-300 line-clamp-2">不在当前正文中</span>
+      )}
+      <button
+        onClick={onAction}
+        title={pending ? "认可" : "撤销"}
+        data-tt-side="bottom"
+        className={cn(
+          "flex size-6 items-center justify-center rounded-md transition-colors duration-300 ease-out",
+          pending ? "text-emerald-600 hover:bg-emerald-50" : "text-red-600 hover:bg-red-50",
+        )}
+      >
+        {pending ? <Check size={14} /> : <Undo2 size={14} />}
+      </button>
+    </div>
+  );
 }
 
 export function FactLock({
@@ -213,43 +269,17 @@ export function FactLock({
                     </div>
                     <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
                       {pendShow.length ? (
-                        pendShow.map((n) => {
-                          const ex = excerptOf(body, n);
-                          return (
-                            <div
-                              key={n}
-                              className={cn(
-                                "grid grid-cols-[52px_minmax(0,1fr)_24px] items-center gap-2 rounded-md px-1.5 py-1.5 transition-colors duration-300 ease-out",
-                                viewNum === n && "bg-red-50",
-                              )}
-                            >
-                              <span className="font-mono text-[12.5px] tabular-nums text-content-emphasis">{n}</span>
-                              {ex.hit ? (
-                                <span
-                                  data-excerpt={n}
-                                  onClick={() => setViewNum((cur) => (cur === n ? null : n))}
-                                  title="查看全文"
-                                  data-tt-side="bottom"
-                                  className="min-w-0 cursor-pointer text-[11px] leading-[1.45] text-neutral-400 line-clamp-2 transition-colors duration-300 ease-out hover:text-neutral-600"
-                                >
-                                  {ex.before}
-                                  <span className="font-medium text-red-600">{n}</span>
-                                  {ex.after}
-                                </span>
-                              ) : (
-                                <span className="min-w-0 text-[11px] leading-[1.45] text-neutral-300 line-clamp-2">不在当前正文中</span>
-                              )}
-                              <button
-                                onClick={() => onApprove(n)}
-                                title="认可"
-                                data-tt-side="bottom"
-                                className="flex size-6 items-center justify-center rounded-md text-emerald-600 transition-colors duration-300 ease-out hover:bg-emerald-50"
-                              >
-                                <Check size={14} />
-                              </button>
-                            </div>
-                          );
-                        })
+                        pendShow.map((n) => (
+                          <NumRow
+                            key={n}
+                            num={n}
+                            ex={excerptOf(body, n)}
+                            active={viewNum === n}
+                            tone="pending"
+                            onOpen={() => setViewNum((cur) => (cur === n ? null : n))}
+                            onAction={() => onApprove(n)}
+                          />
+                        ))
                       ) : (
                         <div className="flex flex-1 items-center justify-center gap-1.5 text-[12px] text-neutral-400">
                           {q ? (
@@ -274,43 +304,17 @@ export function FactLock({
                     </div>
                     <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
                       {confShow.length ? (
-                        confShow.map((n) => {
-                          const ex = excerptOf(body, n);
-                          return (
-                            <div
-                              key={n}
-                              className={cn(
-                                "grid grid-cols-[52px_minmax(0,1fr)_24px] items-center gap-2 rounded-md px-1.5 py-1.5 transition-colors duration-300 ease-out",
-                                viewNum === n && "bg-emerald-50",
-                              )}
-                            >
-                              <span className="font-mono text-[12.5px] tabular-nums text-content-emphasis">{n}</span>
-                              {ex.hit ? (
-                                <span
-                                  data-excerpt={n}
-                                  onClick={() => setViewNum((cur) => (cur === n ? null : n))}
-                                  title="查看全文"
-                                  data-tt-side="bottom"
-                                  className="min-w-0 cursor-pointer text-[11px] leading-[1.45] text-neutral-400 line-clamp-2 transition-colors duration-300 ease-out hover:text-neutral-600"
-                                >
-                                  {ex.before}
-                                  <span className="font-medium text-emerald-600">{n}</span>
-                                  {ex.after}
-                                </span>
-                              ) : (
-                                <span className="min-w-0 text-[11px] leading-[1.45] text-neutral-300 line-clamp-2">不在当前正文中</span>
-                              )}
-                              <button
-                                onClick={() => onUndo(n)}
-                                title="撤销"
-                                data-tt-side="bottom"
-                                className="flex size-6 items-center justify-center rounded-md text-red-600 transition-colors duration-300 ease-out hover:bg-red-50"
-                              >
-                                <Undo2 size={14} />
-                              </button>
-                            </div>
-                          );
-                        })
+                        confShow.map((n) => (
+                          <NumRow
+                            key={n}
+                            num={n}
+                            ex={excerptOf(body, n)}
+                            active={viewNum === n}
+                            tone="approved"
+                            onOpen={() => setViewNum((cur) => (cur === n ? null : n))}
+                            onAction={() => onUndo(n)}
+                          />
+                        ))
                       ) : (
                         <div className="flex flex-1 items-center justify-center text-[12px] text-neutral-400">{q ? "无匹配" : "暂无"}</div>
                       )}

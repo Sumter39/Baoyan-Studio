@@ -1,17 +1,31 @@
 import { streamText, stepCountIs, tool, type ModelMessage } from "ai";
 import { z } from "zod";
-import { AI_PROMPTS, renderPrompt, FACTS_RULE, WRITING_RULE, CHAT_RULES, SCOPE_RULE, OUTPUT_SPLIT, OUTPUT_DISCIPLINE, OUTPUT_FORMAT, layoutRule, buildToolSection } from "@/lib/ai-prompts";
+import { AI_PROMPTS, buildSystemPrompt, buildToolSection } from "@/lib/ai-prompts";
 import { modelForFeature } from "@/lib/ai";
 import { recordAiUsage } from "@/lib/ai-usage";
 import { buildStatementContext } from "@/lib/statement-server";
 import { resolveTools } from "@/lib/ai-tools";
 import { encodeSseFrame } from "@/lib/statement-stream";
+import { execFromFrames } from "@/lib/statement";
+import { diffDocBlocksServer, statementWords } from "@/lib/doc-diff";
+import { broadcastFrame, endRun, getRun, removeRun, startRun, updateRun, type RunFrame } from "@/lib/statement-runs";
 import { getDraft, putDraft } from "@/lib/drafts";
 import { prisma } from "@/lib/prisma";
 
 export const maxDuration = 120;
 
 type ChatMsg = { role: "user" | "assistant"; content: string };
+
+/** 落库对话轮（客户端 ChatMsg 的服务端镜像，字段按 persistDraft 口径：assistant 正文走 note，content 留空） */
+type PersistMsg = {
+  role: "user" | "assistant" | "system";
+  at: string;
+  content: string;
+  note?: string;
+  action?: string;
+  exec?: ReturnType<typeof execFromFrames>;
+  thoughtSegs?: { text: string; ms?: number }[];
+};
 
 /** 对话历史注入上限：最近 10 条（assistant 为完整正文，量可控） */
 const HISTORY_MAX = 10;
@@ -31,10 +45,90 @@ type AskSnapshot = {
   pendingAsk: { toolCallId: string; questions: { question: string; options: string[]; multiSelect: boolean }[] };
 };
 
+/** 本轮落库的事实 JSON（persistDraft 同口径：勾选=展示范围、锁基线快照、场景参数） */
+function factsJson(body: Record<string, unknown>, toolFacts: string): string {
+  const ints = (v: unknown) => (Array.isArray(v) ? v.filter((n) => Number.isInteger(n)) : []);
+  return JSON.stringify({
+    expIds: ints(body.expIds),
+    awdIds: ints(body.awdIds),
+    mailIds: ints(body.mailIds),
+    ...(Number(body.majorId ?? 0) ? { majorId: Number(body.majorId) } : {}),
+    approved: ints(body.approved),
+    toolFacts,
+    duration: typeof body.duration === "string" ? body.duration : "",
+    language: typeof body.language === "string" ? body.language : "中文",
+    role: typeof body.role === "string" ? body.role : "",
+    recommender: typeof body.recommender === "string" ? body.recommender : "",
+    recommenderTitle: typeof body.recommenderTitle === "string" ? body.recommenderTitle : "",
+    level: typeof body.level === "string" ? body.level : "",
+  });
+}
+
+/** 生成轮落库：docs POST 保存语义的服务端镜像（无 HEAD 内容不变只同步消息；有变化记 chat 节点；新稿首个非空正文 = init 节点）。
+ *  patch 用 diffDocBlocksServer 计算（服务端无 DOM，受约束 HTML 正则切块，粒度与客户端一致） */
+async function persistRound(args: {
+  docId: number;
+  scene: string;
+  title: string;
+  messages: PersistMsg[];
+  content: string;
+  facts: string;
+  advisorId: number | null;
+  targetId: number | null;
+}): Promise<number> {
+  const { docId, scene, title, messages, content, facts, advisorId, targetId } = args;
+  const messageIndex = messages.slice(-40).length - 1;
+
+  const createDoc = async (): Promise<number> => {
+    const row = await prisma.statementDoc.create({
+      data: { scene, title, content, facts, messages: JSON.stringify(messages.slice(-40)), advisorId, targetId, lastAction: "chat" },
+    });
+    // 首个非空正文 = 初始快照（无父版，无 diff）；关联生成这版的首条回复，图谱上初始节点据此显示生成指令
+    if (content.trim()) {
+      const assistantIdx = messages.findIndex((m) => m.role === "assistant");
+      const commit = await prisma.statementCommit.create({
+        data: { docId: row.id, action: "init", content, words: statementWords(content), messageIndex: assistantIdx >= 0 ? assistantIdx : null },
+      });
+      await prisma.statementDoc.update({ where: { id: row.id }, data: { headId: commit.id } });
+    }
+    return row.id;
+  };
+
+  if (!docId) return createDoc();
+  const old = await prisma.statementDoc.findUnique({ where: { id: docId } });
+  if (!old) return createDoc();
+  let headId = old.headId;
+  if (old.content !== content) {
+    const head = old.headId ? await prisma.statementCommit.findUnique({ where: { id: old.headId } }) : null;
+    const hunks = head ? diffDocBlocksServer(head.content, content) : [];
+    const commit = await prisma.statementCommit.create({
+      data: {
+        docId,
+        parentId: old.headId,
+        action: "chat",
+        content,
+        patch: JSON.stringify(hunks),
+        additions: hunks.filter((h) => h.type === "add").length,
+        deletions: hunks.filter((h) => h.type === "del").length,
+        words: statementWords(content),
+        messageIndex: messageIndex >= 0 ? messageIndex : null,
+      },
+    });
+    headId = commit.id;
+  }
+  const row = await prisma.statementDoc.update({
+    where: { id: docId },
+    data: { scene, title, content, headId, facts, messages: JSON.stringify(messages.slice(-40)), advisorId, targetId, lastAction: "chat", archivedAt: null },
+  });
+  return row.id;
+}
+
 /** 文书生成（流式）：标准 messages 架构——system 位 = AI 中心场景模板 + 对话规则 + 输出格式/排版约束，
  *  历史按原生 user/assistant 轮次传递，最后一条 user = 当前稿 + 引用 + 附件 + 本轮指令。
  *  - 意图不清 → 模型调用 ask_user 工具：快照落草稿库后 abort 结束本轮，前端渲染待答表单；
- *    用户回答后带 resume 再次请求，重建对话前缀 + 工具结果续跑同一回合（答案永远不成为用户气泡）。 */
+ *    用户回答后带 resume 再次请求，重建对话前缀 + 工具结果续跑同一回合（答案永远不成为用户气泡）。
+ *  - 任务归宿主（ZCode 同构）：每帧顺手累积进运行注册表（/api/statement/runs 可查快照续看直播），
+ *    连接断开不终止生成；流结束由服务端落库（发起方客户端只负责界面），显式停止走 runs 端点。 */
 export async function POST(req: Request) {
   const mf = await modelForFeature("statement-doc");
   if (!mf) {
@@ -43,7 +137,7 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const body = await req.json().catch(() => null);
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return Response.json({ ok: false, error: "请求体解析失败" }, { status: 400 });
 
   let ctx;
@@ -56,23 +150,24 @@ export async function POST(req: Request) {
   const meta = AI_PROMPTS.find((p) => p.id === `statement-${ctx.scene}`);
   if (!meta) return Response.json({ ok: false, error: "未知场景" }, { status: 400 });
 
-  const system = [
-    renderPrompt(meta.template, ctx.vars),
-    FACTS_RULE,
-    WRITING_RULE,
-    CHAT_RULES,
-    SCOPE_RULE,
-    OUTPUT_SPLIT,
-    OUTPUT_DISCIPLINE,
-    OUTPUT_FORMAT,
-    layoutRule(ctx.scene === "taocixin" || ctx.scene === "reply" || ctx.scene === "recommend"),
-  ].join("\n\n");
+  const bodyToolFacts = typeof body.toolFacts === "string" ? body.toolFacts : "";
+  const currentContent = typeof body.current === "string" ? body.current : "";
+  const title = typeof body.title === "string" ? body.title.slice(0, 120) : "";
+  const advisorId = Number(body.advisorId ?? 0) || null;
+  const targetId = Number(body.targetId ?? 0) || null;
+  const bodyMsgs: PersistMsg[] = (Array.isArray(body.messages) ? body.messages : []).filter(
+    (m: unknown): m is PersistMsg =>
+      !!m && typeof m === "object" && typeof (m as PersistMsg).at === "string" && typeof (m as PersistMsg).content === "string" && ["user", "assistant", "system"].includes((m as PersistMsg).role),
+  );
 
-  // —— 续跑模式：读运行快照，重建对话前缀 + ask_user 工具结果（body 的 instruction/messages 不参与） ——
+  // —— 续跑模式：读运行快照，重建对话前缀 + ask_user 工具结果（body 的 instruction/messages 不参与模型对话） ——
   const resume = (body.resume ?? null) as { runKey?: string; answer?: string } | null;
   let startMessages: ModelMessage[];
   /** 之前各次暂停已累计的思考分段（链式追问时续接进新快照，跨刷新不丢段） */
   let carriedSegs: { text: string; ms?: number }[] = [];
+  /** 落库用的对话前缀：新指令轮 = body.messages + 本轮 user 消息；续跑轮 = body.messages（指令已在其中） */
+  let uiMessages: PersistMsg[];
+  let docId = Number(body.docId ?? 0) || 0;
   if (resume?.runKey && typeof resume.answer === "string") {
     const snap = getDraft(resume.runKey)?.data as AskSnapshot | undefined;
     if (!snap || snap.scene !== ctx.scene || !snap.pendingAsk) {
@@ -93,6 +188,8 @@ export async function POST(req: Request) {
         ],
       },
     ];
+    uiMessages = bodyMsgs;
+    if (!docId) return Response.json({ ok: false, error: "续跑请求缺少会话 id" }, { status: 400 });
   } else {
     const history: ChatMsg[] = Array.isArray(body.messages)
       ? body.messages
@@ -101,14 +198,13 @@ export async function POST(req: Request) {
           .slice(-HISTORY_MAX)
       : [];
     const instruction = typeof body.instruction === "string" ? body.instruction.trim().slice(0, 4_000) : "";
-    const current = (body.current ?? "").trim();
-    const docId = Number(body.docId ?? 0) || 0;
+    const docIdForRestore = Number(body.docId ?? 0) || 0;
     // 回退说明：正文恢复过（lastRestoredAt）且晚于最后一轮对话时，防止模型把已撤销的旧意见改回去
     let restoreNotice = "";
-    if (docId) {
-      const docMeta = await prisma.statementDoc.findUnique({ where: { id: docId }, select: { lastRestoredAt: true } });
+    if (docIdForRestore) {
+      const docMeta = await prisma.statementDoc.findUnique({ where: { id: docIdForRestore }, select: { lastRestoredAt: true } });
       const rawMsgs = Array.isArray(body.messages) ? body.messages : [];
-      const lastMsgAt = rawMsgs.length ? new Date(rawMsgs[rawMsgs.length - 1]?.at ?? 0).getTime() : 0;
+      const lastMsgAt = rawMsgs.length ? new Date((rawMsgs[rawMsgs.length - 1] as { at?: string })?.at ?? 0).getTime() : 0;
       if (docMeta?.lastRestoredAt && docMeta.lastRestoredAt.getTime() > lastMsgAt) {
         restoreNotice =
           "当前稿曾恢复到更早的版本：恢复之后对话里出现的修改意见一律视为已撤销，不要再把它们应用回来；一切以当前稿与用户本轮指令为准。";
@@ -121,7 +217,7 @@ export async function POST(req: Request) {
     const quote = typeof body.quote === "string" ? body.quote.trim().slice(0, 8_000) : "";
 
     const userParts: string[] = [];
-    if (current) userParts.push(`<当前稿>\n${current}\n</当前稿>`);
+    if (currentContent.trim()) userParts.push(`<当前稿>\n${currentContent}\n</当前稿>`);
     if (quote) userParts.push(`<引用内容>\n用户从工作台划选的摘录，附部分摘录的就近上下文（正文摘录的段落号与当前稿一致）：定位与修改以摘录及其段落号为准，附近内容仅供理解上下文：\n${quote}\n</引用内容>`);
     if (attachments.length) {
       userParts.push(
@@ -134,13 +230,54 @@ export async function POST(req: Request) {
     if (restoreNotice) userParts.push(`<回退说明>${restoreNotice}</回退说明>`);
 
     startMessages = [...history, { role: "user", content: userParts.join("\n\n") }];
+    uiMessages = [...bodyMsgs, { role: "user", at: new Date().toISOString(), content: instruction }];
+
+    // 并发防护：同会话已有运行中的生成（观战窗口/双开）一律拒绝；parked 不拦（编辑重发的逃生门）
+    const active = docId ? getRun(docId) : null;
+    if (active?.phase === "running") {
+      return Response.json({ ok: false, error: "该会话正在其它窗口生成中，请稍后再试" }, { status: 409 });
+    }
+
+    // 生成前先落库本轮指令（ask_user 暂停后刷新/退出，指令必须已在库里）：无 id 新建，有 id 只同步对话
+    try {
+      if (docId) {
+        await prisma.statementDoc.update({
+          where: { id: docId },
+          data: {
+            ...(title ? { title } : {}),
+            facts: factsJson(body, bodyToolFacts),
+            messages: JSON.stringify(uiMessages.slice(-40)),
+            advisorId,
+            targetId,
+            archivedAt: null,
+          },
+        });
+      } else {
+        const row = await prisma.statementDoc.create({
+          data: {
+            scene: ctx.scene,
+            title,
+            content: currentContent,
+            facts: factsJson(body, bodyToolFacts),
+            messages: JSON.stringify(uiMessages.slice(-40)),
+            advisorId,
+            targetId,
+            lastAction: "",
+          },
+        });
+        docId = row.id;
+      }
+    } catch (e) {
+      return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+    }
   }
 
   // 只读工具按场景分配；ask_user 恒可用（控制流工具，不进数据工具池、不受名单约束）
   const enabledTools = await resolveTools(meta.id);
   const toolBlock = buildToolSection([...Object.keys(enabledTools), "ask_user", "write_doc"]);
+  const system = buildSystemPrompt(meta.template, ctx.vars, ctx.scene, { toolBlock });
 
-  // —— 每轮运行状态：思考/正文/工具流累计（ask 快照、事实锁快照都用） ——
+  // —— 每轮运行状态：思考/正文/工具流累计（ask 快照、事实锁快照、运行注册表都用） ——
   let thoughtAcc = "";
   /** 本段思考的墙钟计时：首条 reasoning delta 起表，正文/工具调用开始即停表（快照恢复后仍能显示真实秒数） */
   let thoughtStartAt: number | null = null;
@@ -149,10 +286,21 @@ export async function POST(req: Request) {
   let factsExtra = "";
   /** 工具调用流：call 入列、result/error 回填；重建对话时按序成对还原（ask_user 无结果，回合在此暂停） */
   const toolFlow: { call: { toolCallId: string; toolName: string; input: unknown; at: string }; output?: string }[] = [];
+  const runFrames: RunFrame[] = [];
+  /** write_doc 最近一次完整正文（null = 本轮还没写过） */
+  let lastDoc: string | null = null;
   const abortCtrl = new AbortController();
   const inputNames = new Map<string, string>();
   let parkedSnapshot: AskSnapshot | null = null;
-  const runKey = resume?.runKey ?? (typeof body.runKey === "string" && body.runKey ? body.runKey : "");
+  const runKey = resume?.runKey ?? `statement-run-doc-${docId}`;
+
+  // 新指令轮：本轮用户消息随快照下发（观战端先把气泡同步进对话流，再接思考/正文——ZCode 多端同步同款）
+  const lastUserMsg = uiMessages[uiMessages.length - 1];
+  const pendingUser = resume
+    ? undefined
+    : { content: typeof lastUserMsg?.content === "string" ? lastUserMsg.content : "", at: String(lastUserMsg?.at ?? new Date().toISOString()) };
+
+  startRun({ docId, scene: ctx.scene, phase: "running", thought: "", carriedSegs, segMs: null, text: "", frames: runFrames, doc: null, pendingUser, ctrl: abortCtrl });
 
   const askUserTool = tool({
     description:
@@ -214,7 +362,8 @@ export async function POST(req: Request) {
         },
       };
       if (runKey) putDraft(runKey, parkedSnapshot, []);
-      // 不回答就不继续：没有超时与兜底，状态停在快照上；「停止生成 / 放弃」是唯一退出手段
+      // 不回答就不继续：没有超时与兜底，状态停在快照上；「停止生成」是唯一退出手段
+      updateRun(docId, { phase: "parked", parked: { questions: parkedSnapshot.pendingAsk.questions } });
       abortCtrl.abort();
       return "已向用户提问，等待回答。";
     },
@@ -237,7 +386,7 @@ export async function POST(req: Request) {
   const result = streamText({
     model,
     // ai v7：系统位走 instructions（messages 里不允许 system 消息）
-    instructions: toolBlock ? `${system}\n\n${toolBlock}` : system,
+    instructions: system,
     messages: startMessages,
     tools: { ...enabledTools, ask_user: askUserTool, write_doc: writeDocTool },
     stopWhen: stepCountIs(6),
@@ -254,19 +403,24 @@ export async function POST(req: Request) {
   });
 
   // 自定义 SSE：思考流与正文流分事件下发（toTextStreamResponse 只导出正文，思考会被丢弃）；
-  // 工具调用/结果转成 tool 帧供执行记录展示，done 帧带工具取回内容快照（事实锁已溯源基线）；
+  // 工具调用/结果转成 tool 帧供执行记录展示，done 帧带工具取回内容快照（事实锁已溯源基线）+ 落库会话 id；
   // ask_user 触发时快照已落草稿库，发 parked 帧后结束（客户端渲染待答表单）
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (payload: unknown) => {
-        if (abortCtrl.signal.aborted) return;
+        // 每帧顺手把累积同步进运行注册表（观战端快照直播的数据源），并广播给全部观战订阅者
+        updateRun(docId, { thought: thoughtAcc, text: textAcc, segMs, doc: lastDoc });
+        broadcastFrame(docId, payload);
         try {
           controller.enqueue(encoder.encode(encodeSseFrame(payload)));
         } catch {
-          // 客户端已断开（cancel 已中止服务端生成），残余帧直接丢弃
+          // 客户端已断开（页面刷新/关闭/网络断）：生成照跑，终局由服务端落库
         }
       };
+      let errorFlag = false;
+      // 起手先通告会话 id：新会话的行已在上面建好，客户端立刻采纳——终止/观战从此帧起即有正确目标
+      send({ type: "start", docId });
       try {
         for await (const part of result.fullStream) {
           if (part.type === "reasoning-delta") {
@@ -284,10 +438,13 @@ export async function POST(req: Request) {
             if (inputNames.get(part.id) === "write_doc") send({ type: "doc-delta", delta: part.delta });
           } else if (part.type === "tool-call") {
             if (segMs === null && thoughtStartAt !== null) segMs = Date.now() - thoughtStartAt;
-            toolFlow.push({ call: { toolCallId: part.toolCallId, toolName: part.toolName, input: part.input, at: new Date().toISOString() } });
+            const at = new Date().toISOString();
+            toolFlow.push({ call: { toolCallId: part.toolCallId, toolName: part.toolName, input: part.input, at } });
+            runFrames.push({ phase: "call", name: part.toolName, detail: JSON.stringify(part.input ?? {}).slice(0, 120), at });
             send({ type: "tool", phase: "call", name: part.toolName, detail: JSON.stringify(part.input ?? {}).slice(0, 120) });
             if (part.toolName === "write_doc") {
               const content = (part.input as { content?: string } | undefined)?.content ?? "";
+              lastDoc = content;
               send({ type: "doc", content });
             }
           } else if (part.type === "tool-result") {
@@ -296,36 +453,100 @@ export async function POST(req: Request) {
             if (f) f.output = out;
             if (part.toolName === "write_doc") {
               const content = (f?.call.input as { content?: string } | undefined)?.content ?? "";
+              lastDoc = content || lastDoc;
+              runFrames.push({ phase: "result", name: part.toolName, detail: String(content.replace(/<[^>]+>/g, "").length), at: new Date().toISOString() });
               send({ type: "tool", phase: "result", name: part.toolName, detail: String(content.replace(/<[^>]+>/g, "").length) });
             } else if (part.toolName !== "ask_user") {
               factsExtra += `${out}\n`;
+              runFrames.push({ phase: "result", name: part.toolName, detail: String(out.length), at: new Date().toISOString() });
               send({ type: "tool", phase: "result", name: part.toolName, detail: String(out.length) });
             }
           } else if (part.type === "tool-error") {
             const f = [...toolFlow].reverse().find((x) => x.call.toolCallId === part.toolCallId && x.output === undefined);
             if (f) f.output = `（工具出错）${String(part.error).slice(0, 120)}`;
+            runFrames.push({ phase: "error", name: part.toolName, detail: String(part.error).slice(0, 160), at: new Date().toISOString() });
             send({ type: "tool", phase: "error", name: part.toolName, detail: String(part.error).slice(0, 160) });
           } else if (part.type === "error") {
-            if (!parkedSnapshot) send({ type: "error", message: part.error instanceof Error ? part.error.message : String(part.error) });
+            if (!parkedSnapshot && !(abortCtrl.signal.aborted && !parkedSnapshot)) {
+              errorFlag = true;
+              send({ type: "error", message: part.error instanceof Error ? part.error.message : String(part.error) });
+            }
           } else if (part.type === "abort") {
-            // ask_user 暂停导致的主动中止：快照已落库，收尾走 parked 帧
+            // 主动中止（ask_user 暂停或显式停止）：收尾在循环外按 parked/stopped 分流
           }
         }
       } catch (e) {
-        // abort 在 ask_user execute 里触发时属预期路径，不发 error 帧
-        if (!parkedSnapshot) send({ type: "error", message: e instanceof Error ? e.message : String(e) });
+        // abort 在 ask_user execute 里触发属预期路径；显式停止（runs 端点）也不发 error——服务端会按中止收尾落库
+        const stoppedAbort = abortCtrl.signal.aborted && !parkedSnapshot;
+        if (!parkedSnapshot && !stoppedAbort) {
+          errorFlag = true;
+          send({ type: "error", message: e instanceof Error ? e.message : String(e) });
+        }
       }
-      if (parkedSnapshot && runKey) {
-        send({ type: "parked", runKey, questions: parkedSnapshot.pendingAsk.questions });
-      } else {
-        send({ type: "done", factsExtra });
+
+      try {
+        if (parkedSnapshot && runKey) {
+          // parked：对话轮无产出不落消息；本轮已写过正文则先落一条内容节点（与原客户端 parked 收尾同口径）
+          if (lastDoc !== null && lastDoc !== currentContent) {
+            await persistRound({ docId, scene: ctx.scene, title, messages: uiMessages, content: lastDoc, facts: factsJson(body, factsExtra ? `${bodyToolFacts}\n${factsExtra}` : bodyToolFacts), advisorId, targetId });
+          }
+          endRun(docId, "parked", { parked: { questions: parkedSnapshot.pendingAsk.questions } });
+          send({ type: "parked", runKey, questions: parkedSnapshot.pendingAsk.questions, docId });
+        } else if (errorFlag) {
+          removeRun(docId);
+        } else {
+          const stopped = abortCtrl.signal.aborted;
+          const segs = [
+            ...carriedSegs,
+            ...(thoughtAcc.trim()
+              ? [{ text: thoughtAcc, ms: Math.max(1000, segMs ?? (thoughtStartAt !== null ? Date.now() - thoughtStartAt : 0)) }]
+              : []),
+          ];
+          const exec = execFromFrames(runFrames);
+          const now = new Date().toISOString();
+          const assistantMsg: PersistMsg = {
+            role: "assistant",
+            at: now,
+            content: "",
+            ...(textAcc.trim() ? { note: textAcc.trim() } : {}),
+            action: "chat",
+            ...(exec.length ? { exec } : {}),
+            ...(segs.length ? { thoughtSegs: segs } : {}),
+          };
+          const finalMessages: PersistMsg[] = [
+            ...uiMessages,
+            assistantMsg,
+            ...(stopped ? [{ role: "system" as const, at: now, content: "对话已中止" }] : []),
+          ];
+          const persistedId = await persistRound({
+            docId,
+            scene: ctx.scene,
+            title,
+            messages: finalMessages,
+            content: lastDoc ?? currentContent,
+            facts: factsJson(body, factsExtra ? `${bodyToolFacts}\n${factsExtra}` : bodyToolFacts),
+            advisorId,
+            targetId,
+          });
+          endRun(docId, stopped ? "stopped" : "done");
+          send({ type: "done", factsExtra, docId: persistedId, stopped });
+          removeRun(docId);
+        }
+      } catch (e) {
+        // 落库失败不吞帧：照常发 done 让界面收尾，错误进日志（此刻正文只存在于本轮对话，刷新即失——需人工排查）
+        console.error("[statement/generate] 服务端落库失败", e);
+        if (!parkedSnapshot) send({ type: "done", factsExtra, docId, stopped: abortCtrl.signal.aborted });
+        removeRun(docId);
       }
-      controller.close();
+      try {
+        controller.close();
+      } catch {
+        // 客户端已断开：流已取消，close 无效属预期
+      }
     },
-    // 客户端终止（停止方块 abort fetch）：服务端同步停止生成，不再烧 token
-    cancel() {
-      abortCtrl.abort();
-    },
+    // 连接断开（页面刷新/关闭/网络断）不终止生成：任务归服务端（ZCode 语义），终局由服务端落库；
+    // 停止只走显式端点 POST /api/statement/runs?action=stop
+    cancel() {},
   });
   return new Response(stream, {
     headers: {

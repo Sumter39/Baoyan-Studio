@@ -61,6 +61,50 @@ export async function deleteDoc(id: number) {
   await fetch(`/api/statement/docs?id=${id}`, { method: "DELETE" });
 }
 
+// —— 存档管理页（AI 中心 /ai/archive）——
+
+export type ArchiveSettings = { enabled: boolean; days: number };
+
+export async function fetchArchiveSettings(): Promise<ArchiveSettings> {
+  const res = await fetch("/api/statement/archive-settings");
+  const j = await res.json();
+  if (!j.ok) throw new Error(String(j.error ?? "bad payload"));
+  return { enabled: !!j.enabled, days: Number(j.days) || 14 };
+}
+
+export async function saveArchiveSettings(patch: { enabled?: boolean; days?: number }) {
+  const res = await fetch("/api/statement/archive-settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  const j = await res.json().catch(() => ({ ok: false }));
+  if (!j.ok) throw new Error(String(j.error ?? "保存设置失败"));
+}
+
+/** 批量存档/恢复：逐条走动作端点，返回成功条数（失败条数 = 总数 - 成功） */
+export async function batchDocAction(ids: number[], action: "archive" | "unarchive"): Promise<number> {
+  const results = await Promise.allSettled(ids.map((id) => docAction(id, action)));
+  return results.filter((r) => r.status === "fulfilled" && (r.value as { ok?: boolean } | null)?.ok).length;
+}
+
+/** 批量永久删除：逐条删除（会话与版本节点同删），返回成功条数 */
+export async function batchDeleteDocs(ids: number[]): Promise<number> {
+  const results = await Promise.allSettled(
+    ids.map(async (id) => {
+      const res = await fetch(`/api/statement/docs?id=${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(String(res.status));
+    }),
+  );
+  return results.filter((r) => r.status === "fulfilled").length;
+}
+
+/** 编辑重发的剔除：HEAD 静默回退到目标节点（null = 回退到无头），正文与对话收紧；不记节点、不插事件行。
+ *  随后客户端以新指令走正常生成，新版本从回退点分叉 */
+export function rewindDoc(id: number, headId: number | null, content: string, messages: unknown[]) {
+  return postDoc({ id, action: "rerun", headId, content, messages });
+}
+
 async function postDoc(payload: unknown) {
   return fetch("/api/statement/docs", {
     method: "POST",

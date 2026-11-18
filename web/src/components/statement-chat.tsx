@@ -18,9 +18,13 @@ import {
   Search,
   Wrench,
 } from "lucide-react";
+import { BorderBeam } from "border-beam";
+import { ThinkingOrb } from "thinking-orbs";
 import { Composer } from "@/components/statement-composer";
+import { GateCard, type GateItemId, type StatementGateItem } from "@/components/statement-gate-card";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { diffDocBlocks, docWords, toDocHtml } from "@/lib/doc-html";
+import { canonDocBlocks, copyRichDoc, diffDocBlocks, docWords, toDocHtml } from "@/lib/doc-html";
 import { downloadHtmlAsDocx } from "@/lib/docx-export";
 import { formatChatTime, type Attachment, type ChatMsg, type CommitRow, type ExecEntry, type MaterialFile, type ParkedState, type PendingQuestion, type QuoteSelection, type ThoughtSeg } from "@/lib/statement";
 
@@ -55,7 +59,7 @@ function NoteText({ text }: { text: string }) {
     .split(/\n{2,}/)
     .filter((p) => p.trim());
   return (
-    <div className="min-w-0 space-y-2 text-[14px] leading-[1.625] text-neutral-800">
+    <div className="min-w-0 space-y-2 text-justify text-[14px] leading-[1.625] text-neutral-800">
       {paras.map((p, i) => (
         <div key={i} className="whitespace-pre-wrap break-words">
           {p}
@@ -224,137 +228,6 @@ export function ExecList({ entries, live = false }: { entries: ExecEntry[]; live
 }
 
 /**
- * 询问卡三态（活 / 已答 / 已处理）：活卡 = 栈顶且非流式中且未答，选项与自由输入只可提交一次，
- * 提交即锁定为「已回答」（ZCode 式答完即史）；已答卡常驻绿框答案；旧数据无答案也非栈顶 → 灰态不可点。
- */
-export function AskCard({
-  m,
-  live,
-  onAnswerAsk,
-  mi,
-}: {
-  m: ChatMsg;
-  /** 由调用方判定：栈顶 && !streaming && !answered */
-  live: boolean;
-  onAnswerAsk: (answer: string) => void;
-  /** 消息下标：图谱节点回跳定位用（[data-mi]） */
-  mi?: number;
-}) {
-  const ask = m.ask;
-  const [open, setOpen] = useState(true);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  if (!ask) return null;
-  const answered = Boolean(ask.answer);
-  const seg0 = thoughtSegsOf(m)[0]; // 旧 [ASK] 卡只有单段思考，渲染在卡片上方
-  // 执行记录永远第一个（NeoRead 消息 children 首位）：全局总结置顶，不按时间序插排
-  const execBlock = m.exec?.length ? <ExecList entries={m.exec} /> : null;
-
-  // 已答 → ZCode 式问答记录：摘要行「已询问 1 个问题」（与思考块同款交互，默认展开），展开为「问题（加重）→ 回答（灰字）」对
-  if (answered) {
-    return (
-      <div data-mi={mi} className="group/ask min-w-0">
-        {execBlock}
-        {seg0 ? (
-          <div className="mb-2">
-            <ThoughtBlock thought={seg0.text} seconds={segSecs(seg0)} />
-          </div>
-        ) : null}
-        <button
-          onClick={() => setOpen((v) => !v)}
-          className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-2 self-start text-left text-[14px] text-neutral-500 transition-colors hover:text-neutral-700"
-        >
-          <MessageCircleQuestion size={16} className="shrink-0" />
-          <span className="whitespace-nowrap">已询问 1 个问题</span>
-          <ChevronRight
-            className={`size-4 shrink-0 text-current transition-[opacity,transform] ${open ? "rotate-90 opacity-100" : "rotate-0 opacity-0 group-hover/ask:opacity-100"}`}
-          />
-        </button>
-        {open ? (
-          <div className="ml-2 mt-2 space-y-2.5 border-l border-neutral-200 pl-3.5">
-            <div>
-              <p className="text-[14px] font-medium leading-[1.625] text-neutral-800">{ask.question}</p>
-              <p className="mt-0.5 text-[14px] leading-[1.625] text-neutral-500">{ask.answer}</p>
-            </div>
-          </div>
-        ) : null}
-      </div>
-    );
-  }
-
-  // 活卡 → 裸表单：问题加重 + 选项 pill + 自由输入，提交一次即转为上面的问答记录
-  if (live) {
-    return (
-      <div data-mi={mi} className="min-w-0">
-        {execBlock}
-        {seg0 ? (
-          <div className="mb-2">
-            <ThoughtBlock thought={seg0.text} seconds={segSecs(seg0)} />
-          </div>
-        ) : null}
-        <div className="flex items-center gap-2 text-[14px] text-neutral-500">
-          <MessageCircleQuestion size={16} className="shrink-0" />
-          <span className="font-medium">需要确认</span>
-        </div>
-        <p className="mt-2 text-[14px] font-medium leading-[1.625] text-neutral-800">{ask.question}</p>
-        {/* ZCode elicitation 同款：编号选项行 + 编号自定义回答行（整行圆角、悬停变色，点击即提交） */}
-        <div className="mt-2.5 flex flex-col gap-0.5">
-          {ask.options.map((o, n) => (
-            <button
-              key={o}
-              onClick={() => onAnswerAsk(o)}
-              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] outline-none transition-colors hover:bg-neutral-100"
-            >
-              <span className="w-5 shrink-0 self-center text-[14px] font-medium text-neutral-400">{n + 1}.</span>
-              <span className="min-w-0 flex-1 font-medium leading-normal text-neutral-800">{o}</span>
-            </button>
-          ))}
-          <div
-            className="flex w-full cursor-text items-start gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-neutral-100"
-            onClick={(e) => {
-              if (e.target !== inputRef.current) inputRef.current?.focus();
-            }}
-          >
-            <span className="mt-px w-5 shrink-0 self-start text-[14px] font-medium leading-normal text-neutral-400">{ask.options.length + 1}.</span>
-            <textarea
-              ref={inputRef}
-              rows={1}
-              placeholder="输入你的回答..."
-              className="h-auto max-h-[5lh] min-h-5 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-0 text-[14px] font-medium leading-normal text-neutral-800 outline-none placeholder:font-normal placeholder:text-neutral-400"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && e.currentTarget.value.trim()) {
-                  e.preventDefault();
-                  const v = e.currentTarget.value.trim();
-                  e.currentTarget.value = "";
-                  onAnswerAsk(v);
-                }
-              }}
-            />
-          </div>
-        </div>
-        {m.exec?.length ? <ExecList entries={m.exec} /> : null}
-      </div>
-    );
-  }
-
-  // 已处理 → 旧数据灰态问题行，不可点
-  return (
-    <div data-mi={mi} className="min-w-0 opacity-70">
-      {execBlock}
-      {seg0 ? (
-        <div className="mb-2">
-          <ThoughtBlock thought={seg0.text} seconds={segSecs(seg0)} />
-        </div>
-      ) : null}
-      <div className="flex items-center gap-2 text-[14px] text-neutral-500">
-        <MessageCircleQuestion size={16} className="shrink-0 text-current" />
-        <span className="font-medium">已处理</span>
-      </div>
-      <p className="mt-1 text-[14px] leading-[1.625] text-neutral-400">{ask.question}</p>
-    </div>
-  );
-}
-
-/**
  * 问答记录（ZCode 同款）：从当轮 exec 的 ask 条目渲染「已询问 N 个问题」折叠条，
  * 展开为「问题（加重）→ 回答（灰字）」对；与思考块/问答卡同一套缩进视觉。
  */
@@ -428,8 +301,15 @@ export function AskPendingForm({
   // 作答判定：有选择或自定义行有输入即算（空白字符也算，不 trim）；提交需全部题作答、下一题需当前题作答
   const hasInput = (i: number) => answers[i].selected.length > 0 || answers[i].custom.length > 0;
   const allAnswered = questions.every((_, i) => hasInput(i));
-  const submit = () =>
-    onSubmit(questions.map((qq, i) => ({ question: qq.question, answer: answersRef.current[i].selected.join("、") || answersRef.current[i].custom.trim() })));
+  // 多选题：勾选项与自定义回答合并提交；单选维持互斥——选了选项即视为答案，自定义只在未选时生效
+  const answerOf = (i: number) => {
+    const a = answersRef.current[i];
+    const parts = [...a.selected];
+    const custom = a.custom.trim();
+    if (questions[i].multiSelect && custom) parts.push(custom);
+    return parts.join("、") || custom;
+  };
+  const submit = () => onSubmit(questions.map((qq, i) => ({ question: qq.question, answer: answerOf(i) })));
   const pick = (v: string) => {
     const cur = answersRef.current[curIdx];
     if (q.multiSelect) {
@@ -462,13 +342,13 @@ export function AskPendingForm({
       ref={rootRef}
       tabIndex={0}
       onKeyDown={onKey}
-      className="w-full shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xs outline-none"
+      className="@container w-full shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xs outline-none"
     >
       <div className="flex max-h-[min(72dvh,42rem)] flex-col overflow-y-auto overscroll-contain">
-        {/* 头部：题干直排 + 右上角 ‹ n/N › 翻题（ZCode 同款） */}
-        <div className="flex items-center justify-between gap-3 px-4 pb-1 pt-3.5">
+        {/* 头部：题干直排 + 右上角 ‹ n/N › 翻题（ZCode 同款）；卡片过窄（<21rem，手机横屏）时翻题器换到题干下方，否则题干只剩五六个字一行 */}
+        <div className="flex items-center justify-between gap-3 px-4 pb-1 pt-3.5 @max-[21rem]:flex-col @max-[21rem]:items-start @max-[21rem]:gap-0">
           <p className="min-w-0 flex-1 text-[14px] font-semibold leading-[1.625] text-neutral-900">{q.question}</p>
-          <span className="flex shrink-0 items-center text-neutral-400">
+          <span className="flex shrink-0 items-center pb-1 text-neutral-400 @max-[21rem]:self-end">
             <button
               type="button"
               onClick={() => goto(curIdx - 1)}
@@ -605,7 +485,8 @@ function ResultDiff({
   const add = blocks.filter((b) => b.type === "add").length;
   const del = blocks.filter((b) => b.type === "del").length;
   const words = useMemo(() => docWords(content), [content]);
-  const fullHtml = useMemo(() => toDocHtml(content), [content]);
+  // 正文视图与对比视图同一套块渲染（canon 规范块 + 相同段距），段距不再随存储 HTML 里的换行走
+  const fullBlocks = useMemo(() => canonDocBlocks(content), [content]);
   return (
     <div className="min-w-0">
       <button
@@ -661,10 +542,11 @@ function ResultDiff({
                 )}
               </div>
             ) : (
-              <div
-                className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-[1.625] text-neutral-800 [&_p]:m-0 [&_strong]:font-semibold"
-                dangerouslySetInnerHTML={{ __html: fullHtml }}
-              />
+              <div className="flex flex-col gap-2.5 text-[14px] leading-[1.625] text-neutral-800 [&_p]:m-0 [&_strong]:font-semibold">
+                {fullBlocks.map((html, i) => (
+                  <div key={i} dangerouslySetInnerHTML={{ __html: html }} />
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -685,15 +567,17 @@ export function ChatPanel({
   parked,
   pendingAction,
   canSend,
+  gateItems = [],
+  onGateItem,
+  gateKey,
   files,
   commits,
   docTitle,
   scrollKey,
   onSend,
-  onAnswerAsk,
   onResumeAsk,
   onStop,
-  onEditMessage,
+  onEditRerun,
   selections,
   onRemoveSelection,
   onClearSelections,
@@ -712,6 +596,12 @@ export function ChatPanel({
   parked: ParkedState | null;
   pendingAction: string;
   canSend: boolean;
+  /** 对话门禁：右侧参数卡还缺的必填项（非空时引导卡占输入框槽位；观战窗口传空） */
+  gateItems?: StatementGateItem[];
+  /** 引导卡条目点击：编辑器把参数卡对应区块滚动到位并高亮 */
+  onGateItem?: (id: GateItemId) => void;
+  /** 门禁会话标识（场景:会话 id）：变化时引导卡重挂、演示动画从头播 */
+  gateKey?: string;
   files: MaterialFile[];
   commits: CommitRow[];
   /** 会话标题：消息下载文件名用 */
@@ -719,13 +609,12 @@ export function ChatPanel({
   /** 滚动位置记忆的 key（= 会话 id）；null = 未落库新会话，只跟随吸底不记忆 */
   scrollKey?: string | null;
   onSend: (instruction: string, attachments: Attachment[], quote: string | null) => void;
-  /** 旧数据栈顶询问的一次作答（消息内回写） */
-  onAnswerAsk: (mi: number, answer: string) => void;
   /** 挂起询问作答：逐题答案作为 ask_user 工具结果续跑同一回合 */
   onResumeAsk: (answers: { question: string; answer: string }[]) => void;
   /** 终止本轮生成（流式中发送按钮变停止方块，ZCode 同款交互） */
   onStop?: () => void;
-  onEditMessage: (idx: number, text: string) => void;
+  /** ZCode 式编辑重发：剔除该轮（含其回复）→ 正文回退 → 按新文本重新生成；只有最后一条用户消息可编辑 */
+  onEditRerun: (idx: number, text: string) => void;
   selections: QuoteSelection[];
   onRemoveSelection: (id: string) => void;
   onClearSelections: () => void;
@@ -747,7 +636,8 @@ export function ChatPanel({
     });
     const byId = new Map(commits.map((c) => [c.id, c]));
     messages.forEach((m, i) => {
-      if (m.role === "assistant" ? m.ask : m.role !== "system") return;
+      // 产出卡挂两类行：assistant（该轮版本节点，灰条+加减数+复制/下载）与 system（手动编辑/恢复/中止）
+      if (m.role === "user") return;
       const idx = idxOfMsg.get(i);
       if (idx == null) return;
       else {
@@ -761,6 +651,11 @@ export function ChatPanel({
     });
     return map;
   }, [messages, commits]);
+  // 只允许编辑最后一条用户消息（ZCode 语义）：保存 = 剔除该轮并按新文本重发
+  const lastUserIdx = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return i;
+    return -1;
+  }, [messages]);
   // —— 对话流滚动（ZCode v4 同机制）：默认吸底跟随；用户上滑脱离（距底 >48px）→ 底部浮现「滚动到底部」按钮；
   // 位置按 scrollKey 存模块级内存 Map：跨板块导航恢复原位，刷新/重开应用回默认吸底
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -847,6 +742,18 @@ export function ChatPanel({
     stickBottom();
     if (memKeyRef.current) scrollMemPut(memKeyRef.current, lastStateRef.current);
   };
+  const composer = (
+    <Composer
+      files={files}
+      disabled={streaming || !canSend}
+      streaming={streaming}
+      onStop={onStop}
+      selections={selections}
+      onSend={onSend}
+      onRemoveSelection={onRemoveSelection}
+      onClearSelections={onClearSelections}
+    />
+  );
   return (
     <aside className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
       {/* 对话流：ZCode 排版规格——正文 14px、消息间距 20px；scrollbar-gutter 预留滚动条位，展开/收起不推挤内容 */}
@@ -855,7 +762,7 @@ export function ChatPanel({
         onScroll={handleListScroll}
         className="mt-5 min-h-0 flex-1 overflow-y-auto pr-1 [scrollbar-gutter:stable] [overflow-anchor:none]"
       >
-        <div ref={contentRef} className="mx-auto flex w-full max-w-[768px] flex-col gap-5 px-1 pb-4">
+        <div ref={contentRef} className="mx-auto flex w-full max-w-[768px] flex-col gap-5 px-3 pb-4">
         {messages.map((m, i) => {
           const sides = diffSides.get(i);
           const segs = thoughtSegsOf(m);
@@ -899,32 +806,38 @@ export function ChatPanel({
                     rows={Math.max(2, draft.split("\n").length)}
                     className="w-full resize-none bg-transparent text-[14px] leading-[1.625] text-[#0c274a] outline-none"
                   />
-                  <div className="mt-1.5 flex justify-end gap-1.5">
-                    <button
-                      onClick={() => setEditingIdx(null)}
-                      className="rounded-full border border-neutral-200 bg-white px-3 py-1 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50"
-                    >
-                      取消
-                    </button>
-                    <button
-                      onClick={() => {
-                        const text = draft.trim();
-                        setEditingIdx(null);
-                        if (text && text !== m.content) onEditMessage(i, text);
-                      }}
-                      className="rounded-full bg-neutral-900 px-3 py-1 text-[12px] text-white transition-colors hover:bg-neutral-700"
-                    >
-                      保存
-                    </button>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-neutral-400">保存将剔除这轮对话并按新指令重新生成</span>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => setEditingIdx(null)}
+                        className="rounded-full border border-neutral-200 bg-white px-3 py-1 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50"
+                      >
+                        取消
+                      </button>
+                      <button
+                        onClick={() => {
+                          const text = draft.trim();
+                          setEditingIdx(null);
+                          if (text && text !== m.content) onEditRerun(i, text);
+                        }}
+                        className="rounded-full bg-neutral-900 px-3 py-1 text-[12px] text-white transition-colors hover:bg-neutral-700"
+                      >
+                        保存并重发
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (
                 <>
-                  <div className="max-w-[min(36rem,100%)] whitespace-pre-wrap break-words rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] px-4 py-2 text-[14px] leading-[1.625] text-[#0c274a]">
+                  {/* 气泡随内容伸缩，上限封顶留出左侧空隙：长文本在帽内换行，不顶满整行 */}
+                  <div className="max-w-[min(36rem,85%)] whitespace-pre-wrap break-words rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] px-4 py-2 text-[14px] leading-[1.625] text-[#0c274a]">
                     {m.content}
                   </div>
-                  {!streaming ? (
-                    <div className="pointer-events-none absolute right-0 top-full z-10 mt-0.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/user-row:pointer-events-auto group-hover/user-row:opacity-100">
+                  {!streaming && !parked ? (
+                    // 动作条常驻可命中（不切 pointer-events）：悬停它=悬停容器（:hover 传播到祖先），移过去不会消失；
+                    // 编辑只给最后一条用户消息（ZCode 语义：剔除该轮重发）
+                    <div className="absolute right-0 top-full z-10 mt-0.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user-row:opacity-100">
                       <button
                         onClick={() => {
                           void navigator.clipboard.writeText(m.content);
@@ -937,35 +850,23 @@ export function ChatPanel({
                       >
                         {copiedIdx === i ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
                       </button>
-                      <button
-                        onClick={() => {
-                          setEditingIdx(i);
-                          setDraft(m.content);
-                        }}
-                          title="编辑"
-                          data-tt-side="bottom"
-                          className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
-                      >
-                        <Pencil size={14} />
-                      </button>
+                      {i === lastUserIdx ? (
+                        <button
+                          onClick={() => {
+                            setEditingIdx(i);
+                            setDraft(m.content);
+                          }}
+                            title="编辑并重发"
+                            data-tt-side="bottom"
+                            className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </>
               )}
-            </div>
-          ) : m.ask ? (
-            <div key={i} className="flex min-w-0 flex-col">
-              {segs[0] ? (
-                <div className="mb-1.5">
-                  <ThoughtBlock thought={segs[0].text} seconds={segSecs(segs[0])} />
-                </div>
-              ) : null}
-              <AskCard
-                m={m}
-                mi={i}
-                live={!streaming && !m.ask.answer && i === messages.length - 1}
-                onAnswerAsk={(a) => onAnswerAsk(i, a)}
-              />
             </div>
           ) : (
             <div key={i} data-mi={i} className="group flex min-w-0 flex-col">
@@ -1000,28 +901,38 @@ export function ChatPanel({
                 </div>
               ) : null}
               {/* 元信息 + 工具行：ZCode 助手动作行同款——悬停行才浮现；按钮全墨（ghost text-foreground），
-                  时间才是 foreground-subtlest 配方（neutral-700 40% 透明墨）；恢复只走版本图库，无载入钮 */}
+                  时间才是 foreground-subtlest 配方（neutral-700 40% 透明墨）；恢复只走版本图库，无载入钮。
+                  复制/下载只在「该轮真的改了邮件」时出现（sides = 该轮的版本节点），目标是该轮产出的那版 */}
               <div className="flex items-center gap-1 py-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                <button
-                  onClick={() => {
-                    void navigator.clipboard.writeText(sides?.content ?? m.content);
-                    setCopiedIdx(i);
-                    window.setTimeout(() => setCopiedIdx((cur) => (cur === i ? null : cur)), 1200);
-                  }}
-                  title="复制"
-                  data-tt-side="bottom"
-                  className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
-                >
-                  {copiedIdx === i ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                </button>
-                <button
-                  onClick={() => void downloadHtmlAsDocx(toDocHtml(sides?.content ?? m.content), `${docTitle || "文书"}.docx`)}
-                  title="下载"
-                  data-tt-side="bottom"
-                  className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
-                >
-                  <Download size={14} />
-                </button>
+                {sides ? (
+                  <>
+                    <button
+                      onClick={() => {
+                        void copyRichDoc(sides.content).then((ok) => {
+                          if (!ok) {
+                            toast.error("复制失败，请手动选中正文复制");
+                            return;
+                          }
+                          setCopiedIdx(i);
+                          window.setTimeout(() => setCopiedIdx((cur) => (cur === i ? null : cur)), 1200);
+                        });
+                      }}
+                      title="复制邮件"
+                      data-tt-side="bottom"
+                      className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
+                    >
+                      {copiedIdx === i ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                    </button>
+                    <button
+                      onClick={() => void downloadHtmlAsDocx(toDocHtml(sides.content), `${docTitle || "邮件"}.docx`)}
+                      title="下载邮件"
+                      data-tt-side="bottom"
+                      className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
+                    >
+                      <Download size={14} />
+                    </button>
+                  </>
+                ) : null}
                 <span className="ml-auto select-none text-[12px] tabular-nums text-neutral-700/40">{formatChatTime(m.at)}</span>
               </div>
             </div>
@@ -1052,7 +963,7 @@ export function ChatPanel({
             ) : null}
             {!liveExec.length && !liveThoughtSegs.length && !liveThought && !liveText ? (
               <div className="flex items-center gap-1.5 text-[12px] text-neutral-400">
-                <Loader2 size={14} className="animate-spin" />
+                <ThinkingOrb state="working" size={20} theme="light" className="shrink-0" aria-hidden="true" />
                 <span className="font-medium">{pendingAction}中 · 邮件在右侧同步写入…</span>
               </div>
             ) : null}
@@ -1088,17 +999,16 @@ export function ChatPanel({
         {parked ? (
           // ZCode 同款：挂起的询问直接占用输入框的位置（composer 不渲染），提交后输入框回来
           <AskPendingForm questions={parked.questions} onSubmit={onResumeAsk} />
+        ) : gateItems.length && !streaming ? (
+          // 对话门禁：参数卡必填项没齐，引导卡占输入框槽位（挂起表单同位机制）；
+          // 流式中不换卡——终止方块必须留在原位
+          <GateCard key={gateKey} items={gateItems} onItem={(id) => onGateItem?.(id)} gateKey={gateKey} />
+        ) : streaming ? (
+          <BorderBeam size="sm" colorVariant="ice" theme="light">
+            {composer}
+          </BorderBeam>
         ) : (
-          <Composer
-            files={files}
-            disabled={streaming || !canSend}
-            streaming={streaming}
-            onStop={onStop}
-            selections={selections}
-            onSend={onSend}
-            onRemoveSelection={onRemoveSelection}
-            onClearSelections={onClearSelections}
-          />
+          composer
         )}
       </div>
     </aside>

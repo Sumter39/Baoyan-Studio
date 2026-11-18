@@ -8,16 +8,31 @@ export const instant = false;
 export default async function StatementPage() {
   // 依赖当前时间与本地数据库：按请求渲染，避免构建期预渲染出快照
   await connection();
-  const [experiences, awards, targets, advisors, mails, materials, profile] = await Promise.all([
+  const [experiences, awards, targets, targetMajors, advisors, mails, materials, profile] = await Promise.all([
     prisma.experience.findMany({ orderBy: { id: "asc" } }),
     prisma.award.findMany({ orderBy: { id: "asc" } }),
     prisma.target.findMany({ orderBy: { id: "asc" } }),
+    // 个人陈述的专业级联数据源：TargetMajor（学院/专业/学位/方向），学校经关联取
+    prisma.targetMajor.findMany({
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        targetId: true,
+        college: true,
+        majorName: true,
+        majorCode: true,
+        degreeType: true,
+        direction: true,
+        target: { select: { school: true } },
+      },
+    }),
     prisma.advisor.findMany({ orderBy: { id: "asc" }, select: { id: true, name: true, title: true, school: true, college: true, email: true } }),
-    // 回复场景的往来邮件预览：只带摘要，生成时的完整上下文由服务端另行装配
+    // 回复场景的往来邮件卡：渲染走 mail-body 的 Body 双管线（与导师界面同款），html 已消毒可直接用；
+    // 正文传全文，截断交给 Body 的超长折叠（注入侧的 1200 截断在 threadBlock 内做）
     prisma.advisorMail.findMany({
       orderBy: { sentAt: "desc" },
       take: 500,
-      select: { advisorId: true, direction: true, subject: true, body: true, sentAt: true },
+      select: { id: true, advisorId: true, direction: true, subject: true, body: true, html: true, sentAt: true },
     }),
     // 对话附件芯片可选的材料库源文件（已落盘的源文件；派生转换件不出现在选择器）
     prisma.material.findMany({
@@ -51,9 +66,16 @@ export default async function StatementPage() {
         targets={targets.map((t) => ({
           id: t.id,
           school: t.school,
-          college: t.college,
-          majorName: t.majorName,
-          majorCode: t.majorCode,
+        }))}
+        targetMajors={targetMajors.map((m) => ({
+          id: m.id,
+          targetId: m.targetId,
+          school: m.target.school,
+          college: m.college,
+          majorName: m.majorName,
+          majorCode: m.majorCode,
+          degreeType: m.degreeType,
+          direction: m.direction,
         }))}
         advisors={advisors.map((a) => ({
           id: a.id,
@@ -64,10 +86,12 @@ export default async function StatementPage() {
           email: a.email,
         }))}
         mails={mails.map((m) => ({
+          id: m.id,
           advisorId: m.advisorId,
           direction: m.direction,
           subject: m.subject,
-          body: m.body.slice(0, 160),
+          body: m.body,
+          html: m.html ?? "",
           sentAt: m.sentAt.toISOString(),
         }))}
         materials={materials}

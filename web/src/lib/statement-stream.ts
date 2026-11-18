@@ -10,6 +10,8 @@ export type ToolEvent = { phase: "call" | "result" | "error"; name: string; deta
 export type ParkedInfo = {
   runKey: string;
   questions: { question: string; options: string[]; multiSelect?: boolean }[];
+  /** 会话 id（新会话由服务端创建行后回传，客户端据此落 savedId） */
+  docId?: number;
 };
 
 export type StatementStreamHandlers = {
@@ -25,8 +27,11 @@ export type StatementStreamHandlers = {
   onDocDelta?: (delta: string) => void;
   /** write_doc 调用完成：完整正文（权威值，覆盖增量渲染） */
   onDoc?: (content: string) => void;
-  /** 流结束；factsExtra = 本轮工具取回内容的快照（事实锁已溯源基线） */
-  onDone?: (factsExtra?: string) => void;
+  /** 流结束；factsExtra = 本轮工具取回内容的快照（事实锁已溯源基线）。
+   *  meta.docId = 服务端落库后的会话 id（新会话由服务端创建行后回传）；meta.stopped = 显式停止（服务端已按中止收尾落库） */
+  onDone?: (factsExtra?: string, meta?: { docId?: number; stopped?: boolean }) => void;
+  /** 起手帧：服务端建好会话行后立刻通告 id（新会话第一轮终止/采纳都靠它） */
+  onStart?: (docId: number) => void;
 };
 
 /** 流的结束方式：done = 正常完成；parked = ask_user 暂停（客户端不应走收尾落库）；closed = 流被提前关闭 */
@@ -79,34 +84,35 @@ async function readFrames(reader: ReadableStreamDefaultReader<Uint8Array>, handl
         runKey?: string;
         questions?: unknown;
         content?: string;
+        docId?: number;
+        stopped?: boolean;
       };
       try {
         ev = JSON.parse(frame.slice(6));
       } catch {
         continue;
       }
-      if (ev.type === "reasoning" && typeof ev.delta === "string") handlers.onReasoning?.(ev.delta);
+      if (ev.type === "start" && typeof ev.docId === "number") handlers.onStart?.(ev.docId);
+      else if (ev.type === "reasoning" && typeof ev.delta === "string") handlers.onReasoning?.(ev.delta);
       else if (ev.type === "text" && typeof ev.delta === "string") handlers.onText?.(ev.delta);
       else if (ev.type === "tool" && ev.name && (ev.phase === "call" || ev.phase === "result" || ev.phase === "error"))
         handlers.onTool?.({ phase: ev.phase, name: ev.name, detail: ev.detail });
       else if (ev.type === "doc-delta" && typeof ev.delta === "string") handlers.onDocDelta?.(ev.delta);
       else if (ev.type === "doc" && typeof ev.content === "string") handlers.onDoc?.(ev.content);
-      else if (ev.type === "parked" && typeof ev.runKey === "string" && Array.isArray(ev.questions)) {
+      else if (ev.type === "parked") {
+        // parked 帧由同一仓库的 generate 路由发出，形状受控，直接取用
         handlers.onParked?.({
-          runKey: ev.runKey,
-          questions: (ev.questions as unknown[]).slice(0, 3).map((q) => {
-            const o = q as { question?: unknown; options?: unknown; multiSelect?: unknown };
-            return {
-              question: typeof o.question === "string" ? o.question : "",
-              options: Array.isArray(o.options) ? (o.options as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 4) : [],
-              multiSelect: o.multiSelect === true,
-            };
-          }),
+          runKey: ev.runKey as string,
+          questions: ev.questions as ParkedInfo["questions"],
+          docId: typeof ev.docId === "number" ? ev.docId : undefined,
         });
         return "parked";
       } else if (ev.type === "error") throw new Error(ev.message || "生成失败");
       else if (ev.type === "done") {
-        handlers.onDone?.(typeof ev.factsExtra === "string" ? ev.factsExtra : undefined);
+        handlers.onDone?.(typeof ev.factsExtra === "string" ? ev.factsExtra : undefined, {
+          docId: typeof ev.docId === "number" ? ev.docId : undefined,
+          stopped: ev.stopped === true,
+        });
         return "done";
       }
     }

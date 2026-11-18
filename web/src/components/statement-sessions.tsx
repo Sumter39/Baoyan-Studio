@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   Archive,
-  ArchiveRestore,
   FileText,
   Mail,
   MessagesSquare,
@@ -19,7 +18,7 @@ import {
 } from "lucide-react";
 import { IconNewChat } from "@/components/icons";
 import { docWords } from "@/lib/doc-html";
-import { ACTION_LABEL, formatChatTime, STATEMENT_SCENES, type CommitRow, type DocRow, type StatementSceneKey } from "@/lib/statement";
+import { ACTION_LABEL, formatSessionTime, STATEMENT_SCENES, type CommitRow, type DocRow, type StatementSceneKey } from "@/lib/statement";
 import { cn } from "@/lib/utils";
 import { GitBranch } from "lucide-react";
 
@@ -50,7 +49,6 @@ export function SessionsPanel({
   docs,
   savedId,
   commits,
-  headId,
   sceneKey,
   onLoad,
   onDelete,
@@ -64,11 +62,11 @@ export function SessionsPanel({
   docs: DocRow[];
   savedId: number | null;
   commits: CommitRow[] | null;
-  headId: number | null;
   sceneKey: StatementSceneKey;
   onLoad: (d: DocRow) => void;
   onDelete: (id: number) => void;
-  onArchive: (id: number, archive: boolean) => void;
+  /** 存档：会话从侧栏消失，只在 AI 中心存档管理可见/恢复 */
+  onArchive: (id: number) => void;
   onNew: () => void;
   onOpenGraph: () => void;
   onCollapse: () => void;
@@ -83,18 +81,17 @@ export function SessionsPanel({
   /** 会话搜索：点 🔍 展开，输入即过滤 */
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
-  // 位置分组（DeepSeek 式）：置顶优先，按上次对话时间归组；已存档单独成组垫底
+  // 位置分组（DeepSeek 式）：置顶优先，按上次对话时间归组。
+  // 已存档会话不进侧栏（ZCode 同款语义：归档即从列表消失，只在 AI 中心存档管理可见/恢复）
   const active = docs
     .filter((d) => !d.archivedAt)
     .slice()
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
-  const archived = docs.filter((d) => d.archivedAt);
   const groups: { label: string; items: DocRow[] }[] = [];
   for (const label of ["今天", "昨天", "7 天内", "30 天内", "更早"]) {
     const items = active.filter((d) => timeGroup(d.updatedAt) === label);
     if (items.length) groups.push({ label, items });
   }
-  if (archived.length) groups.push({ label: "已存档", items: archived });
   const menuDoc = menu ? docs.find((d) => d.id === menu.id) ?? null : null;
 
   const openMenu = (d: DocRow, el: HTMLElement) => {
@@ -230,7 +227,7 @@ export function SessionsPanel({
                             <span className="truncate leading-snug">{d.title || "未命名"}</span>
                           </span>
                         </button>
-                        <span className={cn("shrink-0 text-[11px] tabular-nums text-neutral-400 transition-opacity", menu?.id === d.id ? "hidden" : "group-hover:opacity-0")}>{formatChatTime(d.updatedAt)}</span>
+                        <span className={cn("shrink-0 text-[11px] tabular-nums text-neutral-400 transition-opacity", menu?.id === d.id ? "hidden" : "group-hover:opacity-0")}>{formatSessionTime(d.updatedAt)}</span>
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -273,27 +270,25 @@ export function SessionsPanel({
               <PenLine size={12} className="text-neutral-400" />
               重命名
             </button>
-            {!menuDoc.archivedAt ? (
-              <button
-                onClick={() => {
-                  onPin(menuDoc.id, !menuDoc.pinned);
-                  setMenu(null);
-                }}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] text-content-default transition-colors hover:bg-neutral-100"
-              >
-                {menuDoc.pinned ? <PinOff size={12} className="text-neutral-400" /> : <Pin size={12} className="text-neutral-400" />}
-                {menuDoc.pinned ? "取消置顶" : "置顶"}
-              </button>
-            ) : null}
             <button
               onClick={() => {
-                onArchive(menuDoc.id, !menuDoc.archivedAt);
+                onPin(menuDoc.id, !menuDoc.pinned);
                 setMenu(null);
               }}
               className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] text-content-default transition-colors hover:bg-neutral-100"
             >
-              {menuDoc.archivedAt ? <ArchiveRestore size={12} className="text-neutral-400" /> : <Archive size={12} className="text-neutral-400" />}
-              {menuDoc.archivedAt ? "恢复" : "存档"}
+              {menuDoc.pinned ? <PinOff size={12} className="text-neutral-400" /> : <Pin size={12} className="text-neutral-400" />}
+              {menuDoc.pinned ? "取消置顶" : "置顶"}
+            </button>
+            <button
+              onClick={() => {
+                onArchive(menuDoc.id);
+                setMenu(null);
+              }}
+              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] text-content-default transition-colors hover:bg-neutral-100"
+            >
+              <Archive size={12} className="text-neutral-400" />
+              存档
             </button>
             <button
               onClick={() => {

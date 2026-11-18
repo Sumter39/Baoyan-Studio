@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Paperclip, Plus, Quote, Search, Send, Square, X } from "lucide-react";
+import { Loader2, Paperclip, Plus, Quote, Send, Square, X } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { FileTypeIcon } from "@/components/file-type-icon";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { MaterialPicker } from "@/components/material-picker";
 import { docPlain, docWords } from "@/lib/doc-html";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
+import { UPLOAD_FOLDER } from "@/lib/folders";
 import { type Attachment, type MaterialFile, type QuoteSelection } from "@/lib/statement";
-import { cn, fmtSize } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 /**
  * 指令输入框：contenteditable 富文本，附件以「内嵌芯片」插在光标处，
@@ -40,7 +40,6 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const savedRange = useRef<Range | null>(null);
   const [menu, setMenu] = useState(false);
-  const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [hasContent, setHasContent] = useState(false);
   // 指令草稿（草稿库）：含芯片的整段 HTML 防抖写透，挂载时恢复——刷新/关页/跳板块不丢
@@ -151,7 +150,6 @@ export function Composer({
     sel?.addRange(after);
     savedRange.current = after.cloneRange();
     setMenu(false);
-    setQuery("");
     sync();
   };
 
@@ -161,7 +159,7 @@ export function Composer({
     try {
       const body = new FormData();
       for (const f of Array.from(list)) body.append("files", f);
-      body.append("folder", "用户上传");
+      body.append("folder", UPLOAD_FOLDER);
       const res = await fetch("/api/upload", { method: "POST", body });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error ?? "上传失败");
@@ -217,57 +215,13 @@ export function Composer({
     el.focus();
   };
 
-  // 弹层按分类分组展示（对齐导师面板材料库）；搜索命中名称或分类
-  const q = query.trim().toLowerCase();
-  const hit = files.filter((f) => !q || f.name.toLowerCase().includes(q) || f.category.toLowerCase().includes(q));
-  const shown = new Map<string, MaterialFile[]>();
-  for (const f of hit) {
-    const list = shown.get(f.category) ?? [];
-    list.push(f);
-    shown.set(f.category, list);
-  }
-
   return (
     <div ref={rootRef} className="relative mt-1.5">
       {menu ? (
         <div className="absolute bottom-full left-0 z-50 mb-1">
           {/* 动态宽度：随最长文件名伸缩（对齐导师面板材料库弹层），超上限行内截断 + tooltip 兜底；overflow-hidden 保住圆角不被白底子项盖发白 */}
           <div className="w-max min-w-72 max-w-[440px] overflow-hidden rounded-lg border border-border-subtle bg-white shadow-lg" style={{ animation: "picker-in 160ms ease-out" }}>
-            <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border-subtle bg-white px-1.5 py-1">
-              <Search size={11} className="shrink-0 text-neutral-400" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索材料…"
-                className="h-6 w-full rounded bg-neutral-50 px-1.5 text-[11.5px] outline-none focus:bg-neutral-100"
-              />
-            </div>
-            <div className="max-h-56 overflow-y-auto py-1">
-              {[...shown.entries()].map(([cat, files]) => (
-                <div key={cat}>
-                  <div className="px-2 pb-0.5 pt-1.5 text-[10px] text-neutral-400">{cat}</div>
-                  {files.map((f) => (
-                    <TooltipProvider key={f.id} delay={300}>
-                      <Tooltip>
-                        <button
-                          type="button"
-                          onClick={() => insertChip(f.id, f.name)}
-                          className="flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-[12px] transition-colors hover:bg-neutral-100"
-                        >
-                          <TooltipTrigger render={<span className="flex min-w-0 cursor-default items-center gap-1.5" />}>
-                            <FileTypeIcon ext={f.ext} size={13} />
-                            <span className="min-w-0 truncate text-content-default">{f.name}</span>
-                          </TooltipTrigger>
-                          <span className="shrink-0 text-[10px] text-neutral-400">{fmtSize(f.size)}</span>
-                          <TooltipContent side="top">{f.name}</TooltipContent>
-                        </button>
-                      </Tooltip>
-                    </TooltipProvider>
-                  ))}
-                </div>
-              ))}
-              {hit.length === 0 ? <p className="px-2.5 py-2 text-[11.5px] text-neutral-400">没有匹配的材料</p> : null}
-            </div>
+            <MaterialPicker files={files} onPick={(f) => insertChip(f.id, f.name)} />
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
@@ -357,7 +311,7 @@ export function Composer({
             role="textbox"
             aria-multiline="true"
             data-chip-composer
-            data-placeholder="输入修改意见或模板，回车发送（Shift+回车换行）"
+            data-placeholder="输入修改意见或模板"
             onInput={sync}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {

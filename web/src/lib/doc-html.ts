@@ -148,3 +148,51 @@ export function docWords(content: string): number {
 export function trimPartialTag(html: string): string {
   return html.replace(/<[^>]*$/, "");
 }
+
+/** 复制正文到剪贴板：优先 Async Clipboard API（text/html + text/plain 双格式）。
+ *  该 API 仅安全上下文（https / localhost）可用——局域网 IP 等 http 访问下 navigator.clipboard 整个不存在，
+ *  此时退回「隐藏选区 + execCommand('copy')」：浏览器会把选区的 HTML 排版与纯文本一并写入剪贴板。
+ *  全部失败返回 false，由调用方提示 */
+export async function copyRichDoc(content: string): Promise<boolean> {
+  const html = toDocHtml(content);
+  const plain = docPlain(content);
+  if (typeof navigator.clipboard?.write === "function" && typeof ClipboardItem === "function") {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([plain], { type: "text/plain" }),
+        }),
+      ]);
+      return true;
+    } catch {}
+  }
+  if (typeof navigator.clipboard?.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(plain);
+      return true;
+    } catch {}
+  }
+  try {
+    const box = document.createElement("div");
+    box.contentEditable = "true";
+    box.setAttribute("aria-hidden", "true");
+    box.style.position = "fixed";
+    box.style.top = "0";
+    box.style.left = "0";
+    box.style.opacity = "0";
+    box.innerHTML = html;
+    document.body.appendChild(box);
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    const ok = document.execCommand("copy");
+    sel?.removeAllRanges();
+    box.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}

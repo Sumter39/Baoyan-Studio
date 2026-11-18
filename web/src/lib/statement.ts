@@ -18,18 +18,48 @@ export const STATEMENT_SCENES: {
   { key: "recommend", label: "推荐信", desc: "以老师口吻起草", needAdvisor: false, needTarget: true, words: 800 },
 ];
 
-export const REPLY_INTENTS = ["接受邀请", "婉拒邀约", "咨询提问", "进度跟进"] as const;
-
-export const INTERVIEW_DURATIONS = ["1 分钟", "3 分钟"] as const;
+export const INTERVIEW_DURATIONS = ["1 分钟", "2 分钟", "3 分钟", "5 分钟"] as const;
 
 export const INTERVIEW_LANGS = ["中文", "英文"] as const;
 
-export const RECOMMEND_FOCUS = ["综合素质", "科研潜力", "工程实践"] as const;
+/** 面试讲稿默认时长/语言：保研面试自我介绍通行 1 分钟与 3 分钟两版，默认给 3 分钟完整版；主体环节多为中文 */
+export const INTERVIEW_DEFAULT_DURATION = "3 分钟";
 
-/** 面试篇幅按时长与语言折算：中文约 220 字/分钟，英文约 140 词/分钟 */
-export function interviewWordLimit(duration: string, language: string): number {
-  const mins = duration === "3 分钟" ? 3 : 1;
-  return mins * (language === "英文" ? 140 : 220);
+/** 面试语速口径：中文 220 字/分钟，英文 140 词/分钟（篇幅折算与正文预估时长共用同一口径）；
+ *  语速在讲稿设置卡按语言各自可改，这里只作默认值与合法范围 */
+export const INTERVIEW_DEFAULT_SPEED: Record<"中文" | "英文", number> = { 中文: 220, 英文: 140 };
+
+/** 语速输入钳制范围（字/词每分钟） */
+export const INTERVIEW_SPEED_RANGE = { min: 60, max: 800 } as const;
+
+export function clampInterviewSpeed(n: number): number {
+  return Math.min(INTERVIEW_SPEED_RANGE.max, Math.max(INTERVIEW_SPEED_RANGE.min, Math.round(n)));
+}
+
+const interviewSpeed = (language: string, speed?: number) =>
+  typeof speed === "number" && Number.isFinite(speed)
+    ? speed
+    : INTERVIEW_DEFAULT_SPEED[language as "中文" | "英文"] ?? INTERVIEW_DEFAULT_SPEED["中文"];
+
+/** 面试篇幅按时长与语速折算（时长形如「3 分钟」按数字解析；语速缺省用默认口径） */
+export function interviewWordLimit(duration: string, language: string, speed?: number): number {
+  const mins = Number.parseInt(duration, 10) || 3;
+  return mins * interviewSpeed(language, speed);
+}
+
+/** 讲稿正文 → 预估时长（分钟）：中文按字数，英文按词数（docWords 对英文数的是字符，须按空白切词） */
+export function interviewMinutes(plain: string, language: string, speed?: number): number {
+  if (!plain.trim()) return 0;
+  const words = language === "英文" ? plain.trim().split(/\s+/).length : plain.replace(/\s+/g, "").length;
+  return words / interviewSpeed(language, speed);
+}
+
+/** 预估时长的显示文本，精确到秒：如「2 分 48 秒」「48 秒」「3 分钟」（整分钟不带零头） */
+export function interviewDurationLabel(plain: string, language: string, speed?: number): string {
+  const total = Math.max(1, Math.round(interviewMinutes(plain, language, speed) * 60));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m === 0 ? `${s} 秒` : s === 0 ? `${m} 分钟` : `${m} 分 ${s} 秒`;
 }
 
 export function sceneMeta(key: string) {
@@ -135,7 +165,7 @@ export function factsBlock(input: FactsInput): string {
       const head = [e.period, e.type, e.title].filter(Boolean).join("，");
       lines.push(`- ${head}`);
       if (e.description) lines.push(`  简介：${e.description}`);
-      if (e.evidence) lines.push(`  佐证：${e.evidence}`);
+      if (e.evidence) lines.push(`  对应奖励：${e.evidence}`);
     }
   }
 
@@ -195,6 +225,35 @@ export function formatToolDetail(detail?: string): string | undefined {
   return detail.length > 60 ? `${detail.slice(0, 60)}…` : detail;
 }
 
+/** 工具帧序列 → 执行记录条目（服务端落库与观战端共用，与编辑器 makeOnTool 同规则：
+ *  call 入列（ask_user → ask 条目）、result/error 回填最近同工具未决条目） */
+export function execFromFrames(
+  frames: { phase: "call" | "result" | "error"; name: string; detail?: string; at?: string }[],
+): ExecEntry[] {
+  const exec: ExecEntry[] = [];
+  for (const ev of frames) {
+    const label = AI_TOOL_LABELS[ev.name] ?? ev.name;
+    const at = ev.at ?? new Date().toISOString();
+    if (ev.name === "ask_user" && ev.phase === "call") {
+      let q = ev.detail ?? "";
+      try {
+        const j = JSON.parse(ev.detail ?? "") as { questions?: { question?: string }[] };
+        if (j.questions?.length) q = `${j.questions.length} 题：${j.questions.map((x) => x.question).join(" / ")}`;
+      } catch {}
+      exec.push({ kind: "ask", label, detail: q.length > 80 ? `${q.slice(0, 80)}…` : q, at });
+    } else if (ev.phase === "call") {
+      exec.push({ kind: "tool", label, detail: formatToolDetail(ev.detail), at });
+    } else {
+      const pending = [...exec].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
+      if (pending) {
+        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `取回 ${ev.detail ?? 0} 字`;
+        pending.tone = ev.phase === "error" ? "fail" : "ok";
+      }
+    }
+  }
+  return exec;
+}
+
 /** write_doc 流式入参提取：参数以 JSON 增量下发（{"content":"…"}），从中容错还原已生成的正文。
  *  残缺的转义序列（尾部 \、不完整 \uXXXX）等下一个增量到齐再解析 */
 export function extractStreamingDoc(raw: string): string {
@@ -233,46 +292,20 @@ export function extractStreamingDoc(raw: string): string {
   return out;
 }
 
-/** 档案的结构化子集（去掉联系方式/住址/家庭/总结等自由文本与隐私字段）——写作素材块用 */
-export function profileCore(p: StatementProfile): StatementProfile {
-  return {
-    name: p.name,
-    school: p.school,
-    college: p.college,
-    major: p.major,
-    degree: p.degree,
-    enrollYear: p.enrollYear,
-    graduationYear: p.graduationYear,
-    gpa: p.gpa,
-    gpaScale: p.gpaScale,
-    rank: p.rank,
-    rankTotal: p.rankTotal,
-    rankAll: p.rankAll,
-    rankAllTotal: p.rankAllTotal,
-    cet4: p.cet4,
-    cet6: p.cet6,
-    ielts: p.ielts,
-    toefl: p.toefl,
-    gre: p.gre,
-    gender: "", hometown: "", birthDate: "", ethnicity: "", politicalStatus: "",
-    phone: "", email: "", summary: "", studyWork: "[]", family: "[]", tags: "[]",
-  };
-}
-
 /** 事实锁：正文中出现、但事实素材里没有的数字 */
 export function unknownNumbers(content: string, factsText: string): string[] {
   const known = new Set(extractNumbers(factsText));
   return extractNumbers(content).filter((n) => !known.has(n));
 }
 
-/** 默认标题：按场景 + 目标/导师生成 */
+/** 默认标题：按场景 + 导师/院校专业/推荐人生成。这是用户自己的管理界面，不带本人姓名 */
 export function defaultTitle(
   scene: string,
-  ctx: { advisorName?: string; school?: string; profileName?: string },
+  ctx: { advisorName?: string; school?: string; majorName?: string; recommender?: string },
 ): string {
   const meta = sceneMeta(scene);
   // 按场景语义取归属：套磁/回复 → 导师（名字后补「老师」尊称，名字已带称谓则不重复），
-  // 陈述/面试/推荐 → 目标院校
+  // 陈述/面试 → 院校 + 专业；推荐信 → 院校 + 推荐人姓名（未填落专业名），推荐人是同校多封时真正的区分维度
   let who = "";
   if (meta.needAdvisor && ctx.advisorName) {
     const advisor = /(老师|教授|导师|院士|研究员)$/.test(ctx.advisorName)
@@ -281,13 +314,41 @@ export function defaultTitle(
     who = `-致${advisor}`;
   } else if (meta.needTarget && ctx.school) {
     who = `-${ctx.school}`;
+    const detail = scene === "recommend" && ctx.recommender ? ctx.recommender : ctx.majorName;
+    if (detail) who += `-${detail}`;
   }
-  return `${meta.label}${who}${ctx.profileName ? `-${ctx.profileName}` : ""}`;
+  return `${meta.label}${who}`;
 }
 
 // —— 工作台数据形状与展示词表（编辑器与子组件共用）——
 
-export type MailPreview = { advisorId: number; direction: string; subject: string; body: string; sentAt: string };
+export type MailPreview = { id: number; advisorId: number; direction: string; subject: string; body: string; html: string; sentAt: string };
+
+/** 往来信纯文本的紧凑口径：CRLF 归一、丢掉空行与 \xa0 占位行（htmlToText 的块级转换会在段间留 \n\n）。
+ *  往来邮件卡展示与 threadBlock 注入共用，避免纯文本视图整篇都是空行 */
+export function compactMailBody(body: string): string {
+  return body
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .join("\n");
+}
+
+/** 往来信 → 注入文本（按时间正序，旧 → 新）：【方向人 日期】主题 + 截断正文。
+ *  服务端 prompt 注入与前端事实锁基线共用同一构造，保证两端看到的往来内容一致 */
+export function threadBlock(
+  mails: { direction: string; subject: string; body: string; sentAt: string | Date }[],
+  advisorName: string,
+  bodyCap = 1200,
+): string {
+  return [...mails]
+    .sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime())
+    .map((m) => {
+      const date = new Date(m.sentAt).toISOString().slice(0, 10);
+      return `【${m.direction === "in" ? advisorName || "老师" : "我"} ${date}】${m.subject || "（无主题）"}\n${compactMailBody(m.body).slice(0, bodyCap)}`;
+    })
+    .join("\n\n");
+}
 export type MaterialFile = { id: number; name: string; category: string; ext: string; size: number };
 /** 发送时随指令传递的附件芯片 */
 export type Attachment = { id: number; name: string };
@@ -308,8 +369,7 @@ export type DocRow = {
   updatedAt: string;
 };
 
-/** 版本图谱节点（StatementCommit）的 diff 片段 */
-export type CommitHunk = { type: "add" | "del" | "ctx" | "more"; text: string };
+/** 版本图谱节点（StatementCommit）的展示行 */
 export type CommitRow = {
   id: number;
   parentId: number | null;
@@ -351,8 +411,6 @@ export type ChatMsg = {
   /** agent 对话区说明（输出分工：文本回复只在对话区，与正文分离） */
   note?: string;
   action?: string;
-  /** 意图澄清：answer 非空 = 已作答（卡片锁定，ZCode 式答完即史） */
-  ask?: { question: string; options: string[]; answer?: string; answeredAt?: string };
   /** 本轮执行记录：工具调用 + 询问，随消息落库 */
   exec?: ExecEntry[];
   /** 思考分段：渲染顺序 = 段0 → 问答记录 → 段1.. → 正文（ZCode 同序）；旧数据的 thought/thoughtMs 读时折算成单段 */
@@ -373,9 +431,13 @@ export const ACTION_LABEL: Record<string, string> = {
   restore: "恢复",
 };
 
-export const RECOMMEND_ROLES = ["任课教师", "科研指导老师", "班主任", "竞赛指导老师"];
+export const RECOMMEND_ROLES = ["任课教师", "科研导师", "竞赛导师", "班主任"];
 
-export const PS_FOCUS = ["科研", "工程", "综合"];
+/** 推荐信推荐人职称预设：高校与科研院所通行职称，其余走下拉自定义 */
+export const RECOMMEND_TITLES = ["教授", "副教授", "研究员", "副研究员"] as const;
+
+/** 推荐信申请层次预设：保研语境主要是硕士与直博，其余走下拉自定义 */
+export const RECOMMEND_LEVELS = ["硕士", "直博"] as const;
 
 /** 消息/会话时间（ZCode Hgn 口径）：当天 HH:mm；昨天「昨天 HH:mm」；同年「M月d日 HH:mm」；跨年带年份 */
 export function formatChatTime(iso: string, now = Date.now()): string {
@@ -390,5 +452,22 @@ export function formatChatTime(iso: string, now = Date.now()): string {
   yesterday.setDate(base.getDate() - 1);
   if (sameDay(d, yesterday)) return `昨天 ${time}`;
   const monthDay = `${d.getMonth() + 1}月${d.getDate()}日 ${time}`;
+  return d.getFullYear() === base.getFullYear() ? monthDay : `${d.getFullYear()}年${monthDay}`;
+}
+
+/** 会话列表行时间（天粒度）：当天显 HH:mm，非当天只显日期不带时刻 */
+export function formatSessionTime(iso: string, now = Date.now()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const base = new Date(now);
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(d, base)) {
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+  const yesterday = new Date(base);
+  yesterday.setDate(base.getDate() - 1);
+  if (sameDay(d, yesterday)) return "昨天";
+  const monthDay = `${d.getMonth() + 1}月${d.getDate()}日`;
   return d.getFullYear() === base.getFullYear() ? monthDay : `${d.getFullYear()}年${monthDay}`;
 }

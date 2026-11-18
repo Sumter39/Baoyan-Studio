@@ -52,8 +52,8 @@ function buildGraph(commits: CommitRow[]): GraphRow[] {
   for (let i = 0; i < commits.length - 1; i++) {
     if (commits[i].action === "save" && commits[i + 1].action === "save") hidden.add(commits[i].id);
   }
-  const parentOf = new Map(commits.map((c) => [c.id, c.parentId]));
   const actionOf = new Map(commits.map((c) => [c.id, c.action]));
+  const parentOf = new Map(commits.map((c) => [c.id, c.parentId]));
   // 显示父节点：沿父链上溯，跳过被合并的隐藏节点
   const displayParent = (id: number): number | null => {
     let p = parentOf.get(id) ?? null;
@@ -309,7 +309,7 @@ export function VersionGraphDialog({
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-neutral-50/40 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <GitBranch size={14} className="shrink-0 text-neutral-700" />
-            <h2 className="truncate text-[13.5px] font-medium text-content-emphasis">版本图谱（{commits.length}）</h2>
+            <h2 className="truncate text-[13.5px] font-medium text-content-emphasis">版本图谱（{rows?.length ?? 0}）</h2>
           </div>
           <button
             onClick={onClose}
