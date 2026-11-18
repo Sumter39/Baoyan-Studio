@@ -1,6 +1,6 @@
 import { generateText } from "ai";
 import { NextResponse } from "next/server";
-import { decryptSecret } from "@/lib/mail-crypto";
+import { decryptSecret } from "@/lib/secrets";
 import { clientFor } from "@/lib/ai";
 import { prisma } from "@/lib/prisma";
 

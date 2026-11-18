@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import { FileTypeIcon } from "@/components/file-type-icon";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { type MaterialFile } from "@/lib/statement";
+import { type MaterialFile } from "@/lib/materials";
 import { fmtSize } from "@/lib/utils";
 
 /** 材料选件列表（附件菜单与邮件材料库弹层共用）：sticky 搜索框（命中名称或分类）

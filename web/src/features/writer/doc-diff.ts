@@ -32,7 +32,7 @@ export function contentParagraphs(content: string): string[] {
 }
 
 /** 字数：去标签、去空白（与前端 docWords 同口径） */
-export function statementWords(content: string): number {
+export function writerWords(content: string): number {
   return contentParagraphs(content).join("").replace(/\s+/g, "").length;
 }
 

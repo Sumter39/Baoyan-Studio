@@ -2,11 +2,11 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { BookOpen, FileText, ListTree } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { CourseUploadTile } from "@/features/courses/learn-upload";
+import { CourseUploadTile } from "@/features/courses/upload";
 
 export const metadata = { title: "课程主页 · 保研 Studio" };
 
-export default async function LearnPage() {
+export default async function CoursesPage() {
   // 列表跟随建课/删课即时变化，显式声明按请求时渲染
   await connection();
   const courses = await prisma.learnCourse.findMany({

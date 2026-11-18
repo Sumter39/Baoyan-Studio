@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 
 import { prisma } from "@/lib/prisma";
-import { resolveStored } from "@/lib/stored-path";
+import { resolveStored } from "@/lib/files/stored-path";
 
 const TYPES: Record<string, string> = {
   pdf: "application/pdf",

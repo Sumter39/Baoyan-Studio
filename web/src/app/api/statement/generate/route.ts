@@ -1,14 +1,14 @@
 import { streamText, stepCountIs, tool, type ModelMessage } from "ai";
 import { z } from "zod";
-import { AI_PROMPTS, buildSystemPrompt, buildToolSection } from "@/lib/ai-prompts";
+import { AI_PROMPTS, buildSystemPrompt, buildToolSection } from "@/lib/ai/prompts";
 import { modelForFeature } from "@/lib/ai";
-import { recordAiUsage } from "@/lib/ai-usage";
-import { execFromFrames } from "@/lib/statement";
-import { buildStatementContext, factsJson, persistRound, type PersistMsg } from "@/features/writer/statement-server";
-import { resolveTools } from "@/lib/ai-tools";
-import { encodeSseFrame } from "@/features/writer/statement-stream";
-import { broadcastFrame, endRun, getRun, removeRun, startRun, updateRun, type RunFrame } from "@/features/writer/statement-runs";
-import { getDraft, putDraft } from "@/features/writer/drafts";
+import { recordAiUsage } from "@/lib/ai/usage";
+import { execFromFrames } from "@/lib/writer";
+import { buildWriterContext, factsJson, persistRound, type PersistMsg } from "@/features/writer/server/persist";
+import { resolveTools } from "@/lib/ai/tools";
+import { encodeSseFrame } from "@/features/writer/stream";
+import { broadcastFrame, endRun, getRun, removeRun, startRun, updateRun, type RunFrame } from "@/features/writer/server/runs";
+import { getDraft, putDraft } from "@/features/writer/server/drafts";
 import { prisma } from "@/lib/prisma";
 
 export const maxDuration = 120;
@@ -43,7 +43,7 @@ type AskSnapshot = {
  *  - 任务归宿主（ZCode 同构）：每帧顺手累积进运行注册表（/api/statement/runs 可查快照续看直播），
  *    连接断开不终止生成；流结束由服务端落库（发起方客户端只负责界面），显式停止走 runs 端点。 */
 export async function POST(req: Request) {
-  const mf = await modelForFeature("statement-doc");
+  const mf = await modelForFeature("writer-doc");
   if (!mf) {
     return Response.json(
       { ok: false, error: "「AI 文书」未分配模型，请到「模型管理 · 模型指派」选择" },
@@ -55,12 +55,12 @@ export async function POST(req: Request) {
 
   let ctx;
   try {
-    ctx = await buildStatementContext(body);
+    ctx = await buildWriterContext(body);
   } catch (e) {
     return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 400 });
   }
 
-  const meta = AI_PROMPTS.find((p) => p.id === `statement-${ctx.scene}`);
+  const meta = AI_PROMPTS.find((p) => p.id === `writer-${ctx.scene}`);
   if (!meta) return Response.json({ ok: false, error: "未知场景" }, { status: 400 });
 
   const bodyToolFacts = typeof body.toolFacts === "string" ? body.toolFacts : "";
@@ -306,7 +306,7 @@ export async function POST(req: Request) {
     abortSignal: abortCtrl.signal,
     onFinish: ({ usage }) => {
       void recordAiUsage({
-        feature: "statement-doc",
+        feature: "writer-doc",
         model: modelId,
         usage,
         durationMs: Date.now() - start,

@@ -1,10 +1,10 @@
 import { connection } from "next/server";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai-usage";
-import { DAY_MS, fmtNumber, pad2 } from "@/features/ai/ai-format";
-import { FEATURE_FILTERS, RANGES, normalizeRange, rangeDays } from "@/features/ai/filters";
-import { SelectFilter } from "@/features/ai/select-filter";
+import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai/usage";
+import { DAY_MS, fmtNumber, pad2 } from "@/features/ai/format";
+import { FEATURE_FILTERS, RANGES, normalizeRange, rangeDays } from "@/features/ai/stats/filters";
+import { SelectFilter } from "@/features/ai/stats/select-filter";
 
 export const instant = false;
 

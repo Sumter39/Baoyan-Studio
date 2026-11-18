@@ -13,6 +13,7 @@
 
 - **按板块收拢**：只服务一个板块的组件/逻辑进 `web/src/features/<板块>/`；两个以上板块用的留公共层（`components/` 含 `ui/`、`lib/`、`hooks/`）。`app/` 只剩路由壳（page/layout/route），API 路由按 Next 约定留在 `app/api/`。
 - **目录名是板块英文译名**，两处与路由脱钩：AI 文书 `writer/`（路由 `/statement`）、课程学习 `courses/`（路由 `/learn`），对照见下表。
+- **命名口径**：目录、文件名与代码标识符用板块译名（writer/courses）；路由 URL、API 端点、Prisma 模型名、磁盘 `uploads/learn/` 与 localStorage key 保留 statement/learn 历史词——这些是持久化数据与对外契约，改名等于数据迁移。
 
 ## 去哪找
 

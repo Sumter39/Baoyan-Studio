@@ -1,11 +1,11 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { StatementEditor } from "@/features/writer/editor";
+import { WriterEditor } from "@/features/writer/editor";
 
 // 页面读本地数据库并按当前时间计算，改为请求时渲染
 export const instant = false;
 
-export default async function StatementPage() {
+export default async function WriterPage() {
   // 依赖当前时间与本地数据库：按请求渲染，避免构建期预渲染出快照
   await connection();
   const [experiences, awards, targets, targetMajors, advisors, mails, materials, profile] = await Promise.all([
@@ -46,7 +46,7 @@ export default async function StatementPage() {
   // 工作台占满内容区高度（布局已给 flex-1 min-h-0）；useSearchParams 已下沉到编辑器内的 SceneSync 叶子，编辑器主体不再被 Suspense 包裹
   return (
     <div className="h-full overflow-hidden">
-      <StatementEditor
+      <WriterEditor
         experiences={experiences.map((e) => ({
           id: e.id,
           type: e.type,

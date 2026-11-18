@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { AWARD_GRID } from "@/lib/grids";
-import { AwardAddButton, AwardRow } from "@/components/lib-rows";
+import { AwardAddButton, AwardRow } from "@/components/award-exp-rows";
 import { DragRows } from "@/features/materials/drag-rows";
 
 // 页面读本地数据库并按当前时间计算，改为请求时渲染

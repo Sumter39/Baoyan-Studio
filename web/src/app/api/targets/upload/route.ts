@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { UPLOAD_ROOT } from "@/lib/files";
 import { prisma } from "@/lib/prisma";
-import { toStoredPath } from "@/lib/stored-path";
+import { toStoredPath } from "@/lib/files/stored-path";
 
 /** 给某个专业的某一项校别材料（或该专业的散件）上传文件 */
 export async function POST(request: Request) {

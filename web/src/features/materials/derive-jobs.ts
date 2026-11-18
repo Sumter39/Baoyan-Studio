@@ -1,7 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { deriveGroup } from "@/lib/derive";
+import { deriveGroup } from "@/lib/files/derive";
 
 /** 生成任务状态。done / error 保留一段时间供前端取结果，之后清掉 */
 export type DeriveJobState = "queued" | "running" | "done" | "error";

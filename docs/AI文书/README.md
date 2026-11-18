@@ -16,11 +16,11 @@
 
 ## 组件分工
 
-`features/writer/editor.tsx` 编排三栏（观战直播 / 流式运行 / 会话存取分别在 editor-spectate / editor-run / editor-docs 三个 hook）；`statement-sessions.tsx` 会话列表、`statement-params.tsx` 配置卡字段、`statement-composer.tsx` 指令输入框（附件以内嵌芯片插在光标处）、`statement-chat.tsx` 对话流与思考块、`statement-graph.tsx` 版本图谱弹窗。
+`features/writer/editor/index.tsx` 编排三栏（观战直播 / 流式运行 / 会话存取分别在 editor/ 下 use-spectate / use-run / use-docs 三个 hook）；`panels/sessions.tsx` 会话列表、`panels/params.tsx` 配置卡字段、`panels/composer.tsx` 指令输入框（附件以内嵌芯片插在光标处）、`panels/chat.tsx` 对话流与思考块、`panels/graph.tsx` 版本图谱弹窗；落库/运行注册表/草稿在 `server/`（persist / runs / drafts），SSE 传输层 `stream.ts` 在顶层与 doc-diff 同为两端共用。
 
 ## 提示词
 
-五场景模板在 `src/lib/ai-prompts.ts`（statement-*），事实素材块由 `lib/statement.ts` 的 `factsBlock` 构造——提示词与事实锁共用同一份素材文本。生成时系统提示词末尾动态拼「本轮可调用工具」清单与查询策略（见[生成与事实锁](./生成与事实锁.md)）。
+五场景模板在 `src/lib/ai/prompts.ts`（writer-*），事实素材块由 `lib/writer/index.ts` 的 `factsBlock` 构造——提示词与事实锁共用同一份素材文本。生成时系统提示词末尾动态拼「本轮可调用工具」清单与查询策略（见[生成与事实锁](./生成与事实锁.md)）。
 
 ## 待实现（原「Agent 机制」方案余项）
 

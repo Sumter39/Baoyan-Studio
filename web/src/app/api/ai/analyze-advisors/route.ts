@@ -2,8 +2,8 @@ import { generateText, tool } from "ai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { modelForFeature } from "@/lib/ai";
-import { recordAiUsage } from "@/lib/ai-usage";
-import { AI_PROMPTS, renderPrompt } from "@/lib/ai-prompts";
+import { recordAiUsage } from "@/lib/ai/usage";
+import { AI_PROMPTS, renderPrompt } from "@/lib/ai/prompts";
 import { splitQuoted } from "@/lib/mail-quote";
 import { prisma } from "@/lib/prisma";
 
@@ -78,7 +78,7 @@ const analyzeAdvisor = async (
       model,
       tools: { submit: tool({ inputSchema: ExtractSchema }) },
       toolChoice: "required",
-      // 提示词单一事实源在 lib/ai-prompts.ts（AI 中心只读展示）
+      // 提示词单一事实源在 lib/ai/prompts.ts（AI 中心只读展示）
       prompt: renderPrompt(
         AI_PROMPTS.find((p) => p.id === "advisor-analyze")!.template,
         {

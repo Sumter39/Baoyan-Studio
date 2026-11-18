@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { resolveStored } from "@/lib/stored-path";
+import { resolveStored } from "@/lib/files/stored-path";
 import { FAMILY_FIELDS, STUDY_WORK_FIELDS, stringifyRows } from "@/lib/profile-rows";
 
 const str = (fd: FormData, key: string, fallback = "") =>

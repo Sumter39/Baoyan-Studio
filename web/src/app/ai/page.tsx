@@ -1,4 +1,4 @@
-import { AiEntryRedirect } from "@/features/ai/ai-position";
+import { AiEntryRedirect } from "@/features/ai/position";
 
 // redirect 页不参与 instant 预渲染校验（与其它 /ai 子页一致）
 export const instant = false;

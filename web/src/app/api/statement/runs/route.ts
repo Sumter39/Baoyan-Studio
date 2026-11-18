@@ -1,4 +1,4 @@
-import { getRun, listRuns, stopRun } from "@/features/writer/statement-runs";
+import { getRun, listRuns, stopRun } from "@/features/writer/server/runs";
 
 /** 运行注册表查询（仿 ZCode session/read）：
  *  GET ?docId=N → 该会话的运行快照（无活跃运行返回 active:false，观战端据此收尾）

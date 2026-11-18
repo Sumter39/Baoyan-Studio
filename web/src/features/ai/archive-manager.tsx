@@ -6,8 +6,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dropdown } from "@/components/ui/dropdown";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { pad2 } from "@/features/ai/ai-format";
-import { STATEMENT_SCENES, type DocRow } from "@/lib/statement";
+import { pad2 } from "@/features/ai/format";
+import { WRITER_SCENES, type DocRow } from "@/lib/writer";
 import {
   batchDeleteDocs,
   batchDocAction,
@@ -15,13 +15,13 @@ import {
   fetchArchiveSettings,
   fetchDocs,
   saveArchiveSettings,
-} from "@/lib/statement-client";
+} from "@/lib/writer/client";
 
 const DAY_OPTIONS = [3, 7, 14, 30];
 /** 每组初始渲染条数，显示更多每次 +50（ZCode archives 同款） */
 const PAGE_SIZE = 50;
 
-const SCENE_LABELS: Record<string, string> = Object.fromEntries(STATEMENT_SCENES.map((s) => [s.key, s.label]));
+const SCENE_LABELS: Record<string, string> = Object.fromEntries(WRITER_SCENES.map((s) => [s.key, s.label]));
 const OTHER_KEY = "__other";
 
 /** 存档行时间：YYYY-MM-DD HH:mm（ZCode 归档行的绝对时间口径） */
@@ -121,7 +121,7 @@ export function ArchiveManager() {
       else byScene.set(key, [d]);
     }
     const out: Group[] = [];
-    for (const s of STATEMENT_SCENES) {
+    for (const s of WRITER_SCENES) {
       const items = byScene.get(s.key);
       if (items?.length) out.push({ key: s.key, label: s.label, items });
     }
@@ -181,7 +181,7 @@ export function ArchiveManager() {
 
   const openGroupMenu = (g: Group, e: MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    // 底部放不下向上翻（statement-sessions 同款）
+    // 底部放不下向上翻（writer/panels/sessions 同款）
     const y = r.bottom + 4 + 96 > window.innerHeight ? r.top - 100 : r.bottom + 4;
     setMenuFor({ key: g.key, label: g.label, x: r.right - 144, y });
   };
@@ -281,7 +281,7 @@ export function ArchiveManager() {
               placeholder="所有场景"
               options={[
                 { value: "all", label: "所有场景" },
-                ...STATEMENT_SCENES.map((s) => ({ value: s.key, label: s.label })),
+                ...WRITER_SCENES.map((s) => ({ value: s.key, label: s.label })),
                 ...(hasOther ? [{ value: OTHER_KEY, label: "其他" }] : []),
               ]}
               onChange={setSceneFilter}
@@ -398,7 +398,7 @@ export function ArchiveManager() {
         )}
       </section>
 
-      {/* 组菜单（statement-sessions 同款手写弹出层）：全部恢复 / 全部永久删除 */}
+      {/* 组菜单（writer/panels/sessions 同款手写弹出层）：全部恢复 / 全部永久删除 */}
       {menuFor && (
         <>
           <div

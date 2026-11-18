@@ -1,13 +1,13 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai-usage";
-import { DAY_MS, fmtNumber, pad2 } from "@/features/ai/ai-format";
-import { normalizeRange, rangeDays, RANGES, FEATURE_FILTERS } from "@/features/ai/filters";
-import { SelectFilter } from "@/features/ai/select-filter";
-import { TREND_H, TREND_PAD, TREND_W } from "@/features/ai/trend-canvas";
-import HeatCalendar from "@/features/ai/heat-calendar";
-import TrendChart from "@/features/ai/trend-chart";
-import DonutChart from "@/features/ai/donut-chart";
+import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai/usage";
+import { DAY_MS, fmtNumber, pad2 } from "@/features/ai/format";
+import { normalizeRange, rangeDays, RANGES, FEATURE_FILTERS } from "@/features/ai/stats/filters";
+import { SelectFilter } from "@/features/ai/stats/select-filter";
+import { TREND_H, TREND_PAD, TREND_W } from "@/features/ai/stats/trend-canvas";
+import HeatCalendar from "@/features/ai/stats/heat-calendar";
+import TrendChart from "@/features/ai/stats/trend-chart";
+import DonutChart from "@/features/ai/stats/donut-chart";
 
 export const instant = false;
 

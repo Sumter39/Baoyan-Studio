@@ -1,6 +1,23 @@
 import { prisma } from "@/lib/prisma";
-import { encryptSecret, imapConfigFor } from "@/lib/mail-crypto";
-import { verifyLogin } from "@/features/advisors/mail-sync";
+import { encryptSecret } from "@/lib/secrets";
+import { verifyLogin } from "@/features/advisors/mail/sync";
+
+/** 按邮箱域名推导 IMAP 配置；未识别的域名让用户手填 */
+function imapConfigFor(email: string): { host: string; port: number } | null {
+  const domain = email.split("@")[1]?.toLowerCase() ?? "";
+  const map: Record<string, string> = {
+    "qq.com": "imap.qq.com",
+    "foxmail.com": "imap.qq.com",
+    "163.com": "imap.163.com",
+    "126.com": "imap.126.com",
+    "yeah.net": "imap.yeah.net",
+    "gmail.com": "imap.gmail.com",
+    "outlook.com": "outlook.office365.com",
+    "hotmail.com": "outlook.office365.com",
+  };
+  const host = map[domain] ?? (domain ? `imap.${domain}` : "");
+  return host ? { host, port: 993 } : null;
+}
 
 /** 已绑定邮箱（授权码只回传是否已设置，不回明文；mailCount 供解绑确认提示） */
 export async function GET() {

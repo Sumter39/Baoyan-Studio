@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { replaceSource, uploadAsGroup } from "@/lib/files";
-import { UPLOAD_FOLDER } from "@/lib/folders";
+import { UPLOAD_FOLDER } from "@/lib/files/folders";
 
 const MAX_SIZE = 50 * 1024 * 1024;
 

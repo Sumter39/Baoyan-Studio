@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { NextResponse } from "next/server";
-import { resolveStored } from "@/lib/stored-path";
+import { resolveStored } from "@/lib/files/stored-path";
 import { prisma } from "@/lib/prisma";
 
 const TYPES: Record<string, string> = {

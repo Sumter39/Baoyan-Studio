@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { NextResponse } from "next/server";
-import { resolveStored } from "@/lib/stored-path";
+import { resolveStored } from "@/lib/files/stored-path";
 import { prisma } from "@/lib/prisma";
 
 /** 删课：级联清章节 / 文件登记 / 对话记录，磁盘文件一并移除 */

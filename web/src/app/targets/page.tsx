@@ -1,6 +1,6 @@
 import { connection } from "next/server";
-import { TargetOverview } from "@/features/targets/target-overview";
-import { loadTargets } from "@/features/targets/target-rows";
+import { TargetOverview } from "@/features/targets/overview";
+import { loadTargets } from "@/features/targets/rows";
 
 export const instant = false;
 

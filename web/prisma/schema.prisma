@@ -302,7 +302,7 @@ model StatementCommit {
 /// AI 调用消耗明细：每次模型调用记一条
 model AiUsage {
   id               Int      @id @default(autoincrement())
-  /// 功能标识：advisor-analyze / chat / test
+  /// 功能标识：advisor-analyze / writer-doc / course-chat
   feature          String
   model            String
   promptTokens     Int      @default(0)

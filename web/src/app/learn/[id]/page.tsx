@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import type { ChatMsg } from "@/features/courses/chat-pane";
+import type { ChatMsg } from "@/features/courses/chat/pane";
 import { Workbench } from "@/features/courses/workbench";
 
 export const instant = false;

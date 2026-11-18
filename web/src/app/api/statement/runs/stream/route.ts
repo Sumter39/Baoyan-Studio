@@ -1,5 +1,5 @@
-import { encodeSseFrame } from "@/features/writer/statement-stream";
-import { getRun, subscribeRun } from "@/features/writer/statement-runs";
+import { encodeSseFrame } from "@/features/writer/stream";
+import { getRun, subscribeRun } from "@/features/writer/server/runs";
 
 /** 观战直播通道（仿 ZCode session/subscribe）：SSE 推送生成帧。
  *  连接即订阅（先于取快照，订阅到发送之间广播的帧不丢——catchup 是绝对态，后到的增量叠加仍正确）；

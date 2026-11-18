@@ -1,7 +1,7 @@
 # 院校（/targets）
 
 > 推免申请进度台。一次投递 = 一所学校（`Target`：批次、校级材料），学校下挂多个报考专业（`TargetMajor`：学院、专业、学位、进度链、报名截止、附件）。
-> 常量 `lib/targets.ts`，视图模型 `lib/target-rows.ts`，路由高亮 `lib/targets-route.ts`。
+> 常量 `lib/targets/`，视图模型 `features/targets/rows.ts`，路由高亮 `lib/targets/last-route.ts`。
 
 ## 推免流程（阶段划分依据）
 
@@ -17,7 +17,7 @@
 
 五个入口是五个**真路由**，不用 `?open=` 传状态：`/targets`（总览）、`/targets/{camp,pre,jiu,other}`（批次）、`/targets/[id]`（详情，静态段优先不会被 `[id]` 抢走）。`/targets/calendar` 已并入总览，旧链接重定向。
 
-**批次高亮还原**：详情页没有批次信息，用 localStorage 记住最后停留的列表页来还原侧栏高亮与返回箭头目标（`lib/targets-route.ts` 的 `useLastTargetsRoute`，`useSyncExternalStore` 实现，不在 effect 里 setState）；直接打开详情页（无历史）时补记为该校所属批次。
+**批次高亮还原**：详情页没有批次信息，用 localStorage 记住最后停留的列表页来还原侧栏高亮与返回箭头目标（`lib/targets/last-route.ts` 的 `useLastTargetsRoute`，`useSyncExternalStore` 实现，不在 effect 里 setState）；直接打开详情页（无历史）时补记为该校所属批次。
 
 **rail 位置记忆**：左缘 rail 点「院校」回到上次停留的批次列表页（同一 `targets:last-route` 记忆，AppRail 用 `useLastTargetsRoute` 响应式取值——rail 不随分区导航重挂，挂载读一次会拿陈旧值）；没来过落总览。栏2的「院校总览」仍直达总览。
 

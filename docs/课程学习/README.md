@@ -11,7 +11,7 @@
     - **题集**：练习 / 错题 / 收藏三行（占位，设计定稿后接入）；
     - **课件**：原始课件列表（PDF/PPTX）+ 底部「上传课件」入口（多选）。
   - **中区**：浏览器式标签页。标签 = 章节 / 课件 / 题集三种；跨会话记忆（`learn-tabs-<courseId>`，激活态一起记）；中键关闭单个；右侧 ⌄ 菜单「关闭其他标签 / 关闭所有标签」；切标签不卸载内容（PDF 滚动位置保留）。课件 PDF 走浏览器原生预览（iframe `/api/learn/files/<id>`），PPTX 浏览器渲染不了只给下载；题集是占位页。
-  - **右栏**（400px）：章节辅助对话（NeoRead 式内容+对话并排）。上下文锁定当前章——只在章节标签下出现，课件标签下让位给内容。回答基于本章资料（系统提示带全文），真实流式（`learn-chat` 功能指派的模型），Markdown + LaTeX 公式渲染；历史按章落库，刷新不丢。
+  - **右栏**（400px）：章节辅助对话（NeoRead 式内容+对话并排）。上下文锁定当前章——只在章节标签下出现，课件标签下让位给内容。回答基于本章资料（系统提示带全文），真实流式（`course-chat` 功能指派的模型），Markdown + LaTeX 公式渲染；历史按章落库，刷新不丢。
 - `/learn/board` 已删除；四场景（主页/知识卡/自测/问答）演示版已被本轮结构替代，场景文件全删。
 
 ## 数据模型（prisma）
@@ -25,11 +25,11 @@
 
 - `POST courses`：multipart 多文件，一个 `.md` 建课 + 图片登记为插图；`DELETE courses/[id]`：删课清级联 + 磁盘文件。
 - `POST courses/[id]/files`：上传课件（白名单 pdf/pptx，≤100MB）；`GET / DELETE files/[id]`：读文件（正文 iframe / MD 插图共用）与删除。
-- `POST chat`：`{chapterId, message}` → 纯文本流（textStream）；取最近 12 条做上下文，用户消息先落库、回复在流结束后落库，用量记 `learn-chat` 功能。
+- `POST chat`：`{chapterId, message}` → 纯文本流（textStream）；取最近 12 条做上下文，用户消息先落库、回复在流结束后落库，用量记 `course-chat` 功能。
 
 ## 渲染件
 
-- `learn-md.ts`：MD → 章节（`parseChapters` / `parseMdTitle`），代码围栏内的标题不切。
+- `md.ts`：MD → 章节（`parseChapters` / `parseMdTitle`），代码围栏内的标题不切。
 - `md-view.tsx`：自写 Markdown 渲染（标题 / 段落 / 列表 / 表格 / 代码块 / 图片 / 分隔线）+ KaTeX 公式（`$...$`、`$$...$$`、`\(...\)`、`\[...\]` 都认——模型两种风格都会输出）；插图按文件名（figureMap）对到 `/api/learn/files/<id>`，没传图渲染成占位条。
 - `agent-ui.tsx`：BotAvatar + ThinkingOrbs（对话头像与等待态）。
 - 对话走 `/api/learn/chat` 的 ReadableStream 逐字渲染，流式中断落已生成部分并提示重试。

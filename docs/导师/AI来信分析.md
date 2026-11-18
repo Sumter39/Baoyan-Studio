@@ -31,4 +31,4 @@
 ## API 与事件
 
 - `POST /api/ai/analyze-advisors`（SSE；body 可传 `advisorId` 定点只析一位）、`GET /api/ai/analyze-advisors`（耗时预估）、`GET/POST /api/ai/resolve-drafts`（草稿列表 / 批量保存+忽略）。
-- 事件：`advisors:ai-analyzed`（分析完成 → 主页刷新并弹面板）、`advisors:ai-drafts`（点统计行 → 开面板）；抽屉（`nav-panel`）与页面主体（`advisor-board`）经 window 事件通信。
+- 事件：`advisors:ai-analyzed`（分析完成 → 主页刷新并弹面板）、`advisors:ai-drafts`（点统计行 → 开面板）；抽屉（`nav/panel`）与页面主体（`board`）经 window 事件通信。

@@ -1,29 +1,29 @@
 import { connection } from "next/server";
 import { Lock, Wrench } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { statementTools, TOOL_META, resolveToolNames } from "@/lib/ai-tools";
-import { STATEMENT_SCENES } from "@/lib/statement";
+import { writerTools, TOOL_META, resolveToolNames } from "@/lib/ai/tools";
+import { WRITER_SCENES } from "@/lib/writer";
 import { cn } from "@/lib/utils";
 
 export const instant = false;
 
 /** 工具列顺序固定为池的声明顺序，矩阵列头用数据源短名 */
-const TOOL_IDS = Object.keys(statementTools);
+const TOOL_IDS = Object.keys(writerTools);
 
 export default async function AiToolsPage() {
   await connection();
 
   const assignments = await Promise.all(
-    STATEMENT_SCENES.map(async (s) => ({
+    WRITER_SCENES.map(async (s) => ({
       key: s.key,
       label: s.label,
-      ...(await resolveToolNames(`statement-${s.key}`)),
+      ...(await resolveToolNames(`writer-${s.key}`)),
     })),
   );
 
   return (
     <div className="mx-auto flex w-full max-w-screen-lg flex-col gap-8">
-      {/* 只读展示：工具池与场景挂载，单一事实源在 lib/ai-tools.ts（运行时分配在 AiSetting 的 tools:* 行） */}
+      {/* 只读展示：工具池与场景挂载，单一事实源在 lib/ai/tools.ts（运行时分配在 AiSetting 的 tools:* 行） */}
       <section>
         <h2 className="mb-3 flex items-center gap-2 px-1 text-[15px] font-semibold text-content-emphasis">
           <Wrench size={15} strokeWidth={1.7} className="text-neutral-600" />

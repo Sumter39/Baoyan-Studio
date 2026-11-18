@@ -19,7 +19,7 @@ export type MailMsg = {
 export type Att = { name: string; ext: string; size: number };
 
 /** 距上一条消息超过这个分钟数就插入一条时间行（微信同款规则）；
- *  时间行文案统一用 lib/statement 的 formatChatTime（今天 HH:mm / 昨天 / M月d日 / 跨年带年份） */
+ *  时间行文案统一用 lib/utils 的 formatChatTime（今天 HH:mm / 昨天 / M月d日 / 跨年带年份） */
 export const TIME_GAP_MIN = 3;
 
 /** 头像：取名字首字；「我」用尘蓝浅底深字，对方中性灰（气泡同族色系） */

@@ -4,8 +4,8 @@ import { useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Dropdown } from "@/components/ui/dropdown";
-import { AI_FEATURE_COLORS, AI_FEATURE_LABELS } from "@/lib/ai-features";
-import { useAiRegistry, type Entry, type Provider } from "@/features/ai/use-ai-registry";
+import { AI_FEATURE_COLORS, AI_FEATURE_LABELS } from "@/lib/ai/features";
+import { useAiRegistry, type Entry, type Provider } from "@/features/ai/use-registry";
 
 /** 连通测试不参与指派（模型测试不计入 token 统计） */
 const ASSIGNABLE = Object.entries(AI_FEATURE_LABELS).filter(([k]) => k !== "test");

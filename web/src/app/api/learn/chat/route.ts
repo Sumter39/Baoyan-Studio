@@ -1,7 +1,7 @@
 import { streamText, type ModelMessage } from "ai";
 import { NextResponse } from "next/server";
 import { modelForFeature } from "@/lib/ai";
-import { recordAiUsage } from "@/lib/ai-usage";
+import { recordAiUsage } from "@/lib/ai/usage";
 import { prisma } from "@/lib/prisma";
 
 /** 章节辅助对话：回答以本章复习资料为主要依据，正文纯文本流下发 */
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "章节不存在" }, { status: 404 });
   }
 
-  const mf = await modelForFeature("learn-chat");
+  const mf = await modelForFeature("course-chat");
   if (!mf) {
     return NextResponse.json(
       { ok: false, error: "课程问答还没有分配模型，请到 AI 中心「模型指派」设置" },
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
         try {
           const usage = await result.usage;
           await recordAiUsage({
-            feature: "learn-chat",
+            feature: "course-chat",
             model: modelId,
             usage,
             durationMs: Date.now() - start,

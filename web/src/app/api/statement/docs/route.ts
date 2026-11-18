@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { statementWords } from "@/features/writer/doc-diff";
+import { writerWords } from "@/features/writer/doc-diff";
 
 /** 自动存档扫描：开关开启（AiSetting archive:autoEnabled）时，把最后更新时间早于保留期
  *  （archive:autoDays，默认 14 天）的未存档会话在列表读取时顺带归档；置顶不受影响 */
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
         patch: JSON.stringify(patch ?? []),
         additions,
         deletions,
-        words: statementWords(target.content),
+        words: writerWords(target.content),
         messageIndex: Number(fd.messageIndex ?? 0) || null,
       },
     });
@@ -182,7 +182,7 @@ export async function POST(req: Request) {
             patch: JSON.stringify(patch ?? []),
             additions: Number(fd.additions ?? 0) || 0,
             deletions: Number(fd.deletions ?? 0) || 0,
-            words: statementWords(content),
+            words: writerWords(content),
             messageIndex: Number(fd.messageIndex ?? 0) || null,
             at: new Date(),
           },
@@ -197,7 +197,7 @@ export async function POST(req: Request) {
             patch: JSON.stringify(patch ?? []),
             additions: Number(fd.additions ?? 0) || 0,
             deletions: Number(fd.deletions ?? 0) || 0,
-            words: statementWords(content),
+            words: writerWords(content),
             messageIndex: Number(fd.messageIndex ?? 0) || null,
           },
         });
@@ -245,7 +245,7 @@ export async function POST(req: Request) {
         docId: row.id,
         action: "init",
         content,
-        words: statementWords(content),
+        words: writerWords(content),
         messageIndex: assistantIdx >= 0 ? assistantIdx : null,
       },
     });

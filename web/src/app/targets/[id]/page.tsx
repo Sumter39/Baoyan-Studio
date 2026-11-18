@@ -1,8 +1,8 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { toMajorRow } from "@/features/targets/target-rows";
-import { TargetDetail } from "@/features/targets/target-detail";
+import { toMajorRow } from "@/features/targets/rows";
+import { TargetDetail } from "@/features/targets/detail";
 
 export const instant = false;
 

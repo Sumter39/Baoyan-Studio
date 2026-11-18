@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { AdvisorBoard } from "@/features/advisors/advisor-board";
+import { AdvisorBoard } from "@/features/advisors/board";
 import { prisma } from "@/lib/prisma";
 import type { AdvisorRow } from "@/lib/advisors";
 

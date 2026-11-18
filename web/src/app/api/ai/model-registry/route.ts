@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { decryptSecret, encryptSecret } from "@/lib/mail-crypto";
+import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { maskKey } from "@/lib/ai";
 import { prisma } from "@/lib/prisma";
-import { AI_FEATURE_LABELS } from "@/lib/ai-features";
+import { AI_FEATURE_LABELS } from "@/lib/ai/features";
 
 const nextSort = async (table: "aiProvider" | "aiModel") => {
   const last =

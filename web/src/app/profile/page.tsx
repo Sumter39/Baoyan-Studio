@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Award, ChevronRight, FileText } from "lucide-react";
 import { IconTrophy } from "@/components/icons";
 import { prisma } from "@/lib/prisma";
-import { ProfileForm } from "@/features/profile/profile-form";
+import { ProfileForm } from "@/features/profile/form";
 
 // 页面读本地数据库并按当前时间计算，改为请求时渲染
 export const instant = false;
