@@ -1,8 +1,23 @@
 import { prisma } from "@/lib/prisma";
 import { statementWords } from "@/lib/doc-diff";
 
-/** 会话记录清单：GET → 按 updatedAt 倒序（含已存档，前端分组展示） */
+/** 自动存档扫描：开关开启（AiSetting archive:autoEnabled）时，把最后更新时间早于保留期
+ *  （archive:autoDays，默认 14 天）的未存档会话在列表读取时顺带归档；置顶不受影响 */
+async function autoArchiveSweep() {
+  const rows = await prisma.aiSetting.findMany({
+    where: { key: { in: ["archive:autoEnabled", "archive:autoDays"] } },
+  });
+  if (rows.find((r) => r.key === "archive:autoEnabled")?.value !== "1") return;
+  const days = Number(rows.find((r) => r.key === "archive:autoDays")?.value) || 14;
+  await prisma.statementDoc.updateMany({
+    where: { archivedAt: null, pinned: false, updatedAt: { lt: new Date(Date.now() - days * 86400000) } },
+    data: { archivedAt: new Date() },
+  });
+}
+
+/** 会话记录清单：GET → 按 updatedAt 倒序（含已存档，前端分组展示）；读取前先跑自动存档扫描 */
 export async function GET() {
+  await autoArchiveSweep();
   const docs = await prisma.statementDoc.findMany({
     orderBy: { updatedAt: "desc" },
     select: {
@@ -113,6 +128,32 @@ export async function POST(req: Request) {
     return Response.json({ ok: true, doc: row, commit });
   }
 
+  /** 编辑重发（ZCode 式）：剔除最后一轮 = HEAD 静默回退到目标节点（不记节点、不插事件行），
+   *  正文与对话同时收紧；随后客户端以编辑后的指令走正常生成，新的版本从回退点分叉 */
+  if (fd.action === "rerun") {
+    if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
+    const doc = await prisma.statementDoc.findUnique({ where: { id } });
+    if (!doc) return Response.json({ ok: false, error: "原稿不存在" }, { status: 404 });
+    const headId = fd.headId === null ? null : Number(fd.headId ?? 0) || doc.headId;
+    // 被剔除轮次的节点一并删除：其对话事件行已随 messages 收紧移除，节点留库只会带着
+    // 旧 messageIndex 撞进新对话的标签解析（同一指令显示两遍的根源）
+    const keptCount = Array.isArray(fd.messages) ? (fd.messages as unknown[]).length : null;
+    const [row] = await prisma.$transaction([
+      prisma.statementDoc.update({
+        where: { id },
+        data: {
+          content: String(fd.content ?? ""),
+          headId,
+          ...(Array.isArray(fd.messages) ? { messages: JSON.stringify(fd.messages.slice(-40)) } : {}),
+        },
+      }),
+      ...(keptCount !== null
+        ? [prisma.statementCommit.deleteMany({ where: { docId: id, messageIndex: { gte: keptCount } } })]
+        : []),
+    ]);
+    return Response.json({ ok: true, doc: row });
+  }
+
   const scene = String(fd.scene ?? "taocixin");
   const title = String(fd.title ?? "").slice(0, 120);
   const content = String(fd.content ?? "");
@@ -196,6 +237,7 @@ export async function POST(req: Request) {
     },
   });
   // 首个非空正文 = 初始快照（无父版，无 diff）；关联生成这版的首条回复，图谱上初始节点据此显示生成指令
+  // messageIndex 与其他产出节点同约定：= 首条回复的下标（消费端统一读 messages[messageIndex - 1] 取用户指令）
   if (content.trim()) {
     const assistantIdx = messagesArr.findIndex((m: { role?: string }) => m?.role === "assistant");
     const commit = await prisma.statementCommit.create({
@@ -204,7 +246,7 @@ export async function POST(req: Request) {
         action: "init",
         content,
         words: statementWords(content),
-        messageIndex: assistantIdx >= 0 ? assistantIdx + 1 : null,
+        messageIndex: assistantIdx >= 0 ? assistantIdx : null,
       },
     });
     await prisma.statementDoc.update({ where: { id: row.id }, data: { headId: commit.id } });
@@ -217,6 +259,11 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const id = Number(new URL(req.url).searchParams.get("id") ?? 0);
   if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
-  await prisma.statementDoc.delete({ where: { id } });
+  // 会话与其版本节点同删：doc 行删除无级联，commit 留库会变成查不到主的垃圾行
+  const [doc] = await prisma.$transaction([
+    prisma.statementDoc.delete({ where: { id } }),
+    prisma.statementCommit.deleteMany({ where: { docId: id } }),
+  ]);
+  if (!doc) return Response.json({ ok: false, error: "原稿不存在" }, { status: 404 });
   return Response.json({ ok: true });
 }
