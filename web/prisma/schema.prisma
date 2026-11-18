@@ -98,26 +98,12 @@ model Material {
 }
 
 model Target {
-  id        Int    @id @default(autoincrement())
-  school    String
-  college   String @default("")
-  majorCode String @default("")
-  majorName String @default("")
-  degreeType String @default("待确认")
-  deadline  String @default("")
-  status    String @default("未开始")
-  note      String @default("")
-  fileCount Int    @default(0)
+  id      Int    @id @default(autoincrement())
+  school  String
   /// 批次：夏令营 / 预推免 / 九推
-  channel   String @default("夏令营")
-  /// 关键日期，存 YYYY-MM-DD，空字符串表示未定
-  applyAt   String @default("")
-  examAt    String @default("")
-  resultAt  String @default("")
-  /// 已备材料，逗号分隔的 key（见 lib/targets.ts 的 MATERIAL_KEYS）
-  materials String @default("")
+  channel String @default("夏令营")
   /// 报名系统的网址（学校级，如研招网/报考服务系统）
-  link      String @default("")
+  link    String @default("")
   sortOrder Int    @default(0)
   majors    TargetMajor[]
   files     TargetFile[]

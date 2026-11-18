@@ -21,7 +21,7 @@ import {
 import { Dropdown } from "@/components/ui/dropdown";
 import { FilePreview } from "@/components/file-preview";
 import { cn } from "@/lib/utils";
-import { toast } from "@/lib/toast";
+import { reorderRows } from "@/lib/reorder";
 import { useCardDrag } from "@/lib/use-card-drag";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PopConfirm } from "@/components/ui/popconfirm";
@@ -62,7 +62,7 @@ const BACK_ROUTE_LABEL: Record<string, string> = {
   "/targets/other": "其它",
 };
 
-export type FileRow = {
+type FileRow = {
   id: number;
   majorId: number;
   docKey: string;
@@ -72,7 +72,7 @@ export type FileRow = {
   storedPath: string;
 };
 
-export type DetailTarget = {
+type DetailTarget = {
   id: number;
   school: string;
   channel: string;
@@ -84,8 +84,6 @@ const kb = (n: number) =>
 
 const fileUrl = (id: number, download = false) =>
   `/api/targets/file?id=${id}${download ? "&dl=1" : ""}`;
-
-const IMAGE_EXT = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"];
 
 /** 链接打开按钮：嵌在输入框内侧右下，默认灰底、悬停蓝底白字带投影 */
 function LinkOpen({ href, title }: { href: string; title: string }) {
@@ -121,18 +119,8 @@ function FileRowList({
   // 拖动排序：把手是最左侧的文件图标，松手后按新顺序落库
   const drag = useCardDrag({
     keys: files.map((f) => String(f.id)),
-    onPersist: (ordered) => {
-      fetch("/api/reorder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "targetFile", ids: ordered.map(Number) }),
-      })
-        .then((r) => r.json())
-        .then((j) => {
-          if (!j.ok) throw new Error(j.error ?? "保存失败");
-          onRefresh();
-        })
-        .catch(() => toast.error("排序保存失败"));
+    onPersist: async (ordered) => {
+      if (await reorderRows("targetFile", ordered.map(Number))) onRefresh();
     },
   });
 
@@ -252,7 +240,7 @@ function UploadButton({
   busy,
   label,
 }: {
-  onPick: (files: FileList) => void;
+  onPick: (files: File[]) => void;
   busy: boolean;
   label: string;
 }) {
@@ -271,7 +259,12 @@ function UploadButton({
         type="file"
         multiple
         className="hidden"
-        onChange={(e) => e.target.files && onPick(e.target.files)}
+        onChange={(e) => {
+          // 先取走文件再清 value：重选同名文件也能再次触发 onChange
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          if (files.length) onPick(files);
+        }}
       />
     </>
   );
@@ -322,16 +315,15 @@ function MajorCard({
   const [looseOpen, setLooseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
-  const looseRef = useRef<HTMLInputElement>(null);
 
   const loose = files.filter((f) => !f.docKey);
   // 全空（默认值）的专业直接删，否则必须过确认弹窗
   const majorEmpty = !m.college && !m.majorName && !m.direction && !m.noticeUrl && loose.length === 0;
 
-  const uploadLoose = async (list: FileList) => {
+  const uploadLoose = async (files: File[]) => {
     setBusy(true);
     try {
-      for (const f of Array.from(list)) {
+      for (const f of files) {
         const fd = new FormData();
         fd.append("targetId", String(targetId));
         fd.append("majorId", String(m.id));
@@ -342,7 +334,6 @@ function MajorCard({
       onRefresh();
     } finally {
       setBusy(false);
-      if (looseRef.current) looseRef.current.value = "";
     }
   };
 
@@ -636,13 +627,6 @@ function MajorCard({
           <div className="flex flex-col gap-1">
             <FileRowList targetId={targetId} files={loose} onRefresh={onRefresh} onPreview={setPreview} />
             <UploadButton onPick={uploadLoose} busy={busy} label="上传附件" />
-            <input
-              ref={looseRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => e.target.files && uploadLoose(e.target.files)}
-            />
           </div>
         ) : null}
       </div>

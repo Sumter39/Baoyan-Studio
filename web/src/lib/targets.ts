@@ -1,4 +1,4 @@
-/** 推免申请的批次、阶段与校级材料清单定义（纯常量，服务端/客户端共用） */
+/** 推免申请的批次、阶段与专业进度链定义（纯常量与纯函数，服务端/客户端共用） */
 
 export const CHANNELS = ["夏令营", "预推免", "九推", "其它"] as const;
 export type Channel = (typeof CHANNELS)[number];
@@ -27,16 +27,15 @@ export const DEGREES = ["待确认", "学硕", "专硕", "直博", "工程硕士
  * 未通过是终态分支，排在最后不进主流程。
  */
 export const STAGES = [
-  { key: "意向", tone: "neutral", hint: "还没投材料" },
-  { key: "已报名", tone: "blue", hint: "材料已投" },
-  { key: "已入营", tone: "violet", hint: "拿到入营或复试资格" },
-  { key: "已面试", tone: "amber", hint: "考核结束，等结果" },
-  { key: "优营", tone: "emerald", hint: "优营 / 预录取" },
-  { key: "候补", tone: "orange", hint: "候补，等递补" },
-  { key: "拟录取", tone: "emerald", hint: "系统里已确认" },
-  { key: "未通过", tone: "red", hint: "未入营 / 未通过" },
+  { key: "意向", tone: "neutral" },
+  { key: "已报名", tone: "blue" },
+  { key: "已入营", tone: "violet" },
+  { key: "已面试", tone: "amber" },
+  { key: "优营", tone: "emerald" },
+  { key: "候补", tone: "orange" },
+  { key: "拟录取", tone: "emerald" },
+  { key: "未通过", tone: "red" },
 ] as const;
-export type Stage = (typeof STAGES)[number]["key"];
 
 export const STAGE_TONE: Record<string, string> = {
   neutral: "bg-neutral-100 text-neutral-600 border-neutral-200",
@@ -58,52 +57,6 @@ export const STAGE_BAR: Record<string, string> = {
   orange: "bg-orange-400",
   red: "bg-red-400",
 };
-
-/**
- * 校级材料（一所学校一套，挂在 Target 上；成绩单、证件照这类公共材料属于材料库）。
- * 不是每所学校都要齐，只列出来由用户自己填，不做进度计算。
- */
-export const SCHOOL_DOCS = [
-  { key: "statement", name: "个人陈述" },
-  { key: "ppt", name: "面试 PPT" },
-  { key: "recommend", name: "推荐信" },
-] as const;
-export type DocKey = (typeof SCHOOL_DOCS)[number]["key"];
-
-/** 已备的校级材料 key 列表（Target.materials，逗号分隔） */
-export function doneDocs(raw: string): DocKey[] {
-  const picked = raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return SCHOOL_DOCS.filter((d) => picked.includes(d.key)).map((d) => d.key);
-}
-
-/** 阶段是否属于「已经有结果」（含专业进度链的终态） */
-export function isSettled(stage: string) {
-  return (
-    stage === "优营" ||
-    stage === "候补" ||
-    stage === "拟录取" ||
-    stage === "未通过" ||
-    stage === "不通过"
-  );
-}
-
-/**
- * 专业级进度链：正在报名中/报名完成 →（未）进入复试 → 优营 / 候补 / 不通过。
- * 存在 TargetMajor.status 里，学校级状态由这些值聚合而来。
- */
-export const MAJOR_STEPS = [
-  "正在报名中",
-  "报名完成",
-  "进入复试",
-  "未进复试",
-  "优营",
-  "候补",
-  "不通过",
-] as const;
-export type MajorStep = (typeof MAJOR_STEPS)[number];
 
 /** 走到「结果」这一层都算进过复试：优营 / 候补 / 不通过 都是复试之后的结论 */
 const INTERVIEW_PASSED = new Set(["进入复试", "优营", "候补", "不通过", "未通过"]);

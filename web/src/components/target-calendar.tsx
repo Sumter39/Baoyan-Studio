@@ -117,6 +117,8 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
     const [y, mm] = pick.split("-").map(Number);
     return { y, m: mm - 1 };
   });
+  // 首次渲染不播切月动画，只记切月方向
+  const [monthAnim, setMonthAnim] = useState<"" | "next" | "prev">("");
 
   // 6 行 × 7 列，周一开头
   const first = new Date(ym.y, ym.m, 1);
@@ -128,16 +130,24 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
   ];
   while (cells.length % 7 !== 0) cells.push(null);
 
+  /** 切月：按目标月份在前还是在后决定正文从哪侧淡入 */
+  const goTo = (y: number, m: number) => {
+    setMonthAnim(y * 12 + m > ym.y * 12 + ym.m ? "next" : "prev");
+    setYm({ y, m });
+    // 旧月份标签已经卸载，留着浮卡会悬在新网格上显示过期内容
+    setHover(null);
+  };
+
   const shift = (delta: number) => {
     const d = new Date(ym.y, ym.m + delta, 1);
-    setYm({ y: d.getFullYear(), m: d.getMonth() });
+    goTo(d.getFullYear(), d.getMonth());
   };
 
   const monthCount = monthCounts.get(ymKey(ym.y, ym.m)) ?? 0;
 
   // 悬停信息卡：坐标相对日历卡片，避免被网格的 overflow 裁掉
   const cardRef = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ ev: Ev; date: string; x: number; y: number } | null>(null);
+  const [hover, setHover] = useState<{ ev: Ev; date: string; x: number; y: number; ox: number } | null>(null);
 
   const showHover = (el: HTMLElement, ev: Ev, date: string) => {
     const cr = cardRef.current?.getBoundingClientRect();
@@ -145,7 +155,9 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
     const r = el.getBoundingClientRect();
     const W = 248;
     const x = Math.min(Math.max(r.left - cr.left - 8, 4), Math.max(cr.width - W - 4, 4));
-    setHover({ ev, date, x, y: r.bottom - cr.top + 6 });
+    // 增长原点对准芯片，浮卡从它所在的位置长出来
+    const ox = Math.min(Math.max(r.left - cr.left - x, 8), W - 8);
+    setHover({ ev, date, x, y: r.bottom - cr.top + 6, ox });
   };
 
   return (
@@ -187,7 +199,7 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
               todayKey={ymKey(today.getFullYear(), today.getMonth())}
               counts={monthCounts}
               onPick={(y, m) => {
-                setYm({ y, m });
+                goTo(y, m);
                 close();
               }}
             />
@@ -201,7 +213,7 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
           <ChevronRight size={16} />
         </button>
         <button
-          onClick={() => setYm({ y: today.getFullYear(), m: today.getMonth() })}
+          onClick={() => goTo(today.getFullYear(), today.getMonth())}
           className="ml-1 rounded-md px-2 py-1 text-[11px] text-neutral-500 transition-colors hover:bg-neutral-100"
         >
           回到本月
@@ -233,7 +245,12 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
       ) : null}
 
       <div
-        className="grid min-h-0 flex-1 grid-cols-7 gap-px overflow-hidden rounded-lg border border-border-subtle bg-border-subtle"
+        key={`${ym.y}-${ym.m}`}
+        className={cn(
+          "grid min-h-0 flex-1 grid-cols-7 gap-px overflow-hidden rounded-lg border border-border-subtle bg-border-subtle",
+          monthAnim === "next" && "month-in-next",
+          monthAnim === "prev" && "month-in-prev",
+        )}
         style={{ gridTemplateRows: `auto repeat(${cells.length / 7}, minmax(0, 1fr))` }}
       >
         {WEEK.map((w) => (
@@ -273,7 +290,7 @@ export function TargetCalendar({ targets }: { targets: TargetRow[] }) {
                     onFocus={(e) => showHover(e.currentTarget, ev, key)}
                     onBlur={() => setHover(null)}
                     className={cn(
-                      "w-fit max-w-full rounded-md px-1.5 py-0.5 text-[11px] leading-[16px] transition-colors duration-300 ease-out",
+                      "calendar-chip w-fit max-w-full rounded-md px-1.5 py-0.5 text-[11px] leading-[16px] transition-[background-color,translate] duration-[180ms] ease-out hover:-translate-y-px",
                       CHIP_TONE[ev.tone],
                     )}
                   >
@@ -362,7 +379,7 @@ function HoverCard({
   hover,
   todayKey,
 }: {
-  hover: { ev: Ev; date: string; x: number; y: number };
+  hover: { ev: Ev; date: string; x: number; y: number; ox: number };
   todayKey: string;
 }) {
   const { ev, date } = hover;
@@ -373,9 +390,13 @@ function HoverCard({
 
   return (
     <div
-      className="pointer-events-none absolute z-30 w-[248px] rounded-xl border border-border-subtle bg-white p-3 shadow-[0_12px_32px_-8px_#00000026]"
-      style={{ left: hover.x, top: hover.y }}
+      className="pointer-events-none absolute left-0 top-0 z-30 w-[248px] transition-transform duration-[120ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+      style={{ transform: `translate(${hover.x}px, ${hover.y}px)` }}
     >
+      <div
+        className="calendar-hover-in rounded-xl border border-border-subtle bg-white p-3 shadow-[0_12px_32px_-8px_#00000026]"
+        style={{ transformOrigin: `${hover.ox}px 0` }}
+      >
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 text-[13px] font-semibold text-content-emphasis">
           {ev.school}
@@ -408,6 +429,7 @@ function HoverCard({
             {days < 0 ? `已过 ${-days} 天` : days === 0 ? "今天" : `还剩 ${days} 天`}
           </span>
         </span>
+      </div>
       </div>
     </div>
   );

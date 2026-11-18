@@ -19,6 +19,8 @@
 
 **批次高亮还原**：详情页没有批次信息，用 localStorage 记住最后停留的列表页来还原侧栏高亮与返回箭头目标（`lib/targets-route.ts` 的 `useLastTargetsRoute`，`useSyncExternalStore` 实现，不在 effect 里 setState）；直接打开详情页（无历史）时补记为该校所属批次。
 
+**rail 位置记忆**：左缘 rail 点「院校」回到上次停留的批次列表页（同一 `targets:last-route` 记忆，AppRail 用 `useLastTargetsRoute` 响应式取值——rail 不随分区导航重挂，挂载读一次会拿陈旧值）；没来过落总览。栏2的「院校总览」仍直达总览。
+
 ## 数据字段
 
 ```

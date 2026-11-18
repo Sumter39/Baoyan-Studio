@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, useEffect, useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpDown, Check, Clock, Plus, Trash2 } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { reorderRows } from "@/lib/reorder";
 import { addTarget, deleteTarget } from "@/app/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useCardDrag } from "@/lib/use-card-drag";
@@ -64,22 +64,38 @@ export function TargetCard({
         onClick={open}
         onMouseEnter={prefetch}
         onPointerDown={sorting ? (e) => drag.onHandlePointerDown(e, key) : undefined}
+        onPointerMove={(e) => {
+          if (sorting) return;
+          const el = e.currentTarget;
+          const r = el.getBoundingClientRect();
+          el.style.setProperty("--mx", `${e.clientX - r.left}px`);
+          el.style.setProperty("--my", `${e.clientY - r.top}px`);
+        }}
         style={
           active
             ? { position: "fixed", width: drag.width, left: 0, top: 0, willChange: "transform" }
             : undefined
         }
-        className={`group relative flex min-h-[108px] flex-col justify-center gap-2.5 overflow-hidden rounded-xl border bg-white py-3.5 pl-[18px] pr-3 transition-[border-color,box-shadow,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`group target-card-motion relative flex min-h-[108px] flex-col justify-center gap-2.5 overflow-hidden rounded-xl border bg-white py-3.5 pl-[18px] pr-3 ${
           sorting
             ? "cursor-grab touch-none border-dashed border-neutral-300 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-16px_rgba(16,24,40,0.18)] active:cursor-grabbing"
-            : "cursor-pointer border-black/[0.06] shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:-translate-y-0.5 hover:border-black/[0.12] hover:shadow-[0_14px_36px_-16px_rgba(16,24,40,0.22)]"
+            : "cursor-pointer border-black/[0.06] shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:-translate-y-[3px] hover:scale-[1.005] hover:border-black/[0.12] hover:shadow-[0_14px_34px_-16px_rgba(16,24,40,0.2)]"
         } ${active ? "z-50 cursor-grabbing shadow-xl ring-1 ring-black/10" : ""}`}
       >
+        {/* 跟手柔光：坐标写进 CSS 变量，pointermove 不触发 React 重渲染 */}
         <span
-          className={`absolute inset-y-0 left-0 w-[6px] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:w-[7px] ${bar}`}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-0 opacity-0 transition-opacity duration-[180ms] group-hover:opacity-100"
+          style={{
+            background:
+              "radial-gradient(200px circle at var(--mx, 50%) var(--my, 50%), rgba(24,24,27,0.055), transparent 72%)",
+          }}
+        />
+        <span
+          className={`absolute inset-y-0 left-0 z-10 w-[6px] transition-all duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:w-[7px] ${bar}`}
         />
 
-        <div className="flex h-6 items-center justify-between gap-1.5">
+        <div className="relative z-10 flex h-6 items-center justify-between gap-1.5">
           <span
             className={`min-w-0 flex-1 truncate text-[14px] font-semibold transition-colors ${
               t.school
@@ -101,7 +117,7 @@ export function TargetCard({
         </div>
 
         {/* 报考专业：带边框小片，放得下就两个一行 */}
-        <div className="flex flex-wrap gap-1">
+        <div className="relative z-10 flex flex-wrap gap-1">
           {shown.length === 0 ? (
             <span className="rounded-md border border-dashed border-neutral-200 px-1.5 py-0.5 text-[11px] text-neutral-300 group-hover:border-neutral-300 group-hover:text-neutral-500">
               + 专业
@@ -126,7 +142,7 @@ export function TargetCard({
 
         {next ? (
           <span
-            className={`-ml-1 flex w-fit items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium tabular-nums ${
+            className={`relative z-10 -ml-1 flex w-fit items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium tabular-nums ${
               next.days <= 3
                 ? "bg-red-50 text-red-600"
                 : next.days <= 7
@@ -161,41 +177,14 @@ export function TargetBoard({ targets, channel }: { targets: TargetRow[]; channe
   const askDelete = (t: TargetRow) =>
     targetPristine(t) ? remove(t.id) : setConfirming(t);
 
-  // 空闲时把本页所有详情路由预取掉，点击即达（dev 下 Link 不自动预取）
   const router = useRouter();
-  useEffect(() => {
-    if (sorting) return;
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-      cancelIdleCallback?: (h: number) => void;
-    };
-    let timers: number[] = [];
-    const idle = w.requestIdleCallback?.(() => {
-      timers = targets.map((t, i) => window.setTimeout(() => router.prefetch(`/targets/${t.id}`), i * 150));
-    }, { timeout: 3000 });
-    if (idle === undefined) timers = [window.setTimeout(() => targets.forEach((t) => router.prefetch(`/targets/${t.id}`)), 1200)];
-    return () => {
-      if (idle !== undefined && w.cancelIdleCallback) w.cancelIdleCallback(idle);
-      timers.forEach((h) => window.clearTimeout(h));
-    };
-  }, [router, targets, sorting]);
 
   // 顺序以数据库 sortOrder 为准（拖拽排序落库后的手动顺序）
   const drag = useCardDrag({
     keys: targets.map((t) => String(t.id)),
     axis: "both",
-    onPersist: (ordered) => {
-      fetch("/api/reorder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "target", ids: ordered.map(Number) }),
-      })
-        .then((r) => r.json())
-        .then((j) => {
-          if (!j.ok) throw new Error(j.error ?? "保存失败");
-          router.refresh();
-        })
-        .catch(() => toast.error("排序保存失败"));
+    onPersist: async (ordered) => {
+      if (await reorderRows("target", ordered.map(Number))) router.refresh();
     },
   });
 
