@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ShimmerButton } from "@/components/ui/shimmer-button";
 import { FolderPreview, fileUrl, type Preview } from "@/components/folder-preview";
 import { FolderFileGroup, type FileRow } from "@/components/folder-file-group";
 import { cn } from "@/lib/utils";
@@ -390,14 +391,10 @@ export function FolderView({
     <div className="flex flex-col gap-4">
       {/* 新建文件（标题由顶栏展示） */}
       <div className="flex items-center justify-end gap-3">
-        <button
-          onClick={() => createRef.current?.click()}
-          disabled={busy}
-          className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border-subtle bg-white px-2.5 text-[13px] text-content-default shadow-xs transition-colors hover:bg-neutral-50 disabled:opacity-50"
-        >
+        <ShimmerButton onClick={() => createRef.current?.click()} disabled={busy}>
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
           新建文件
-        </button>
+        </ShimmerButton>
         <input
           ref={createRef}
           type="file"
@@ -477,59 +474,16 @@ export function FolderView({
 
       <FolderPreview preview={preview} onClose={() => setPreview(null)} />
 
-      {/* 删除确认弹窗 */}
-      {confirmDelete ? (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-6"
-          onClick={() => setConfirmDelete(null)}
-          style={{ animation: "fade-in 150ms ease-out" }}
-        >
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-          <div
-            className="relative w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-            style={{ animation: "modal-in 200ms cubic-bezier(0.16, 1, 0.3, 1)" }}
-          >
-            <div className="flex items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
-                <Trash2 size={17} />
-              </span>
-              <div className="min-w-0">
-                <div className="text-[14px] font-semibold text-content-emphasis">删除文件组</div>
-                <Tooltip>
-                  <TooltipTrigger render={<div className="cursor-default truncate text-[12px] text-neutral-500" />}>
-                    {confirmDelete.group}
-                  </TooltipTrigger>
-                  <TooltipContent side="top">{confirmDelete.group}</TooltipContent>
-                </Tooltip>
-              </div>
-            </div>
-            <p className="mt-3 text-[12.5px] leading-5 text-neutral-600">
-              组内的源文件、PDF 版与逐页图片将一并删除，此操作无法恢复。
-            </p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={() => setConfirmDelete(null)}
-                className="h-8 rounded-lg border border-border-subtle px-3 text-[12.5px] text-neutral-600 transition-colors hover:bg-neutral-50"
-              >
-                取消
-              </button>
-              <button
-                onClick={confirmRemove}
-                disabled={busyIds.has(confirmDelete.id)}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-red-600 px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60"
-              >
-                {busyIds.has(confirmDelete.id) ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <Trash2 size={13} />
-                )}
-                确认删除
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {/* 删除确认弹窗（全局确认框组件） */}
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title="删除文件组"
+        subtitle={confirmDelete?.group}
+        description="组内的源文件、PDF 版与逐页图片将一并删除，此操作无法恢复。"
+        busy={confirmDelete ? busyIds.has(confirmDelete.id) : false}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={confirmRemove}
+      />
     </div>
   );
 }

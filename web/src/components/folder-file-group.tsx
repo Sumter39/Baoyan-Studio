@@ -3,7 +3,7 @@
 import { Check, Download, Eye, FileText, GripVertical, Image as ImageIcon, Pencil, Upload, Wand2, Trash2 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { fileUrl, type Preview } from "@/components/folder-preview";
-import { cn } from "@/lib/utils";
+import { cn, fmtSize } from "@/lib/utils";
 
 export type FileRow = {
   id: number;
@@ -20,20 +20,10 @@ export type FileRow = {
   sortOrder: number;
 };
 
-function fmtSize(b: number) {
-  if (!b) return "—";
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
-  return `${(b / 1024 / 1024).toFixed(1)} MB`;
-}
-
 function kindIcon(row: FileRow) {
   if (row.kind === "image" || ["jpg", "jpeg", "png", "webp"].includes(row.ext))
     return ImageIcon;
   return FileText;
-}
-
-function cn2(...parts: (string | false | undefined)[]) {
-  return parts.filter(Boolean).join(" ");
 }
 
 /** 单个文件组卡片：组头（拖拽把手/重命名/替换/删除）+ 源文件、PDF 版、逐页图片行 + 生成按钮 */
@@ -143,7 +133,7 @@ export function FolderFileGroup({
         </span>
       ) : null}
       <label
-        className={cn2(
+        className={cn(
           "ml-auto flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle px-2 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50",
           busy ? "pointer-events-none opacity-50" : "",
         )}

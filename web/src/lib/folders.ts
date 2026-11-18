@@ -99,10 +99,6 @@ export function folderOf(category: string): FolderDef | null {
   return FOLDERS.find((f) => f.name === stripped || f.legacy.some((l) => l.replace(/^\d+-/, "") === stripped)) ?? null;
 }
 
-export function folderByKey(key: string): FolderDef | undefined {
-  return FOLDERS.find((f) => f.key === key);
-}
-
 export function groupCounts(rows: Array<{ category: string }>): Record<string, number> {
   return rows.reduce<Record<string, number>>((acc, r) => {
     const folder = folderOf(r.category);

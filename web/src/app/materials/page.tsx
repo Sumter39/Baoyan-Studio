@@ -19,11 +19,10 @@ export default async function MaterialsPage({
   if (!folder) return <FolderMemory />;
 
   const materials = await prisma.material.findMany({ orderBy: { id: "desc" } });
-  const filesByFolder: Record<string, FileRow[]> = {};
+  const files: FileRow[] = [];
   for (const m of materials) {
-    const f = folderOf(m.category);
-    if (!f) continue;
-    (filesByFolder[f.key] ??= []).push({
+    if (folderOf(m.category)?.key !== folder.key) continue;
+    files.push({
       id: m.id,
       name: m.name,
       path: m.path,
@@ -39,5 +38,5 @@ export default async function MaterialsPage({
     });
   }
 
-  return <FolderView folder={folder} files={filesByFolder[folder.key] ?? []} />;
+  return <FolderView folder={folder} files={files} />;
 }

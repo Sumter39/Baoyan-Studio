@@ -47,10 +47,6 @@ export function listJobs(): DeriveJob[] {
   return [...jobs.values()];
 }
 
-export function getJob(sourceId: number): DeriveJob | undefined {
-  return jobs.get(sourceId);
-}
-
 function activeCount() {
   let n = 0;
   for (const j of jobs.values()) if (j.state === "running") n += 1;

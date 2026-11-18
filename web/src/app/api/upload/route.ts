@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { replaceSource, uploadAsGroup } from "@/lib/files";
+import { UPLOAD_FOLDER } from "@/lib/folders";
 
 const MAX_SIZE = 50 * 1024 * 1024;
 
 export async function POST(request: Request) {
   const form = await request.formData();
   const files = form.getAll("files").filter((f): f is File => f instanceof File);
-  const folder = ((form.get("folder") as string | null) ?? "").trim() || "用户上传";
+  const folder = ((form.get("folder") as string | null) ?? "").trim() || UPLOAD_FOLDER;
   const replaceId = Number(form.get("replaceSourceId") ?? 0);
 
   if (files.length === 0) {
