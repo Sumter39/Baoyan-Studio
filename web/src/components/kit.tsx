@@ -1,13 +1,10 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({
-  title,
   desc,
   actions,
 }: {
-  title?: string;
   desc?: string;
   actions?: ReactNode;
 }) {
@@ -50,42 +47,5 @@ export function Panel({
       ) : null}
       <div className={bodyClassName}>{children}</div>
     </section>
-  );
-}
-
-export function Metric({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: ReactNode;
-  hint?: string;
-}) {
-  return (
-    <div className="rounded-xl border border-neutral-200 bg-white px-5 py-4">
-      <div className="text-xs leading-4 text-neutral-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold leading-8 tabular-nums text-[#171717]">{value}</div>
-      {hint ? <div className="mt-0.5 text-xs leading-4 text-neutral-500">{hint}</div> : null}
-    </div>
-  );
-}
-
-export function TableHead({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-5 py-2 text-[12px] leading-4 text-neutral-500">
-      {children}
-    </div>
-  );
-}
-
-export function LinkArrow({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className="text-[12px] leading-4 text-neutral-500 transition-colors hover:text-neutral-900"
-    >
-      {children}
-    </Link>
   );
 }

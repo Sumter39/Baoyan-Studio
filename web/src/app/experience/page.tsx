@@ -1,5 +1,4 @@
 import { connection } from "next/server";
-import { PageHeader } from "@/components/kit";
 import { prisma } from "@/lib/prisma";
 import { EXP_GRID } from "@/lib/grids";
 import { ExperienceAddButton, ExperienceRow } from "@/components/lib-rows";
@@ -18,8 +17,6 @@ export default async function ExperiencePage() {
 
   return (
     <div className="min-w-0 space-y-6">
-      <PageHeader title="经历库" />
-
       <div className="rounded-xl border border-border-subtle bg-white">
         <div className={`grid ${EXP_GRID} gap-2 rounded-t-[11px] border-b border-border-subtle/60 bg-neutral-50 py-1.5 pl-10 pr-3 text-[11px] text-neutral-500`}>
           <span className="pl-[9px]">类型</span>
