@@ -15,7 +15,7 @@ const MAX_TOTAL = 16000;
 type QuotePick = { x: number; y: number; text: string; label: string; context?: string };
 
 /**
- * 划选摘录（仿 ZCode）：思考/正文产出/右侧正文中选中文字 → 只引用选中片段。
+ * 划选摘录（仿 ZCode）：思考/产出卡/对话说明/右侧正文中选中文字 → 只引用选中片段。
  * 对话本身已压入全文，摘录的作用是精确定位段落，故带上在当前稿中的段落号。
  * 返回 selections（随下一条指令完整注入）与浮条节点（浮条自行 portal 到 body）。
  */
@@ -56,7 +56,9 @@ export function useQuoteExcerpt(content: string) {
               ? "思考摘录"
               : host.dataset.quoteSource === "result"
                 ? "产出摘录"
-                : "正文摘录",
+                : host.dataset.quoteSource === "note"
+                  ? "对话摘录"
+                  : "正文摘录",
         });
       }, 0);
     };

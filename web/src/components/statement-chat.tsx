@@ -59,7 +59,7 @@ function NoteText({ text }: { text: string }) {
     .split(/\n{2,}/)
     .filter((p) => p.trim());
   return (
-    <div className="min-w-0 space-y-2 text-justify text-[14px] leading-[1.625] text-neutral-800">
+    <div data-quote-source="note" className="min-w-0 space-y-2 text-justify text-[14px] leading-[1.625] text-neutral-800">
       {paras.map((p, i) => (
         <div key={i} className="whitespace-pre-wrap break-words">
           {p}
