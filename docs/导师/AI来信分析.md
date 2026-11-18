@@ -6,7 +6,7 @@
 
 - **只有黑色 CTA 弹确认框**（耗时动态预估）；点「未分析来信」统计行不弹框，经 `advisors:unanalyzed` 事件让主界面切到「未分析」过滤视图（强制展开全部层级）。
 - 确认弹窗动态预估：`GET /api/ai/analyze-advisors` 拉历史平均单导师耗时（AiUsage）× 待分析导师数 ÷ 4 路并发，显示「预计约 N」；无历史数据回退「约 1–2 分钟」。
-- 分析以 SSE 推送（`start` / 每位导师 `progress` / `end` 汇总），CTA 内嵌进度填充条，文字「分析中 done/total · 约剩 N」（剩余时间 = 已耗时/已完成 × 剩余）。URL 带 `?mockProgress` 走假进度演示，不调模型不写库。
+- 分析以 SSE 推送（`start` / 每位导师 `progress` / `end` 汇总），CTA 内嵌进度填充条，文字「分析中 done/total · 约剩 N」（剩余时间 = 已耗时/已完成 × 剩余）。
 
 ## 分析管线（POST /api/ai/analyze-advisors）
 

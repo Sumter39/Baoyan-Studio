@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Loader2, X } from "lucide-react";
+import { ADVISOR_STAGES, RECRUITING } from "@/lib/advisors";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -25,9 +26,6 @@ const FIELD_LABELS: Record<string, string> = {
   recruiting: "招生情况",
   stage: "老师意向",
 };
-
-const RECRUITING = ["明确招生", "名额未知", "名额已满", "不招生"];
-const STAGES = ["待联系", "已发信", "待确认", "已接受", "已婉拒"];
 
 /** 勾选状态持久化键：按草稿 id 存，跨开关面板/刷新保留上次的选择 */
 const PICKED_KEY = "advisors-ai-draft-picked";
@@ -282,7 +280,7 @@ export function AiDraftSheet({
                                   }
                                   className="h-6 min-w-0 flex-1 rounded border border-border-subtle bg-white px-1 text-[12px] outline-none focus:border-neutral-400"
                                 >
-                                  {(key === "recruiting" ? RECRUITING : STAGES).map((o) => (
+                                  {(key === "recruiting" ? RECRUITING.map((r) => r.key) : ADVISOR_STAGES.map((s) => s.key)).map((o) => (
                                     <option key={o} value={o}>
                                       {o}
                                     </option>

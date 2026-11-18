@@ -117,23 +117,6 @@ export function AdvisorDrawerFooter({
     if (busy || unanalyzed === 0) return;
     setBusy(true);
     setProgress({ done: 0, total: unanalyzed, etaSec: null });
-    // 开发预览：URL 带 ?mockProgress 时走假进度演示 UI，不调用模型
-    if (new URLSearchParams(window.location.search).has("mockProgress")) {
-      const t0 = Date.now();
-      for (let done = 1; done <= unanalyzed; done++) {
-        await new Promise((r) => setTimeout(r, 900));
-        const elapsed = (Date.now() - t0) / 1000;
-        setProgress({
-          done,
-          total: unanalyzed,
-          etaSec: done < unanalyzed ? Math.ceil((elapsed / done) * (unanalyzed - done)) : null,
-        });
-      }
-      toast.success("（预览模式）分析完成");
-      setBusy(false);
-      setProgress(null);
-      return;
-    }
     try {
       const startedAt = Date.now();
       const res = await fetch("/api/ai/analyze-advisors", { method: "POST" });

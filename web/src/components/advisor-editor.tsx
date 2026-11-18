@@ -8,7 +8,10 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dropdown, LockedSlot } from "@/components/ui/dropdown";
 import { toast } from "@/lib/toast";
 import {
+  ADVISOR_STAGES,
   RECRUITING,
+  stageBarClass,
+  stagePillClass,
   type AdvisorRow,
 } from "@/lib/advisors";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
@@ -353,6 +356,15 @@ export function AdvisorEditor({
             </Group>
 
             <Group title="套磁进度">
+              <Field label="进度">
+                <Chips
+                  value={v.stage}
+                  options={ADVISOR_STAGES.map((s) => s.key)}
+                  dot={(x) => stageBarClass(x)}
+                  activeClass={stagePillClass}
+                  onChange={(x) => set("stage", x)}
+                />
+              </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="首次联系">
                   <input
@@ -533,15 +545,22 @@ function Chips({
   value,
   options,
   onChange,
+  dot,
+  activeClass,
 }: {
   value: string;
   options: readonly string[];
   onChange: (v: string) => void;
+  /** 选项圆点的底色类（进度用阶段色，招生情况不带点） */
+  dot?: (key: string) => string;
+  /** 选中态配色（进度用列表筛选 pill 同款阶段色；缺省 = 黑底白字） */
+  activeClass?: (key: string) => string;
 }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {options.map((o) => {
         const active = o === value;
+        const tone = activeClass?.(o);
         return (
           <button
             key={o}
@@ -550,10 +569,20 @@ function Chips({
             className={cn(
               "flex items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] transition-colors duration-200",
               active
-                ? "border-neutral-900 bg-neutral-900 text-white"
+                ? tone
+                  ? cn("font-medium", tone)
+                  : "border-neutral-900 bg-neutral-900 text-white"
                 : "border-border-subtle text-neutral-600 hover:border-neutral-300 hover:bg-neutral-50",
             )}
           >
+            {dot ? (
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  active && !tone ? "bg-white/80" : dot(o),
+                )}
+              />
+            ) : null}
             {o}
           </button>
         );

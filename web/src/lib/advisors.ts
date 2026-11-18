@@ -13,7 +13,6 @@ export const ADVISOR_STAGES = [
   { key: "已接受", tone: "emerald", hint: "老师明确愿意接收" },
   { key: "已婉拒", tone: "red", hint: "老师明确不愿意" },
 ] as const;
-export type AdvisorStage = (typeof ADVISOR_STAGES)[number]["key"];
 
 /** 招生情况与进度分开：名额是对方的客观状态，进度是我的动作 */
 export const RECRUITING = [
@@ -22,7 +21,6 @@ export const RECRUITING = [
   { key: "名额已满", tone: "amber" },
   { key: "不招生", tone: "red" },
 ] as const;
-export type Recruiting = (typeof RECRUITING)[number]["key"];
 
 export const stageTone = (stage: string) =>
   ADVISOR_STAGES.find((s) => s.key === stage)?.tone ?? "neutral";
