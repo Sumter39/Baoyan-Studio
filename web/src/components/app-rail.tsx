@@ -1,18 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { IconBookFlip } from "@/components/icons";
+import { usePathname, useRouter } from "next/navigation";
+import { IconBookFlip, IconMsgs, IconSpark, IconStore, IconUser, IconWallet } from "@/components/icons";
 import { useState, type ReactNode } from "react";
+import { useLastTargetsRoute } from "@/lib/targets-route";
 import type { AreaKey } from "@/components/app-sidebar";
 import { ROUTE_ICONS } from "@/components/route-icons";
-import {
-  IconMsgs,
-  IconSpark,
-  IconStore,
-  IconUser,
-  IconWallet,
-} from "@/components/icons";
 
 const ITEMS: {
   area: AreaKey;
@@ -25,12 +19,8 @@ const ITEMS: {
   { area: "targets", href: "/targets", label: "院校", Icon: IconStore },
   { area: "advisors", href: "/advisors", label: "导师", Icon: ROUTE_ICONS["/advisors"] },
   { area: "statement", href: "/statement", label: "AI 文书", Icon: IconMsgs },
-  { area: "learn", href: "/learn", label: "课程学习", Icon: LearnIcon },
+  { area: "learn", href: "/learn", label: "课程学习", Icon: IconBookFlip },
 ];
-
-function LearnIcon(p: { className?: string; "data-hovered"?: boolean }) {
-  return <IconBookFlip {...p} />;
-}
 
 export function AppRail({
   name,
@@ -47,6 +37,11 @@ export function AppRail({
 }) {
   const router = useRouter();
   const [hovered, setHovered] = useState<string | null>(null);
+  // 院校位置记忆：rail 点回来落上次停留的批次列表页（targets:last-route，与详情页返回/高亮同源），
+  // 没来过落总览。用响应式 store 而非挂载读一次——rail 不随分区导航重挂，读一次会拿到陈旧值
+  const pathname = usePathname();
+  const lastTargetsRoute = useLastTargetsRoute(pathname);
+  const targetsHref = lastTargetsRoute ?? "/targets";
 
   return (
     <aside className="flex flex-col items-center justify-between">
@@ -85,9 +80,11 @@ export function AppRail({
         </div>
 
         <div className="flex flex-col gap-2">
-          {ITEMS.map(({ area, href, label, Icon }) => (
+          {ITEMS.map(({ area, href: baseHref, label, Icon }) => {
+            const href = area === "targets" ? targetsHref : baseHref;
+            return (
             <Link
-              key={href}
+              key={baseHref}
               href={href}
               aria-label={label}
               onPointerEnter={() => {
@@ -111,7 +108,8 @@ export function AppRail({
                 {label}
               </span>
             </Link>
-          ))}
+            );
+          })}
         </div>
       </div>
 

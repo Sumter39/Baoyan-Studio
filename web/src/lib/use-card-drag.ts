@@ -32,6 +32,7 @@ export function useCardDrag(opts: {
   const names = keys;
   const namesRef = useRef(names);
   namesRef.current = names;
+  namesRef.current = names;
   const persistRef = useRef(onPersist);
   persistRef.current = onPersist;
 

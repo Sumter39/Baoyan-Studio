@@ -237,6 +237,60 @@ body {
   animation: overlay-in 180ms ease-out both;
 }
 
+/* Agent 界面微动效（课程学习工作台）：思考光点 + 生成卡流光边 */
+@keyframes agent-orb {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+.agent-orb {
+  animation: agent-orb 1.1s ease-in-out infinite;
+}
+
+@property --beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes agent-beam {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+/* 只描边不填色的流光边：conic 渐变 + 双层 mask 挖出 1px 边，父级需 relative+overflow-hidden */
+.agent-beam::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg,
+    transparent 250deg,
+    #a3a3a3 305deg,
+    #171717 335deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: agent-beam 2.8s linear infinite;
+  pointer-events: none;
+}
+
 /* dub 横幅方格纹理（32px 网格，右侧渐隐） */
 .dub-grid {
   background-image:
@@ -355,6 +409,16 @@ body {
     from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  /* 对话门禁引导卡定位：相关输入框自身边缘蓝光，一拍渐隐（fill-mode forwards 停在透明） */
+  @keyframes gate-glow {
+    0% { box-shadow: 0 0 0 1.5px rgba(59, 130, 246, 0.55), 0 0 10px 1px rgba(59, 130, 246, 0.3); }
+    100% { box-shadow: 0 0 0 1.5px rgba(59, 130, 246, 0), 0 0 10px 1px rgba(59, 130, 246, 0); }
+  }
+  /* 虚线死框（LockedSlot）：蓝色虚线描边叠在自身虚线边框上 + 微光晕，与实框的实线光圈对应 */
+  @keyframes gate-glow-dashed {
+    0% { outline-color: rgba(59, 130, 246, 0.65); box-shadow: 0 0 8px 0 rgba(59, 130, 246, 0.28); }
+    100% { outline-color: rgba(59, 130, 246, 0); box-shadow: 0 0 8px 0 rgba(59, 130, 246, 0); }
+  }
   /* 思考流「正在思考」渐变流动字（抄 ZCode animated-gradient-text） */
   .animated-gradient-text {
     background: linear-gradient(90deg, #0a0a0a 0%, #0a0a0a 34%, #0a0a0a38 50%, #0a0a0a 66%, #0a0a0a 100%);
@@ -454,6 +518,151 @@ body {
   .docx-preview td, .docx-preview th { border: 1px solid #d4d4d4; padding: 6px 10px; }
   .docx-preview img { max-width: 100%; }
   .docx-preview ul, .docx-preview ol { padding-left: 1.6em; margin: 0.6em 0; }
+}
+
+@layer base {
+  /* 档案行内表格删行：先整行淡出，再由 React 移除；表格行无法平滑收高，收缩交给移除瞬间。
+     只动 opacity——对 <tr> 做 translate 会在折叠边框上画出粗线 */
+  @keyframes row-leaving {
+    to {
+      opacity: 0;
+    }
+  }
+  .row-leaving {
+    animation: row-leaving 160ms ease-in forwards;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .row-leaving {
+      animation-duration: 1ms;
+    }
+  }
+
+  /* 删除确认气泡：从指向删除图标的小尖角处展开，落定即停 */
+  @keyframes popconfirm-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  .popconfirm-in {
+    animation: popconfirm-in 170ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .popconfirm-in {
+      animation: none;
+    }
+  }
+
+  /* 删除图标悬停开盖：盖子（盖沿 + 提手）脱离罐体上浮 3px 并轻倾 6°，罐体不动。
+   小尺寸下绕端点旋转会变成斜杠，整盖抬起反而干净；回位带一点回弹（图标根节点需 overflow visible） */
+  .trash-lid {
+    transform-box: view-box;
+    transform-origin: 12px 7px;
+    transition: transform 200ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+  button:hover .trash-lid {
+    transform: translateY(-3px) rotate(-6deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .trash-lid {
+      transition: none;
+    }
+    button:hover .trash-lid {
+      transform: none;
+    }
+  }
+
+  /* 日历芯片：悬停抬 1px；位移与底色都走 180ms 跟手曲线（与全站 ease-out 系一致） */
+  @media (prefers-reduced-motion: reduce) {
+    .calendar-chip:hover {
+      translate: none;
+    }
+  }
+
+  /* 悬停浮卡：140ms 从芯片方向长出来；换到另一枚芯片时只平移 120ms（见组件内 transition-transform） */
+  @keyframes calendar-hover-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+  .calendar-hover-in {
+    animation: calendar-hover-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* 月份正文切换：下月从右、上月从左，头部不动；行数变化不参与动画，避免整页抖 */
+  @keyframes month-in-next {
+    from {
+      opacity: 0;
+      transform: translateX(6px);
+    }
+  }
+  @keyframes month-in-prev {
+    from {
+      opacity: 0;
+      transform: translateX(-6px);
+    }
+  }
+  .month-in-next {
+    animation: month-in-next 180ms ease-out both;
+  }
+  .month-in-prev {
+    animation: month-in-prev 180ms ease-out both;
+  }
+
+  /* 数据总览入场（描边优先）：环顺时针描出、柱从 0 生长，漏斗只淡入。
+     只挂 is-played 一次，滚动回来不重播；延迟由组件内 animationDelay 设置 */
+  @keyframes stat-bar-in {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes stat-band-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes stat-arc-in {
+    from {
+      stroke-dasharray: 0 251.33;
+    }
+  }
+  .stats-reveal.is-played .stat-bar {
+    animation: stat-bar-in 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    transform-origin: left center;
+  }
+  .stats-reveal.is-played .stat-band {
+    animation: stat-band-in 360ms ease-out backwards;
+  }
+  .stats-reveal.is-played .stat-arc {
+    animation: stat-arc-in 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .calendar-hover-in,
+    .month-in-next,
+    .month-in-prev,
+    .stats-reveal.is-played .stat-bar,
+    .stats-reveal.is-played .stat-band,
+    .stats-reveal.is-played .stat-arc {
+      animation: none;
+    }
+  }
+
+  /* 院校批次卡片悬停轻弹：Tailwind v4 的 translate/scale 是独立属性，必须单独过渡，否则只有阴影在动、抬升是瞬跳 */
+  .target-card-motion {
+    transition:
+      border-color 0.22s ease-out,
+      box-shadow 0.3s ease-out,
+      transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1),
+      translate 0.26s cubic-bezier(0.34, 1.4, 0.64, 1),
+      scale 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
 }
 
 @layer base {

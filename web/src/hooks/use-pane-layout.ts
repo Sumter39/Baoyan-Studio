@@ -6,34 +6,51 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
  * 三栏宽度契约（对齐 WorkBuddy 逆向结果）：
  * 左栏像素语义——280 起步可拖 240~360，拖到 <120 吸附收起为 48px 窄条、>150 吸附展开（侧栏清单固定宽是行业惯例）；
  * 中/右栏按比例分配——对话区以「占左栏以外灵活区的比例」持久化，窗口缩放或拖去别的屏幕后比例保持，
- * 渲染时按当前灵活区重推像素宽（极小窗口有 280px 兜底，比例让位可用性）。
+ * 渲染时按当前灵活区重推像素宽（对话 320px 兜底随窄工作台按比例缩，不让它吃掉正文区）。
+ * 窄工作台（<900px，手机横屏/分屏）自动把左栏收成 48px 窄条，回宽屏自动弹回；用户手动收展的态不被覆盖。
  */
 export const SESSIONS_W = { expanded: 280, min: 240, max: 360, collapse: 120, expand: 150, collapsed: 48 };
 export const CHAT_RATIO = { default: 0.42, min: 0.2, max: 0.75, floorPx: 320 };
-
-const LAYOUT_KEY = "statement-workbench-layout";
+/** 对话兜底在窄工作台的缩放系数：flex×0.45 达到 320 后回到固定兜底 */
+const CHAT_FLEX_FLOOR = 0.45;
+/** 左栏自动收起的工作台宽度阈值 */
+const AUTO_COLLAPSE_W = 900;
 
 const clampWidth = (w: number, min: number, max: number) => Math.round(Math.min(max, Math.max(min, w)));
 const clampRatio = (r: number) => Math.min(CHAT_RATIO.max, Math.max(CHAT_RATIO.min, r));
 
-/** 三栏宽度：左栏拖拽 + 吸附收起；对话区比例持久化。写盘跳过挂载首跑，防 StrictMode 重放覆盖 */
-export function usePaneLayout() {
+/**
+ * 三栏宽度：左栏拖拽 + 吸附收起；中区比例持久化。写盘跳过挂载首跑，防 StrictMode 重放覆盖。
+ * storageKey 区分多个工作台各自记忆；defaultRatio 是该工作台首次使用的中区占比（对话流 0.42，工作区可放宽）；
+ * reservePx 是右栏最小宽的硬预留（如课件阅读器 min-w），中区按比例算出的宽不得超过灵活区减它，否则右栏被挤出工作台。
+ */
+export function usePaneLayout(
+  storageKey = "statement-workbench-layout",
+  defaultRatio = CHAT_RATIO.default,
+  reservePx = 0,
+) {
   // 初始一律默认值（SSR 安全，避免 hydration style 错位），挂载后 paint 前再测量并恢复上次布局
   const [sessionsWidth, setSessionsWidth] = useState(SESSIONS_W.expanded);
   const [sessionsCollapsed, setSessionsCollapsed] = useState(false);
-  /** 对话区占灵活区（工作台 - 左栏）的比例：单一持久化事实，像素宽由它按当前容器推导 */
-  const [chatRatio, setChatRatio] = useState(CHAT_RATIO.default);
+  /** 中区占灵活区（工作台 - 左栏）的比例：单一持久化事实，像素宽由它按当前容器推导 */
+  const [chatRatio, setChatRatio] = useState(defaultRatio);
   /** 工作台容器宽：ResizeObserver 跟踪，缩放窗口/换屏时按比例重推 */
   const [workW, setWorkW] = useState(0);
   const workbenchRef = useRef<HTMLDivElement>(null);
 
   const sessionsPx = sessionsCollapsed ? SESSIONS_W.collapsed : sessionsWidth;
+  /** 中区可分宽度 = 工作台 − 左栏（右栏吃剩余，同 statement 契约） */
+  const flexOf = (workbenchW: number, sessionsW: number) => Math.max(1, workbenchW - sessionsW);
+  /** 对话兜底：宽工作台 320px 固定，窄工作台按比例缩（否则兜底+左栏吃满灵活区，正文区只剩一条缝） */
+  const chatFloor = (flex: number) => Math.min(CHAT_RATIO.floorPx, Math.round(flex * CHAT_FLEX_FLOOR));
   const chatWidth = useMemo(
-    () =>
-      workW > 0
-        ? Math.max(CHAT_RATIO.floorPx, Math.round(chatRatio * (workW - sessionsPx)))
-        : Math.round(CHAT_RATIO.default * (1280 - SESSIONS_W.expanded)),
-    [workW, sessionsPx, chatRatio],
+    () => {
+      const flex = workW > 0 ? flexOf(workW, sessionsPx) : 1280 - SESSIONS_W.expanded;
+      const want = Math.max(chatFloor(flex), Math.round(chatRatio * flex));
+      // 右栏硬预留：中区宽压到灵活区减预留，宁可中区变窄也不把右栏挤出工作台
+      return reservePx > 0 ? Math.max(0, Math.min(want, flex - reservePx)) : want;
+    },
+    [workW, sessionsPx, chatRatio, reservePx],
   );
 
   /** 拖拽中的栏（宽度由 DOM 直改跟手，松手一次性提交 state，绕过逐帧 React 渲染） */
@@ -55,33 +72,50 @@ export function usePaneLayout() {
   const snapTimerRef = useRef(0);
   /** 持久化 effect 的首跑守卫 */
   const layoutHydratedRef = useRef(false);
+  /** 窄屏自动收起标记：只标记自动行为，回宽屏时弹回；用户手动收展的不动 */
+  const autoCollapsedRef = useRef(false);
+  const applyAutoCollapse = (w: number) => {
+    if (w <= 0) return;
+    if (w < AUTO_COLLAPSE_W) {
+      if (!sessionsCollapsedRef.current) {
+        autoCollapsedRef.current = true;
+        sessionsCollapsedRef.current = true;
+        setSessionsCollapsed(true);
+      }
+    } else if (autoCollapsedRef.current && sessionsCollapsedRef.current) {
+      autoCollapsedRef.current = false;
+      sessionsCollapsedRef.current = false;
+      setSessionsCollapsed(false);
+    }
+  };
 
-  /** 灵活区实宽（工作台 - 左栏），以 DOM 为准：拖拽提交与旧像素迁移共用同一口径 */
+  /** 中区可分宽（工作台 - 左栏 - 右栏预留），以 DOM 为准：拖拽提交与旧像素迁移共用同一口径 */
   const flexNow = () => {
     const w = workbenchRef.current?.getBoundingClientRect().width ?? 0;
     const s = sessionsBoxRef.current?.getBoundingClientRect().width ?? sessionsPx;
-    return Math.max(1, w - s);
+    return flexOf(w, s);
   };
 
   useLayoutEffect(() => {
     // paint 前测量容器并恢复上次布局（无跳变）；持久化 effect 首跑跳过，避免把默认值抢先写盘
     const wbW = workbenchRef.current?.getBoundingClientRect().width ?? 0;
     if (wbW > 0) setWorkW(wbW);
+    applyAutoCollapse(wbW);
     try {
-      const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}");
+      const v = JSON.parse(localStorage.getItem(storageKey) || "{}");
       if (typeof v.sessions === "number" && v.sessions >= SESSIONS_W.min && v.sessions <= SESSIONS_W.max) {
         setSessionsWidth(v.sessions);
       }
       if (v.sessionsCollapsed === true) setSessionsCollapsed(true);
       if (typeof v.chat === "number" && v.chat > 0) {
-        // 旧格式存像素（>1）：按当前灵活区折算成比例迁移；新格式即比例
+        // 旧格式存像素（>1）：按当前可分宽折算成比例迁移；新格式即比例
         const s =
           v.sessionsCollapsed === true
             ? SESSIONS_W.collapsed
             : typeof v.sessions === "number"
               ? v.sessions
               : SESSIONS_W.expanded;
-        setChatRatio(clampRatio(v.chat > 1 ? v.chat / Math.max(1, wbW - s) : v.chat));
+        setChatRatio(clampRatio(v.chat > 1 ? v.chat / flexOf(wbW, s) : v.chat));
       }
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,10 +127,12 @@ export function usePaneLayout() {
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const w = el.getBoundingClientRect().width;
+      applyAutoCollapse(w);
       setWorkW((cur) => (Math.abs(cur - w) < 1 ? cur : w));
     });
     ro.observe(el);
     return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -107,10 +143,10 @@ export function usePaneLayout() {
       return;
     }
     localStorage.setItem(
-      LAYOUT_KEY,
+      storageKey,
       JSON.stringify({ sessions: sessionsWidth, chat: chatRatio, sessionsCollapsed }),
     );
-  }, [sessionsWidth, chatRatio, sessionsCollapsed]);
+  }, [sessionsWidth, chatRatio, sessionsCollapsed, storageKey]);
 
   // 拖拽中挂全局指针监听（对齐 WorkBuddy 的 document 手法）；body 加 class 禁选中
   useEffect(() => {
@@ -127,7 +163,9 @@ export function usePaneLayout() {
       const raw = d.startWidth + (e.clientX - d.startX);
       if (d.mode === "chat") {
         const flex = d.flex || flexNow();
-        d.lastW = clampWidth(raw, Math.max(CHAT_RATIO.floorPx, CHAT_RATIO.min * flex), CHAT_RATIO.max * flex);
+        const upper = reservePx > 0 ? flex - reservePx : CHAT_RATIO.max * flex;
+        const lower = Math.min(Math.max(chatFloor(flex), CHAT_RATIO.min * flex), Math.max(0, upper));
+        d.lastW = clampWidth(raw, lower, Math.max(0, upper));
         const el = chatBoxRef.current;
         if (el) el.style.width = d.lastW + "px";
         return;

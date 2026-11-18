@@ -2,13 +2,13 @@
 
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ChartColumn, Coins, FileText, Mail, MessagesSquare, PenLine, ScrollText, Settings, Waypoints } from "lucide-react";
 import { FOLDERS, FOLDER_ICONS } from "@/lib/folders";
-import { anim, CHANNEL_ANIMATED, ROUTE_ICONS, type IconComponent } from "@/components/route-icons";
-import { barsRise, bubblePop, coinsBounce, fileLines, gearTurn, IconMsgs, mailFly, scrollDraw, waypointsPulse } from "@/components/icons";
+import { anim, ROUTE_ICONS, type IconComponent } from "@/components/route-icons";
 import { isWideRoute } from "@/components/content-shell";
 import { getPageTitle, subscribePageTitle } from "@/lib/page-title";
 import { IconSidebar } from "@/components/icons";
+import { useLastTargetsRoute } from "@/lib/targets-route";
+import { activeNavItem } from "@/components/nav-areas";
 
 const TITLES: Record<string, string> = {
   "/profile": "档案",
@@ -22,37 +22,16 @@ const TITLES: Record<string, string> = {
   "/ai": "AI 中心",
 };
 
-/** 院校下的子页有自己的标题和图标（批次页），与侧栏抽屉共用动效 */
-const TARGET_SUBS: Record<string, { name: string; icon: IconComponent }> = {
-  "/targets/camp": { name: "夏令营", icon: CHANNEL_ANIMATED["夏令营"] },
-  "/targets/pre": { name: "预推免", icon: CHANNEL_ANIMATED["预推免"] },
-  "/targets/jiu": { name: "九推", icon: CHANNEL_ANIMATED["九推"] },
-  "/targets/other": { name: "其它", icon: CHANNEL_ANIMATED["其它"] },
-};
-
-/** AI 文书顶栏跟随栏2场景（与院校批次页同理） */
-const STATEMENT_SUBS: Record<string, { name: string; icon: IconComponent }> = {
-  taocixin: { name: "套磁信", icon: anim(Mail, mailFly) },
-  reply: { name: "回复邮件", icon: IconMsgs },
-  ps: { name: "个人陈述", icon: anim(FileText, fileLines) },
-  interview: { name: "面试介绍", icon: anim(MessagesSquare, bubblePop) },
-  recommend: { name: "推荐信", icon: anim(PenLine, fileLines) },
-};
-
-/** AI 中心已拆为独立页面，顶栏显示子页名而非分区名（与院校批次页同理） */
-const AI_SUBS: Record<string, { name: string; icon: IconComponent }> = {
-  "/ai/model": { name: "模型管理", icon: anim(Settings, gearTurn) },
-  "/ai/assign": { name: "模型指派", icon: anim(Waypoints, waypointsPulse) },
-  "/ai/prompts": { name: "提示词", icon: anim(ScrollText, scrollDraw) },
-  "/ai/stats": { name: "统计信息", icon: anim(ChartColumn, barsRise) },
-  "/ai/usage": { name: "消耗明细", icon: anim(Coins, coinsBounce) },
-};
+/** 文件夹图标在模块级预生成，避免每次渲染新建组件 */
+const FOLDER_ANIMATED: Record<string, IconComponent> = Object.fromEntries(
+  FOLDERS.map((f) => [f.key, anim(FOLDER_ICONS[f.key])]),
+);
 
 /** 材料库下显示文件夹图标 + 名称（每个文件夹是独立板块） */
 function Title({ fallback, fixedIcon }: { fallback: string; fixedIcon?: IconComponent }) {
   const open = useSearchParams().get("open");
   const folder = open ? FOLDERS.find((f) => f.key === open) : null;
-  const Icon = fixedIcon ?? (folder ? anim(FOLDER_ICONS[folder.key]) : null);
+  const Icon = fixedIcon ?? (folder ? FOLDER_ANIMATED[folder.key] : null);
   const [hovered, setHovered] = useState(false);
   return (
     <h1
@@ -79,25 +58,36 @@ export function SiteHeader() {
   const pathname = usePathname();
   // 档案页栏2已有「我的档案」大标题，AI 文书的场景名挪进左栏顶部（DeepSeek 式）——
   // 页头隐藏但不卸载：instant 导航的 ViewTransition 边界下条件返回 null 会触发 React 19.2 的静态标记内部报错
-  const hidden = pathname.startsWith("/profile") || pathname.startsWith("/statement");
+  const hidden =
+    pathname.startsWith("/profile") ||
+    pathname.startsWith("/statement") ||
+    // 课程工作台（/learn 子路径）同 AI 文书：页头隐藏不卸载，/learn 主页保留页头
+    /^\/learn\/.+$/.test(pathname);
   // AI 文书顶栏跟随栏2场景（?scene=，与栏2选中态同源）
   const [sceneParam, setSceneParam] = useState("");
   // 详情页的标题读数据（学校批次），由页面挂载时写入；SSR 阶段恒为 null
   const override = useSyncExternalStore(subscribePageTitle, getPageTitle, () => null);
   const isDetail = /^\/targets\/\d+$/.test(pathname);
+  const lastRoute = useLastTargetsRoute(pathname);
 
   const base = Object.keys(TITLES)
     .filter((k) => pathname === k || (k !== "/" && pathname.startsWith(`${k}/`)))
     .sort((a, b) => b.length - a.length)[0];
-  const subKey = Object.keys(TARGET_SUBS)
-    .filter((k) => pathname === k || pathname.startsWith(`${k}/`))
-    .sort((a, b) => b.length - a.length)[0];
-  const aiSubKey = Object.keys(AI_SUBS).find((k) => pathname === k);
-  const sub = subKey ? TARGET_SUBS[subKey] : aiSubKey ? AI_SUBS[aiSubKey] : null;
 
-  // 无 ?scene= 时按编辑器默认场景（套磁信）显示，顶栏始终反映当前场景
-  const statementSub = pathname.startsWith("/statement") ? (STATEMENT_SUBS[sceneParam || "taocixin"] ?? null) : null;
-  const shown = (isDetail && override ? override : sub) ?? statementSub;
+  // 子页标题从栏 2 配置解析（activeNavItem，单一事实源）——新增子页不用再登记顶栏。
+  // 只覆盖「页头显示子页名」的分区：院校批次页、AI 中心、AI 文书（页头隐藏但保持同源）；
+  // 其余分区页头就是分区名（TITLES），材料库文件夹名由 Title 组件按 ?open= 单独取
+  const derived =
+    base === "/targets" && !isDetail
+      ? activeNavItem("targets", pathname, { lastRoute })
+      : base === "/ai"
+        ? activeNavItem("ai", pathname, {})
+        : base === "/statement"
+          ? activeNavItem("statement", pathname, { scene: sceneParam || "taocixin" })
+          : base === "/learn" && pathname !== "/learn"
+            ? activeNavItem("learn", pathname, { scene: sceneParam })
+            : null;
+  const shown = isDetail && override ? override : derived;
   const title = shown ? shown.name : base ? TITLES[base] : "档案";
   const icon = shown ? shown.icon : base ? ROUTE_ICONS[base] : undefined;
 

@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 };
 
 // 手机上按桌面宽度排版：视口定成 1024 CSS px（Tailwind lg 断点），
-// 横屏约缩放 0.85 呈电脑版布局；数字越大字越小，1024/1280 两档按手感挑
+// 横屏约缩放 0.85 呈电脑版布局；数字越大字越小
 export const viewport: Viewport = {
   width: 1024,
 };
@@ -36,25 +36,19 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   await connection();
 
   const [profile, materials, experienceCount, awardCount, targets, advisors, aiUnanalyzed, aiDrafts] = await Promise.all([
-    prisma.profile.findFirst().catch(() => null),
-    prisma.material
-      .findMany({ select: { category: true, group: true } })
-      .catch(() => [] as Array<{ category: string; group: string }>),
-    prisma.experience.count().catch(() => 0),
-    prisma.award.count().catch(() => 0),
-    prisma.target.findMany({ select: { channel: true } }).catch(() => [] as Array<{ channel: string }>),
+    prisma.profile.findFirst(),
+    prisma.material.findMany({ select: { category: true, group: true } }),
+    prisma.experience.count(),
+    prisma.award.count(),
+    prisma.target.findMany({ select: { channel: true } }),
     // 与 /advisors 页同源：下面按 schoolRank 重排后再插入 counts，保证抽屉「按学校」与主界面顺序一致
-    prisma.advisor
-      .findMany({
-        select: { school: true },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      })
-      .catch(() => [] as Array<{ school: string }>),
+    prisma.advisor.findMany({
+      select: { school: true },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    }),
     // 导师抽屉 AI 助手的两个统计：未分析来信 / 待确认草稿
-    prisma.advisorMail
-      .count({ where: { direction: "in", aiAnalyzedAt: null } })
-      .catch(() => 0),
-    prisma.advisorAiDraft.count({ where: { status: "pending" } }).catch(() => 0),
+    prisma.advisorMail.count({ where: { direction: "in", aiAnalyzedAt: null } }),
+    prisma.advisorAiDraft.count({ where: { status: "pending" } }),
   ]);
 
   // experience / award 用独立 key，避免与文件夹 key（awards 已被「论文 · 专利 · 竞赛」占用）冲突
@@ -82,14 +76,15 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
 
   return (
     <html lang="zh-CN" className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-      <body className="min-h-screen">
-        <div className="min-h-screen lg:grid lg:grid-cols-[min-content_minmax(0,1fr)]">
+      <body className="min-h-dvh">
+        {/* dvh 而非 vh：手机浏览器地址栏收起后的 100vh 比可见区高，页面会多出一段可滚空白 */}
+        <div className="min-h-dvh lg:grid lg:grid-cols-[min-content_minmax(0,1fr)]">
           {/* 侧栏：fixed 抽层，lg 起常驻 sticky；面板按分区弹出/收起 */}
           <AppSidebar name={profile?.name ?? "用户"} counts={counts} />
           <MailSyncHeartbeat />
 
           {/* 主区：neutral-200 底 + 白色圆角内容层；页头在滚动容器外常驻，内容只滚页头以下 */}
-          <div className="flex h-screen flex-col bg-neutral-200 lg:pb-2 lg:pl-0 lg:pr-2 lg:pt-2">
+          <div className="flex h-dvh flex-col bg-neutral-200 lg:pb-2 lg:pl-0 lg:pr-2 lg:pt-2">
             <div className="shrink-0 lg:pl-0">
               <SiteHeader />
             </div>

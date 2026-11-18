@@ -6,6 +6,8 @@ import { useEffect } from "react";
 const ROUTES = [
   "/profile",
   "/materials",
+  "/awards",
+  "/experience",
   "/targets",
   "/targets/camp",
   "/targets/pre",
@@ -14,12 +16,15 @@ const ROUTES = [
   "/advisors",
   "/statement",
   "/learn",
+  "/learn/1?scene=card",
   "/ai",
   "/ai/model",
   "/ai/assign",
   "/ai/prompts",
+  "/ai/tools",
   "/ai/stats",
   "/ai/usage",
+  "/ai/archive",
 ];
 
 /**
@@ -30,7 +35,6 @@ export function DevRouteWarmer() {
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
     if (sessionStorage.getItem("dev-routes-warmed")) return;
-    sessionStorage.setItem("dev-routes-warmed", "1");
 
     let cancelled = false;
     const warm = (i: number) => {
@@ -39,8 +43,13 @@ export function DevRouteWarmer() {
         .catch(() => {})
         .finally(() => setTimeout(() => warm(i + 1), 150));
     };
+    // 标记必须等真正开始预热时再写：StrictMode 挂载后会立刻清理一次，提前写会让第二次挂载直接跳过，预热永远不执行
+    const start = () => {
+      if (cancelled || sessionStorage.getItem("dev-routes-warmed")) return;
+      sessionStorage.setItem("dev-routes-warmed", "1");
+      warm(0);
+    };
     // 等当前页面渲染完、浏览器空闲后再开始，避免抢首屏资源
-    const start = () => warm(0);
     if ("requestIdleCallback" in window) {
       requestIdleCallback(start, { timeout: 4000 });
     } else {

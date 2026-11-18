@@ -10,7 +10,9 @@ import {
   Landmark,
   Mail,
   MessagesSquare,
+  Package,
   PenLine,
+  RefreshCw,
   ScrollText,
   Settings,
   Users,
@@ -29,13 +31,16 @@ import {
   gearTurn,
   IconFolderFile,
   IconResume,
-  mailFly,
+  mailLift,
+  packageDraw,
+  penWrite,
   scrollDraw,
   usersWave,
   waypointsPulse,
   wrenchSwing,
 } from "@/components/icons";
 import {
+  IconBookFlip,
   IconMsgs,
   IconStore,
   IconTrophy,
@@ -44,6 +49,7 @@ import {
 import { anim, CHANNEL_ANIMATED, ROUTE_ICONS } from "@/components/route-icons";
 import type { AreaKey } from "@/components/app-sidebar";
 import { FOLDERS } from "@/lib/folders";
+import { courseStats, demoCourses } from "@/app/learn/demo-data";
 
 const SchoolIcon = anim(Landmark);
 
@@ -63,6 +69,8 @@ export type PanelItem = {
   matchOpen?: string;
   /** 按 ?scene= 参数匹配高亮（AI 文书场景） */
   scene?: string;
+  /** 按 ?tab= 参数匹配高亮（课程工作台的功能页签） */
+  tab?: string;
   /** 同页查询参数导航时不重置滚动位置（点击后还会 scrollIntoView 到目标卡片，如导师抽屉的学校项） */
   preserveScroll?: boolean;
 };
@@ -234,28 +242,58 @@ export function areaConfig(
         groups: [
           {
             items: [
-              { name: "套磁信", href: "/statement?scene=taocixin", scene: "taocixin", icon: anim(Mail, mailFly) },
+              { name: "套磁信", href: "/statement?scene=taocixin", scene: "taocixin", icon: anim(Mail, mailLift) },
               { name: "回复邮件", href: "/statement?scene=reply", scene: "reply", icon: IconMsgs },
               { name: "个人陈述", href: "/statement?scene=ps", scene: "ps", icon: anim(FileText, fileLines) },
               { name: "面试介绍", href: "/statement?scene=interview", scene: "interview", icon: anim(MessagesSquare, bubblePop) },
-              { name: "推荐信", href: "/statement?scene=recommend", scene: "recommend", icon: anim(PenLine, fileLines) },
+              { name: "推荐信", href: "/statement?scene=recommend", scene: "recommend", icon: anim(PenLine, penWrite) },
             ],
           },
         ],
       };
-    case "learn":
+    case "learn": {
+      // 栏 2 = 场景导航（AI 文书同模式）：课程主页 + 当前课程的五个场景；?scene= 与工作台同源。
+      // 不在课程页时列最近课程，避免进课程前栏 2 是空的；掌握地图并入工作台主页场景，不再单列
+      const courseId = /^\/learn\/(\d+)$/.exec(pathname)?.[1];
+      const course = courseId ? demoCourses.find((c) => c.id === courseId) : undefined;
+      const stats = course ? courseStats(course) : null;
       return {
         title: plainTitle("课程学习"),
         direction: "left",
         groups: [
           {
             items: [
-              { name: "课件转考点", href: "/learn", icon: IconFolderFile, badge: "Beta", activeOverride: false },
-              { name: "追问清单", href: "/learn", icon: IconMsgs, badge: "Beta", activeOverride: false },
+              { name: "课程主页", href: "/learn", icon: IconFolderFile, count: demoCourses.length, exact: true },
             ],
           },
+          ...(course && stats
+            ? [
+                {
+                  name: course.name,
+                  items: [
+                    { name: "主页", href: `/learn/${course.id}?scene=home`, scene: "home", icon: anim(Waypoints, waypointsPulse) },
+                    { name: "知识卡", href: `/learn/${course.id}?scene=card`, scene: "card", icon: IconBookFlip, count: stats.points },
+                    { name: "复习", href: `/learn/${course.id}?scene=review`, scene: "review", icon: RefreshCw, count: course.review.length },
+                    { name: "自测", href: `/learn/${course.id}?scene=quiz`, scene: "quiz", icon: IconMsgs, count: course.questions.length },
+                    { name: "问答", href: `/learn/${course.id}?scene=qa`, scene: "qa", icon: anim(MessagesSquare, bubblePop), count: course.qa.filter((m) => m.role === "user").length },
+                  ],
+                },
+              ]
+            : [
+                {
+                  name: "最近课程",
+                  items: demoCourses.map((c) => ({
+                    name: c.name,
+                    href: `/learn/${c.id}`,
+                    icon: IconBookFlip,
+                    count: courseStats(c).points,
+                    activeOverride: false,
+                  })),
+                },
+              ]),
         ],
       };
+    }
     case "ai": {
       const isOn = (href: string) => pathname === href;
       return {
@@ -263,19 +301,56 @@ export function areaConfig(
         direction: "left",
         groups: [
           {
+            name: "模型",
             items: [
               { name: "模型管理", href: "/ai/model", icon: anim(Settings, gearTurn), activeOverride: isOn("/ai/model") },
               { name: "模型指派", href: "/ai/assign", icon: anim(Waypoints, waypointsPulse), activeOverride: isOn("/ai/assign") },
+            ],
+          },
+          {
+            name: "Agent 能力",
+            items: [
               { name: "工具箱", href: "/ai/tools", icon: anim(Wrench, wrenchSwing), activeOverride: isOn("/ai/tools") },
               { name: "提示词", href: "/ai/prompts", icon: anim(ScrollText, scrollDraw), activeOverride: isOn("/ai/prompts") },
+            ],
+          },
+          {
+            name: "数据与统计",
+            items: [
               { name: "统计信息", href: "/ai/stats", icon: anim(ChartColumn, barsRise), activeOverride: isOn("/ai/stats") },
               { name: "消耗明细", href: "/ai/usage", icon: anim(Coins, coinsBounce), activeOverride: isOn("/ai/usage") },
+              { name: "存档管理", href: "/ai/archive", icon: anim(Package, packageDraw), activeOverride: isOn("/ai/archive") },
             ],
           },
         ],
       };
     }
   }
+}
+
+/** 顶栏标题解析（site-header 用）：按栏 2 条目的选中规则取当前条目，单一事实源——
+ *  新增子页只登记在 areaConfig 里，顶栏自动跟随，不再各表手抄。
+ *  scene 由调用方从 URL 取；matchOpen（材料库文件夹）与 anchor（档案页）项不参与，两处页头各有自己的标题逻辑 */
+export function activeNavItem(
+  area: AreaKey,
+  pathname: string,
+  opts: { scene?: string; tab?: string; lastRoute?: string | null } = {},
+): PanelItem | null {
+  const config = areaConfig(area, {}, pathname, opts.lastRoute ?? null);
+  for (const group of config.groups) {
+    for (const item of group.items) {
+      const active =
+        item.scene !== undefined
+          ? (opts.scene ?? "") === item.scene
+          : item.tab !== undefined
+            ? (opts.tab ?? "card") === item.tab
+            : item.matchOpen !== undefined || item.anchor !== undefined
+            ? false
+            : (item.activeOverride ?? (item.exact ? pathname === item.href : pathname.startsWith(item.href.split(/[?#]/)[0])));
+      if (active) return item;
+    }
+  }
+  return null;
 }
 
 export const AREAS: AreaKey[] = [

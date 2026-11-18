@@ -12,13 +12,24 @@ import { AdvisorDrawerFooter } from "@/components/advisor-analysis-footer";
 import { cn } from "@/lib/utils";
 
 /** 单独包裹 useSearchParams，避免路由切换时让整个面板 Suspense 重挂载、丢失过渡动画 */
-function OpenParamWatcher({ onOpen, onScene }: { onOpen: (v: string) => void; onScene: (v: string) => void }) {
+function OpenParamWatcher({
+  onOpen,
+  onScene,
+  onTab,
+}: {
+  onOpen: (v: string) => void;
+  onScene: (v: string) => void;
+  onTab: (v: string) => void;
+}) {
   const sp = useSearchParams();
   const open = sp.get("open") ?? "";
   const scene = sp.get("scene") ?? "";
+  const tab = sp.get("tab") ?? "";
   useEffect(() => onOpen(open), [open, onOpen]);
   // URL 不带场景参数时回退到上次所在场景（位置记忆），让栏2高亮与工作台一致
   useEffect(() => onScene(scene || localStorage.getItem("statement-scene") || ""), [scene, onScene]);
+  // 课程工作台的页签高亮（缺省 tab 按知识卡处理，与工作台默认值一致）
+  useEffect(() => onTab(tab || "card"), [tab, onTab]);
   return null;
 }
 
@@ -35,6 +46,7 @@ export function NavPanel({
   const [anchor, setAnchor] = useState("");
   const [open, setOpen] = useState("");
   const [sceneKey, setSceneKey] = useState("");
+  const [tabKey, setTabKey] = useState("card");
   // 点击锚点：点击瞬间预先排定全部档位定时器，时长 = 同量级距离的实测标定值；
   // 切换时刻按滚动缓动曲线的反函数排布（滚动不是匀速的，线性铺开会错位）；
   // 标定复用 spy 已收到的滚动事件（无额外监听/轮询），点过一次同距离后预测即准
@@ -141,7 +153,7 @@ export function NavPanel({
   return (
     <div className="flex h-full w-[calc(var(--sidebar-areas-width)-0.5rem)] flex-col rounded-xl bg-neutral-100">
       <Suspense fallback={null}>
-        <OpenParamWatcher onOpen={setOpen} onScene={setSceneKey} />
+        <OpenParamWatcher onOpen={setOpen} onScene={setSceneKey} onTab={setTabKey} />
       </Suspense>
       {/* 可滚动内容 + 底部渐隐 */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -157,11 +169,11 @@ export function NavPanel({
                     direction={config.direction}
                   >
                     {config.title}
-                    <div className="flex flex-col gap-8">
+                    <div className="flex flex-col gap-6">
                       {config.groups.map((group, idx) => (
                         <div key={idx} className="flex flex-col gap-0.5">
                           {group.name ? (
-                            <div className="mb-2 pl-3 text-sm text-neutral-500">
+                            <div className="mb-1.5 pl-2 text-[12px] leading-none text-neutral-400">
                               {group.name}
                             </div>
                           ) : null}
@@ -173,6 +185,7 @@ export function NavPanel({
                               anchor={anchor}
                               openKey={open}
                               sceneKey={sceneKey}
+                              tabKey={tabKey}
                             />
                           ))}
                         </div>
@@ -202,12 +215,14 @@ function NavItem({
   anchor,
   openKey,
   sceneKey,
+  tabKey,
 }: {
   item: PanelItem;
   pathname: string;
   anchor: string;
   openKey: string;
   sceneKey: string;
+  tabKey: string;
 }) {
   const Icon = item.icon;
   const router = useRouter();
@@ -216,6 +231,8 @@ function NavItem({
   const isActive =
     item.scene !== undefined
       ? sceneKey === item.scene
+      : item.tab !== undefined
+      ? tabKey === item.tab
       : item.matchOpen !== undefined
       ? openKey === item.matchOpen
       : item.anchor

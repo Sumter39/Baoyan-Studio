@@ -85,7 +85,7 @@ export function AppSidebar({
         // 只响应遮罩本身的点击（点抽屉内部不关闭）
         if (mobileOpen && e.target === e.currentTarget) setMobileOpen(false);
       }}
-      className={`fixed left-0 top-0 z-50 h-dvh w-screen transition-[background-color,backdrop-filter] lg:sticky lg:z-auto lg:w-full lg:bg-transparent lg:pointer-events-auto ${
+      className={`fixed left-0 top-0 z-50 h-dvh w-screen overflow-y-auto transition-[background-color,backdrop-filter] lg:sticky lg:z-auto lg:w-full lg:bg-transparent lg:pointer-events-auto ${
         mobileOpen
           ? "bg-black/30 backdrop-blur-[2px] pointer-events-auto"
           : "bg-transparent pointer-events-none"

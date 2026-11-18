@@ -50,8 +50,10 @@ function clearStyles(elements: Iterable<SVGElement>, props: string[]) {
 }
 
 /**
- * 悬停播放一次的 rAF 帧动画：移开鼠标立即复位，再次悬停总是从头播放。
- * frame / reset 经 ref 读取，调用方每次渲染重建函数也不会打断正在跑的动画。
+ * 触发一次播完整段的 rAF 帧动画，与栏 2 的 WAAPI 同款 fire-and-forget：
+ * 只在 hovered false→true 的跳变时从头播放，播放期间移开鼠标/触屏抬起都不打断。
+ * 触屏 tap 会连发 pointerenter→pointerup→pointerleave，若按 hovered 驱动（false 即取消复位），
+ * 动画刚起就被杀——手机上点轨道图标没动效的根源。frame / reset 经 ref 读取，调用方每次渲染重建函数也不会打断正在跑的动画。
  */
 function useIconAnimation(
   hovered: boolean | undefined,
@@ -60,27 +62,21 @@ function useIconAnimation(
   reset: (svg: SVGSVGElement) => void,
 ) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const runRef = useRef<{ raf: number; el: SVGSVGElement } | null>(null);
+  const rafRef = useRef<number | null>(null);
   const latest = useRef({ duration, frame, reset });
   latest.current = { duration, frame, reset };
+  const prevHovered = useRef(hovered);
 
   useEffect(() => {
+    const was = prevHovered.current;
+    prevHovered.current = hovered;
+    // 同值渲染重跑不触发；true→false（移开/触屏抬起）不打断
+    if (hovered === was || !hovered) return;
     const el = svgRef.current;
     if (!el) return;
 
-    // 上一轮可能还在跑（快速移开再悬停），先收掉并复位
-    const prev = runRef.current;
-    if (prev) {
-      cancelAnimationFrame(prev.raf);
-      latest.current.reset(prev.el);
-      runRef.current = null;
-    }
-
-    if (!hovered) {
-      latest.current.reset(el);
-      return;
-    }
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // 新触发收掉上一轮：快速重复触发总是从头播
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
 
     latest.current.reset(el);
     latest.current.frame(el, 0);
@@ -89,21 +85,22 @@ function useIconAnimation(
       const t = (now - start) / latest.current.duration;
       if (t >= 1 || !el.isConnected) {
         latest.current.reset(el);
-        runRef.current = null;
+        rafRef.current = null;
         return;
       }
       latest.current.frame(el, t);
-      runRef.current = { raf: requestAnimationFrame(tick), el };
+      rafRef.current = requestAnimationFrame(tick);
     };
-    runRef.current = { raf: requestAnimationFrame(tick), el };
-
-    return () => {
-      if (runRef.current) {
-        cancelAnimationFrame(runRef.current.raf);
-        runRef.current = null;
-      }
-    };
+    rafRef.current = requestAnimationFrame(tick);
   }, [hovered]);
+
+  // 只在卸载时收尾（hovered 变化不取消——fire-and-forget）
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    },
+    [],
+  );
 
   return svgRef;
 }
@@ -267,41 +264,64 @@ export function dotsBounce(svg: SVGSVGElement): Animation[] {
   return out;
 }
 
-/* 套磁信（AI 对话/产出）：信封轻抬 + 折盖开合一次 */
-export function mailFly(svg: SVGSVGElement): Animation[] {
+/* 套磁信（AI 对话/产出）：拾起寄出 —— 信封整体拎起微倾再放回，底部两道速度线一擦即散 */
+export function mailLift(svg: SVGSVGElement): Animation[] {
+  const rect = svg.querySelector<SVGRectElement>("rect");
   const flap = svg.querySelector<SVGPathElement>("path");
-  const out: Animation[] = [];
-  if (flap) {
-    flap.style.transformBox = "fill-box";
-    flap.style.transformOrigin = "50% 0%";
-    out.push(
-      flap.animate(
-        [
-          { transform: "scaleY(1)" },
-          { transform: "scaleY(0.55)", offset: 0.45 },
-          { transform: "scaleY(1)" },
-        ],
-        { duration: 700, easing: "ease-in-out" },
-      ),
-    );
-  }
-  out.push(
-    svg.animate(
+  if (!rect || !flap) return [];
+  const D = 680;
+  // 刚性运动：两件绕同一绝对点 (12, 13.6) 旋转（fill-box 的 origin 相对各自 bbox 左上角：rect (2,4)、flap (2,7)）
+  const frames = [
+    { transform: "translate(0, 0) rotate(0deg)" },
+    { transform: "translate(0.5px, -1.8px) rotate(-4deg)", offset: 0.29, easing: "ease-out" },
+    { transform: "translate(0.5px, -1.8px) rotate(-4deg)", offset: 0.55 },
+    { transform: "translate(0.1px, -0.3px) rotate(-0.8deg)", offset: 0.87, easing: "ease-in-out" },
+    { transform: "translate(0, 0) rotate(0deg)" },
+  ];
+  const bodyAnims = [
+    { el: rect, origin: "10px 9.6px" },
+    { el: flap, origin: "10px 6.6px" },
+  ].map(({ el, origin }) => {
+    el.style.transformBox = "fill-box";
+    el.style.transformOrigin = origin;
+    return el.animate(frames, { duration: D });
+  });
+
+  // 底部速度线：沿线画出再擦掉，播完移除还原图标
+  svg.querySelectorAll(".mail-lift-line").forEach((n) => n.remove()); // 快速重悬停时清旧线
+  const lineSpecs = [
+    { d: "M4.5 22.4h3.5", len: 3.5, hold: 0.55, end: 0.84, fadeIn: 0.12 },
+    { d: "M11 22.4h6.5", len: 6.5, hold: 0.615, end: 0.91, fadeIn: 0.15 },
+  ];
+  const lineAnims = lineSpecs.map((s) => {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    line.setAttribute("d", s.d);
+    line.setAttribute("class", "mail-lift-line");
+    line.style.strokeDasharray = `${s.len}`;
+    line.style.opacity = "0";
+    svg.appendChild(line);
+    return line.animate(
       [
-        { transform: "translateY(0)" },
-        { transform: "translateY(-7%)" },
-        { transform: "translateY(0)" },
+        { strokeDashoffset: `${s.len}`, opacity: 0 },
+        { opacity: 0.85, offset: s.fadeIn },
+        { strokeDashoffset: "0", opacity: 0.85, offset: s.hold },
+        { strokeDashoffset: `-${s.len}`, opacity: 0, offset: s.end },
+        { strokeDashoffset: `-${s.len}`, opacity: 0 },
       ],
-      { duration: 700, easing: "ease-in-out" },
-    ),
-  );
-  return out;
+      { duration: D },
+    );
+  });
+  Promise.allSettled(lineAnims.map((a) => a.finished)).then(() => {
+    svg.querySelectorAll(".mail-lift-line").forEach((n) => n.remove());
+  });
+  return [...bodyAnims, ...lineAnims];
 }
 
 /* 推荐信（AI 对话/产出）：信纸轻抬 + 三行文案从左依次擦出 */
 export function fileLines(svg: SVGSVGElement): Animation[] {
   const paths = Array.from(svg.querySelectorAll<SVGPathElement>("path"));
-  const lines = paths.slice(2); // [信纸主体, 折角, 三行文案]
+  // path 序：[信纸主体, 折角, 三行文案...]；lines = 文案行
+  const lines = paths.slice(2);
   const out: Animation[] = [
     svg.animate(
       [
@@ -322,6 +342,51 @@ export function fileLines(svg: SVGSVGElement): Animation[] {
       ),
     );
   });
+  return out;
+}
+
+/* 推荐信：笔点两下 —— 笔尖点两下、横线分两段描完，收笔轻抬一下（用户选定的 V3） */
+export function penWrite(svg: SVGSVGElement): Animation[] {
+  const paths = Array.from(svg.querySelectorAll<SVGPathElement>("path"));
+  const line = paths[0];
+  const pen = paths[1];
+  const out: Animation[] = [];
+  if (pen) {
+    pen.style.transformBox = "fill-box";
+    pen.style.transformOrigin = "18% 90%"; // 靠笔尖
+    out.push(
+      pen.animate(
+        [
+          { transform: "rotate(0deg)" },
+          { transform: "translateY(1.3px) rotate(-6deg)", offset: 0.22, easing: "ease-in-out" },
+          { transform: "rotate(0deg)", offset: 0.41, easing: "ease-in-out" },
+          { transform: "translateY(1.3px) rotate(-6deg)", offset: 0.6, easing: "ease-in-out" },
+          { transform: "translateY(-1.5px) rotate(2deg)", offset: 0.79, easing: "ease-in-out" },
+          { transform: "rotate(0deg)", easing: "ease-out" },
+        ],
+        { duration: 700 },
+      ),
+    );
+  }
+  if (line) {
+    const len = line.getTotalLength();
+    line.style.strokeDasharray = `${len}`;
+    const anim = line.animate(
+      [
+        { strokeDashoffset: len },
+        { strokeDashoffset: len, offset: 0.25, easing: "ease-in-out" },
+        { strokeDashoffset: len * (4 / 9), offset: 0.38, easing: "ease-in-out" },
+        { strokeDashoffset: len * (4 / 9), offset: 0.5, easing: "ease-in-out" },
+        { strokeDashoffset: 0, offset: 0.75 },
+      ],
+      { duration: 700, fill: "backwards" },
+    );
+    anim.onfinish = () => {
+      line.style.strokeDasharray = "";
+      line.style.strokeDashoffset = "";
+    };
+    out.push(anim);
+  }
   return out;
 }
 
@@ -526,20 +591,21 @@ const resumeFrame = (svg: SVGSVGElement, t: number) => {
   const dots = svg.querySelectorAll<SVGCircleElement>("[data-dot]");
   const bars = svg.querySelectorAll<SVGPathElement>("[data-bar]");
 
+  // 主轴自上而下快速描出，节点从上方砸落弹定，条目错峰擦出
   if (spine) {
     const len = spine.getTotalLength();
-    const p = easeOut(segment(t, 0, 0.42));
+    const p = easeOut(segment(t, 0, 0.35));
     spine.style.strokeDasharray = `${len}`;
     spine.style.strokeDashoffset = `${len * (1 - p)}`;
   }
 
   dots.forEach((dot, i) => {
-    const s = easeOutBack(segment(t, 0.16 + i * 0.28, 0.42 + i * 0.28));
-    dot.style.transform = `scale(${Math.max(s, 0.001)})`;
+    const s = easeOutBack(segment(t, 0.16 + i * 0.26, 0.44 + i * 0.26));
+    dot.style.transform = `translateY(${(1 - s) * -2}px) scale(${Math.max(s, 0.001)})`;
   });
 
   bars.forEach((bar, i) => {
-    const w = easeOutBack(segment(t, 0.3 + i * 0.28, 0.56 + i * 0.28));
+    const w = easeOutBack(segment(t, 0.34 + i * 0.26, 0.62 + i * 0.26));
     bar.style.transform = `scaleX(${Math.max(w, 0.001)})`;
   });
 };
@@ -587,6 +653,33 @@ export function archiveLift(svg: SVGSVGElement): Animation[] {
       { duration: 700, easing: "ease-in-out" },
     ),
   ];
+}
+
+/* 存档管理：档案箱描线入库 —— 箱体轮廓先描一圈，顶折线/封条/前棱随后依次补上（登记建档） */
+export function packageDraw(svg: SVGSVGElement): Animation[] {
+  const parts = Array.from(svg.querySelectorAll<SVGGeometryElement>("path, polyline"));
+  // 本机 lucide package 实序：[箱体轮廓, 前棱(path), 顶折线(polyline), 封条斜线]——先描轮廓，折线/前棱/封条随后补上
+  const order = [parts[0], parts[2], parts[1], parts[3]].filter(Boolean);
+  const out: Animation[] = [];
+  order.forEach((el, i) => {
+    const len = el.getTotalLength();
+    el.style.strokeDasharray = `${len}`;
+    const anim = el.animate(
+      [{ strokeDashoffset: len }, { strokeDashoffset: 0 }],
+      {
+        duration: i === 0 ? 420 : 180,
+        delay: i === 0 ? 0 : 340 + (i - 1) * 80,
+        easing: "cubic-bezier(0.65, 0, 0.35, 1)",
+        fill: "backwards",
+      },
+    );
+    anim.onfinish = () => {
+      el.style.strokeDasharray = "";
+      el.style.strokeDashoffset = "";
+    };
+    out.push(anim);
+  });
+  return out;
 }
 
 /* 家庭主要成员：主体先落位 → 旁边的人从右侧靠过来淡入 → 整体一起轻起伏 */
@@ -664,17 +757,19 @@ export function IconWallet({ className, "data-hovered": hovered }: P) {
     const circle = svg.querySelector<SVGCircleElement>("[data-circle]");
     const dots = svg.querySelectorAll<SVGCircleElement>("[data-dot]");
     const line = svg.querySelector<SVGLineElement>("[data-line]");
-    const b = easeOut(segment(t, 0, 0.35));
+    // 顶线先擦出 → 账单从上方插入夹层（过冲压一下）→ 搭扣弹定、卡扣两点依次扣上
+    const l = easeOut(segment(t, 0, 0.18));
+    if (line) line.style.transform = `scaleX(${Math.max(l, 0.001)})`;
+    const b = easeOutBack(segment(t, 0.08, 0.48));
     if (bill) {
-      bill.style.opacity = String(b);
-      bill.style.transform = `translateY(${(b - 1) * 2}px)`;
+      bill.style.opacity = String(Math.min(1, b * 2.5));
+      bill.style.transform = `translateY(${(1 - b) * -4}px)`;
     }
-    if (circle) circle.style.transform = `scale(${easeOutBack(segment(t, 0.28, 0.58))})`;
+    if (circle) circle.style.transform = `scale(${easeOutBack(segment(t, 0.42, 0.7))})`;
     dots.forEach((dot, i) => {
-      const w = segment(t, 0.44 + i * 0.08, 0.7 + i * 0.08);
-      dot.style.transform = `scale(${easeOutBack(w)})`;
+      const w = easeOutBack(segment(t, 0.58 + i * 0.12, 0.78 + i * 0.12));
+      dot.style.transform = `scale(${Math.max(w, 0.001)})`;
     });
-    if (line) line.style.transform = `scale(${easeOutBack(segment(t, 0.66, 1))})`;
   };
   const reset = (svg: SVGSVGElement) => {
     clearStyles(svg.querySelectorAll("[data-bill]"), ["opacity", "transform"]);
@@ -695,7 +790,7 @@ export function IconWallet({ className, "data-hovered": hovered }: P) {
         <circle data-circle style={BOX} cx="9" cy="10" fill="none" r="2" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
         <circle data-dot style={BOX} cx="4.25" cy="10" fill="currentColor" r=".75" stroke="none" />
         <circle data-dot style={BOX} cx="13.75" cy="10" fill="currentColor" r=".75" stroke="none" />
-        <line data-line style={BOX} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} x1="3.75" x2="14.25" y1="1.75" y2="1.75" />
+        <line data-line style={{ ...BOX, transformOrigin: "0% 50%" }} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} x1="3.75" x2="14.25" y1="1.75" y2="1.75" />
       </g>
     </svg>
   );
@@ -708,17 +803,22 @@ export function IconUser({ className, "data-hovered": hovered }: P) {
     const body = svg.querySelector<SVGPathElement>("[data-body]");
     const head = svg.querySelector<SVGCircleElement>("[data-head]");
     const star = svg.querySelector<SVGPathElement>("[data-star]");
-    const b = easeOut(segment(t, 0, 0.38));
+    // 人物从框底站起（蹲身弹起带过冲），星标从右上旋入盖章
+    const b = easeOutBack(segment(t, 0.02, 0.42));
     if (body) {
-      body.style.opacity = String(b);
-      body.style.transform = `scaleY(${b})`;
+      body.style.opacity = String(Math.min(1, b * 2));
+      body.style.transform = `translateY(${3 * (1 - b)}px) scaleY(${0.55 + 0.45 * b})`;
     }
-    const h = easeOutBack(segment(t, 0.18, 0.62));
+    const h = easeOutBack(segment(t, 0.22, 0.58));
     if (head) {
       head.style.opacity = h > 0 ? "1" : "0";
-      head.style.transform = `translateY(${(h - 1) * 1.5}px) scale(${h})`;
+      head.style.transform = `translateY(${(1 - h) * 2.5}px) scale(${Math.max(h, 0.001)})`;
     }
-    if (star) star.style.transform = `scale(${easeOutBack(segment(t, 0.62, 1))})`;
+    const s = easeOutBack(segment(t, 0.5, 0.92));
+    if (star) {
+      star.style.opacity = String(Math.min(1, s * 3));
+      star.style.transform = `rotate(${(1 - s) * -120}deg) scale(${Math.max(s, 0.001)})`;
+    }
   };
   const reset = (svg: SVGSVGElement) => {
     clearStyles(svg.querySelectorAll("[data-body],[data-head],[data-star]"), [
@@ -749,20 +849,15 @@ export function IconUser({ className, "data-hovered": hovered }: P) {
 /* AI 对话：两个气泡绕尖角摆尾，右泡略滞后 */
 export function IconMsgs({ className, "data-hovered": hovered }: P) {
   const DURATION = 700;
-  const AMPLITUDE = 7;
-  const CYCLES = 2;
-  const RIGHT_DELAY = 0.12;
-
-  const wag = (t: number) => {
-    if (t <= 0 || t >= 1) return 0;
-    return AMPLITUDE * (1 - t) ** 2 * Math.sin(t * CYCLES * 2 * Math.PI);
-  };
 
   const frame = (svg: SVGSVGElement, t: number) => {
     const left = svg.querySelector<SVGPathElement>("[data-left]");
     const right = svg.querySelector<SVGPathElement>("[data-right]");
-    if (left) left.style.transform = `rotate(${wag(t)}deg)`;
-    if (right) right.style.transform = `rotate(${wag(segment(t, RIGHT_DELAY, 1))}deg)`;
+    // 对话点头：左泡先轻抬又落下，右泡稍迟应一下——双泡常显，幅度克制
+    const liftL = Math.sin(Math.PI * segment(t, 0, 0.55));
+    const liftR = Math.sin(Math.PI * segment(t, 0.3, 0.85));
+    if (left) left.style.transform = `translateY(${-1.4 * liftL}px) scale(${1 + 0.04 * liftL})`;
+    if (right) right.style.transform = `translateY(${-1.4 * liftR}px) scale(${1 + 0.04 * liftR})`;
   };
   const reset = (svg: SVGSVGElement) => {
     clearStyles(svg.querySelectorAll("[data-left],[data-right]"), ["transform"]);
@@ -840,13 +935,22 @@ export function IconStore({ className, "data-hovered": hovered }: P) {
   const frame = (svg: SVGSVGElement, t: number) => {
     const roof = svg.querySelector<SVGPathElement>("[data-roof]");
     const door = svg.querySelector<SVGPathElement>("[data-door]");
-    const r = easeOutBack(segment(t, 0, 0.5));
+    // 雨棚先绷落 → 卷帘门从门槛拉起 → 整间店落定轻轻一稳
+    const r = easeOutBack(segment(t, 0, 0.38));
     if (roof) roof.style.transform = `scaleY(${Math.max(r, 0.001)})`;
-    const d = easeOutBack(segment(t, 0.45, 0.85));
-    if (door) door.style.transform = `scaleY(${Math.max(d, 0.001)})`;
+    const d = easeOutBack(segment(t, 0.28, 0.7));
+    if (door) {
+      door.style.opacity = String(Math.min(1, d * 2));
+      door.style.transform = `scaleY(${Math.max(d, 0.001)})`;
+    }
+    const settle = Math.sin(Math.PI * segment(t, 0.72, 1));
+    svg.style.transformBox = "fill-box";
+    svg.style.transformOrigin = "50% 100%";
+    svg.style.transform = `scale(${1 + 0.045 * settle})`;
   };
   const reset = (svg: SVGSVGElement) => {
-    clearStyles(svg.querySelectorAll("[data-roof],[data-door]"), ["transform"]);
+    clearStyles(svg.querySelectorAll("[data-roof],[data-door]"), ["opacity", "transform"]);
+    svg.style.transform = "";
   };
   const svgRef = useIconAnimation(hovered, DURATION, frame, reset);
 
@@ -876,17 +980,23 @@ export function IconTrophy({ className, "data-hovered": hovered }: P) {
     const cup = svg.querySelector<SVGPathElement>("[data-cup]");
     const handles = svg.querySelectorAll<SVGPathElement>("[data-handle]");
     const base = svg.querySelector<SVGPathElement>("[data-base]");
-    const c = easeOutBack(segment(t, 0, 0.45));
-    if (cup) cup.style.transform = `scale(${Math.max(c, 0.001)})`;
+    // 颁奖：奖杯从上方落到桌上压弹一下，双耳随之弹开，底座顶上托住
+    const fall = easeOut(segment(t, 0, 0.32));
+    const squash = 1 - 0.16 * Math.sin(Math.PI * segment(t, 0.3, 0.6));
+    if (cup) {
+      cup.style.opacity = String(Math.min(1, fall * 4));
+      cup.style.transform = `translateY(${4 * (1 - fall)}px) scaleY(${squash})`;
+    }
     handles.forEach((h, i) => {
-      const w = easeOutBack(segment(t, 0.35 + i * 0.08, 0.7 + i * 0.08));
+      const w = easeOutBack(segment(t, 0.34 + i * 0.08, 0.62 + i * 0.08));
       h.style.transform = `scaleX(${Math.max(w, 0.001)})`;
     });
-    const b = easeOut(segment(t, 0.55, 1));
-    if (base) base.style.transform = `translateY(${(1 - b) * 2}px)`;
+    const b = easeOutBack(segment(t, 0.52, 0.84));
+    if (base) base.style.transform = `translateY(${2 * (1 - b)}px)`;
   };
   const reset = (svg: SVGSVGElement) => {
     clearStyles(svg.querySelectorAll("[data-cup],[data-handle],[data-base]"), [
+      "opacity",
       "transform",
     ]);
   };
@@ -904,7 +1014,7 @@ export function IconTrophy({ className, "data-hovered": hovered }: P) {
         <path data-base style={BOX} d="M9.5 11.75C9.5 11.75 9.5 14.688 13.25 15.75H4.75C8.5 14.688 8.5 11.75 8.5 11.75" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
         <path data-handle style={BOX} d="M5.286 9C1.469 9 1.74999 3.75 1.74999 3.75H4.42949" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
         <path data-handle style={BOX} d="M12.714 9C16.532 9 16.25 3.75 16.25 3.75H13.5705" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
-        <path data-cup style={BOX} d="M13.75 2.25C13.1562 8.159 11.583 11.4958 9.23749 11.75H8.76251C6.41701 11.4958 4.8438 8.159 4.25 2.25H13.75Z" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
+        <path data-cup style={{ ...BOX, transformOrigin: "50% 92%" }} d="M13.75 2.25C13.1562 8.159 11.583 11.4958 9.23749 11.75H8.76251C6.41701 11.4958 4.8438 8.159 4.25 2.25H13.75Z" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
       </g>
     </svg>
   );
@@ -984,11 +1094,13 @@ const preFrame = (svg: SVGSVGElement, t: number) => {
   const reveal = svg.querySelector<SVGRectElement>("[data-reveal]");
   const bolt = svg.querySelector<SVGPathElement>("[data-bolt]");
   if (!reveal || !bolt) return;
-  const p = easeOut(segment(t, 0, 0.72));
-  reveal.setAttribute("height", `${24 * p}`);
-  bolt.style.opacity = `${0.45 + 0.55 * p}`;
-  const drop = 1 - easeOutBack(segment(t, 0, 0.85));
-  bolt.style.transform = `translateY(${-3.2 * drop}px) scale(${1 - 0.08 * drop})`;
+  // 闪电劈落：遮罩快速下扫，闪电带角度砸下，落定闪一下
+  const sweep = easeOut(segment(t, 0, 0.5));
+  reveal.setAttribute("height", `${24 * sweep}`);
+  const strike = easeOutBack(segment(t, 0.05, 0.6));
+  const flash = Math.sin(Math.PI * segment(t, 0.6, 0.9));
+  bolt.style.opacity = String(Math.min(1, 0.5 + strike));
+  bolt.style.transform = `translateY(${(1 - strike) * -5}px) rotate(${(1 - strike) * -7}deg) scale(${(1 - 0.1 * (1 - strike)) * (1 + 0.12 * flash)})`;
 };
 const preReset = (svg: SVGSVGElement) => {
   const reveal = svg.querySelector<SVGRectElement>("[data-reveal]");
@@ -1161,54 +1273,24 @@ export function listCheckDraw(svg: SVGSVGElement): Animation[] {
   return out;
 }
 
-/* 帮助：圆圈缩放 + 问号摆动 */
-export function IconHelp({ className, "data-hovered": hovered }: P) {
-  const DURATION = 600;
-  const frame = (svg: SVGSVGElement, t: number) => {
-    const circle = svg.querySelector<SVGCircleElement>("[data-circle]");
-    const q = svg.querySelector<SVGPathElement>("[data-q]");
-    if (circle) circle.style.transform = `scale(${easeOutBack(segment(t, 0, 0.4))})`;
-    if (q) {
-      const decay = (1 - t) ** 2;
-      q.style.transform = `rotate(${8 * decay * Math.sin(t * 2 * Math.PI * 1.5)}deg)`;
-    }
-  };
-  const reset = (svg: SVGSVGElement) => {
-    clearStyles(svg.querySelectorAll("[data-circle],[data-q]"), ["transform"]);
-  };
-  const svgRef = useIconAnimation(hovered, DURATION, frame, reset);
-
-  return (
-    <svg
-      viewBox="0 0 18 18"
-      fill="none"
-      className={className ?? "size-5 text-content-default"}
-      style={overflowVisible}
-      ref={svgRef}
-    >
-      <g fill="currentColor">
-        <circle data-circle style={BOX} cx="9" cy="9" fill="none" r="7.25" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
-        <path data-q style={BOX} d="M6.925,6.619c.388-1.057,1.294-1.492,2.18-1.492,.895,0,1.818,.638,1.818,1.808,0,1.784-1.816,1.468-2.096,3.065" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
-        <path style={BOX} d="M8.791,13.567c-.552,0-1-.449-1-1s.448-1,1-1,1,.449,1,1-.448,1-1,1Z" fill="currentColor" stroke="none" />
-      </g>
-    </svg>
-  );
-}
-
 /* AI 中心：主星火弹出 + 小星闪烁 */
 export function IconSpark({ className, "data-hovered": hovered }: P) {
   const DURATION = 600;
   const frame = (svg: SVGSVGElement, t: number) => {
     const main = svg.querySelector<SVGPathElement>("[data-main]");
     const minor = svg.querySelector<SVGPathElement>("[data-minor]");
-    if (main) main.style.transform = `scale(${0.82 + 0.18 * easeOutBack(segment(t, 0, 0.45))})`;
+    // 主星转体绽放（四角星转 90° 与原状重合，读作「闪了一下」），小星从左上飞入落位再闪一下
+    const p = easeOutBack(segment(t, 0, 0.5));
+    if (main) main.style.transform = `rotate(${90 * p}deg) scale(${0.55 + 0.45 * p})`;
+    const q = easeOut(segment(t, 0.3, 0.68));
     if (minor) {
-      const twinkle = Math.sin(segment(t, 0.15, 0.85) * Math.PI);
-      minor.style.transform = `scale(${0.7 + 0.5 * twinkle}) rotate(${24 * twinkle}deg)`;
+      const twinkle = Math.sin(segment(t, 0.68, 1) * Math.PI);
+      minor.style.transform = `translate(${(1 - q) * -3}px, ${(1 - q) * -3}px) scale(${(0.4 + 0.6 * q) * (1 + 0.35 * twinkle)}) rotate(${20 * twinkle}deg)`;
+      minor.style.opacity = String(0.85 * Math.min(1, q * 2));
     }
   };
   const reset = (svg: SVGSVGElement) => {
-    clearStyles(svg.querySelectorAll("[data-main],[data-minor]"), ["transform"]);
+    clearStyles(svg.querySelectorAll("[data-main],[data-minor]"), ["opacity", "transform"]);
   };
   const svgRef = useIconAnimation(hovered, DURATION, frame, reset);
 
@@ -1237,21 +1319,6 @@ export function IconSpark({ className, "data-hovered": hovered }: P) {
       </g>
     </svg>
   );
-}
-
-export function IconChevronsUpDown({ className }: P) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className ?? "size-4 shrink-0 text-neutral-400"} aria-hidden="true">
-      <path d="m7 15 5 5 5-5" />
-      <path d="m7 9 5-5 5 5" />
-    </svg>
-  );
-}
-
-export function IconChevronRight({ className }: P) {
-  return svg(className, <g fill="currentColor">
-    <polyline fill="none" points="6.5 2.75 12.75 9 6.5 15.25" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
-  </g>);
 }
 
 export function IconSidebar({ className }: P) {

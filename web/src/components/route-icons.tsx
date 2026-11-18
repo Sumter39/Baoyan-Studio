@@ -13,16 +13,16 @@ import {
   IconTrophy,
   IconUser,
   listCheckDraw,
-  mailFly,
+  mailLift,
   PulseIcon,
   sunSpin,
 } from "@/components/icons";
 
 /** 可接收悬停态的图标组件（PulseIcon / 自定义动画图标均符合） */
-export type IconComponent = (p: {
+export type IconComponent = ((p: {
   className?: string;
   "data-hovered"?: boolean;
-}) => ReactNode;
+}) => ReactNode) & { displayName?: string };
 
 /** lucide 图标 → PulseIcon 组件（缓存组件身份：每次渲染新建组件会 remount 导致动画重播） */
 const animCache = new Map<string, IconComponent>();
@@ -30,7 +30,10 @@ export function anim(I: LucideIcon, custom?: (svg: SVGSVGElement) => Animation[]
   const key = `${I.displayName ?? I.name}:${custom?.name ?? ""}`;
   let C = animCache.get(key);
   if (!C) {
+    // 组件按 key 缓存、身份稳定；displayName 在赋值后设置，规则看不到这一步
+    // eslint-disable-next-line react/display-name
     C = (p) => <PulseIcon icon={I} animate={custom} {...p} />;
+    C.displayName = `Anim(${key})`;
     animCache.set(key, C);
   }
   return C;
@@ -42,7 +45,7 @@ export const ROUTE_ICONS: Record<string, IconComponent> = {
   "/materials": IconFolderFile,
   "/targets": IconStore,
   "/advisors": IconAdvisor,
-  "/statement": anim(Mail, mailFly),
+  "/statement": anim(Mail, mailLift),
   "/learn": IconBookFlip,
   "/experience": anim(ListChecks, listCheckDraw),
   "/awards": IconTrophy,

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 本机临时产物（第三方打包文件），不参与 lint
+    ".tmp/**",
   ]),
 ]);
 
