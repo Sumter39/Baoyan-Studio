@@ -191,7 +191,7 @@ export function StatementEditor({
           } else if (f.phase === "result" || f.phase === "error") {
             const pend = [...exec].reverse().find((x) => x.kind === "tool" && x.label === label && !x.out);
             if (pend) {
-              pend.out = f.phase === "error" ? `失败 · ${f.detail ?? "未知错误"}` : `取回 ${f.detail ?? 0} 字`;
+              pend.out = f.phase === "error" ? `失败 · ${f.detail ?? "未知错误"}` : `${f.name === "write_doc" ? "写入" : "取回"} ${f.detail ?? 0} 字`;
               pend.tone = f.phase === "error" ? "fail" : "ok";
             }
           }
@@ -641,7 +641,7 @@ export function StatementEditor({
     } else {
       const pending = [...execLocal].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
       if (pending) {
-        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `取回 ${ev.detail ?? 0} 字`;
+        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `${ev.name === "write_doc" ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
         pending.tone = ev.phase === "error" ? "fail" : "ok";
       }
     }
@@ -802,7 +802,7 @@ export function StatementEditor({
             } else {
               const pending = [...next].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
               if (pending) {
-                pending.out = f.phase === "error" ? `失败 · ${f.detail ?? "未知错误"}` : `取回 ${f.detail ?? 0} 字`;
+                pending.out = f.phase === "error" ? `失败 · ${f.detail ?? "未知错误"}` : `${f.name === "write_doc" ? "写入" : "取回"} ${f.detail ?? 0} 字`;
                 pending.tone = f.phase === "error" ? "fail" : "ok";
               }
             }

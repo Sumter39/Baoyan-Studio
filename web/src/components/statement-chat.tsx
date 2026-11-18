@@ -26,7 +26,7 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { canonDocBlocks, copyRichDoc, diffDocBlocks, docWords, toDocHtml } from "@/lib/doc-html";
 import { downloadHtmlAsDocx } from "@/lib/docx-export";
-import { formatChatTime, type Attachment, type ChatMsg, type CommitRow, type ExecEntry, type MaterialFile, type ParkedState, type PendingQuestion, type QuoteSelection, type ThoughtSeg } from "@/lib/statement";
+import { formatChatTime, type Attachment, type ChatMsg, type CommitRow, type ExecEntry, type MaterialFile, type ParkedState, type PendingQuestion, type QuoteSelection, type ThoughtSeg, AI_TOOL_LABELS } from "@/lib/statement";
 
 /** 思考块秒数：与 ZCode 秒表口径一致（秒级向上取整，最少 1） */
 /** 思考分段：新数据 thoughtSegs；旧数据 thought 单字段折算成单段（ZCode：思考按消息内出现顺序渲染成独立块） */
@@ -191,12 +191,13 @@ export function ExecList({ entries, live = false }: { entries: ExecEntry[]; live
             <div key={i} className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] hover:bg-black/[0.03]">
               {e.kind === "ask" ? (
                 <MessageCircleQuestion size={12} className="shrink-0 text-neutral-400" />
+              ) : e.label === AI_TOOL_LABELS.write_doc ? (
+                <PencilLine size={12} className="shrink-0 text-neutral-400" />
               ) : (
                 <Search size={12} className="shrink-0 text-neutral-400" />
               )}
-              <span className="shrink-0 text-neutral-600">{e.kind === "ask" ? "询问" : "查询"}</span>
-              {e.kind === "tool" ? <span className="shrink-0 text-neutral-700">{e.label}</span> : null}
-              {e.detail ? (
+              {e.kind === "tool" ? <span className="w-14 shrink-0 text-neutral-700">{e.label}</span> : null}
+              {e.detail && e.label !== AI_TOOL_LABELS.write_doc ? (
                 <span className="min-w-0 truncate text-neutral-400">{e.kind === "ask" ? `「${e.detail}」` : e.detail}</span>
               ) : null}
               {e.out ? (

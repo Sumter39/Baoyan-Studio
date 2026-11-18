@@ -246,7 +246,7 @@ export function execFromFrames(
     } else {
       const pending = [...exec].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
       if (pending) {
-        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `取回 ${ev.detail ?? 0} 字`;
+        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `${ev.name === "write_doc" ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
         pending.tone = ev.phase === "error" ? "fail" : "ok";
       }
     }
@@ -391,7 +391,7 @@ export type ExecEntry = {
   label: string;
   /** 工具：查询关键词；ask：问题全文 */
   detail?: string;
-  /** 结果：工具「取回 N 字 / 无匹配 / 失败 · 原因」；ask「已回答：X」（作答时回填） */
+  /** 结果：工具「取回/写入 N 字 / 无匹配 / 失败 · 原因」；ask「已回答：X」（作答时回填） */
   out?: string;
   tone?: "ok" | "fail" | "ask";
   at: string;
