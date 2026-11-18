@@ -3,7 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { GripVertical } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { reorderRows } from "@/lib/reorder";
 import { cn } from "@/lib/utils";
 import { useCardDrag } from "@/lib/use-card-drag";
 
@@ -20,18 +20,8 @@ export function DragRows({
   const router = useRouter();
   const drag = useCardDrag({
     keys: items.map((it) => String(it.id)),
-    onPersist: (ordered) => {
-      fetch("/api/reorder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, ids: ordered.map(Number) }),
-      })
-        .then((r) => r.json())
-        .then((j) => {
-          if (!j.ok) throw new Error(j.error ?? "保存失败");
-          router.refresh();
-        })
-        .catch(() => toast.error("排序保存失败"));
+    onPersist: async (ordered) => {
+      if (await reorderRows(kind, ordered.map(Number))) router.refresh();
     },
   });
 

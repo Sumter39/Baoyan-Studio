@@ -68,6 +68,7 @@ export function YMBoxes({
         <Input
           value={y}
           placeholder="年"
+          autoComplete="off"
           onChange={(e) => onY(digits(e.target.value, 4))}
           className={`${YM_BOX_COMPACT} w-12`}
         />
@@ -75,6 +76,7 @@ export function YMBoxes({
         <Input
           value={m}
           placeholder="月"
+          autoComplete="off"
           onChange={(e) => onM(digits(e.target.value, 2))}
           className={`${YM_BOX_COMPACT} w-8`}
         />
@@ -87,11 +89,11 @@ export function YMBoxes({
   return (
     <span className="flex h-9 items-center gap-1">
       <span className="min-w-0 flex-[1.4]">
-        <Input value={y} placeholder="年" onChange={(e) => onY(digits(e.target.value, 4))} className={box} />
+        <Input value={y} placeholder="年" autoComplete="off" onChange={(e) => onY(digits(e.target.value, 4))} className={box} />
       </span>
       <span className="text-[13px] text-neutral-400">/</span>
       <span className="min-w-0 flex-1">
-        <Input value={m} placeholder="月" onChange={(e) => onM(digits(e.target.value, 2))} className={box} />
+        <Input value={m} placeholder="月" autoComplete="off" onChange={(e) => onM(digits(e.target.value, 2))} className={box} />
       </span>
     </span>
   );
@@ -157,7 +159,7 @@ function PendingRow({ grid }: { grid: string }) {
 }
 
 /** 底部「添加」：创建一条空行，随后行内编辑自动保存 */
-export function AwardAddButton() {
+function AddRowButton({ action, grid, label }: { action: (fd: FormData) => Promise<{ id: number } | void>, grid: string, label: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -168,7 +170,7 @@ export function AwardAddButton() {
     setBusy(true);
     startTransition(async () => {
       try {
-        await addAward(new FormData());
+        await action(new FormData());
         router.refresh();
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "添加失败");
@@ -180,7 +182,7 @@ export function AwardAddButton() {
 
   return (
     <>
-      {adding ? <PendingRow grid={AWARD_GRID} /> : null}
+      {adding ? <PendingRow grid={grid} /> : null}
       <button
         type="button"
         onClick={add}
@@ -188,47 +190,18 @@ export function AwardAddButton() {
         className="flex items-center gap-1 px-3 py-2 text-[12.5px] text-neutral-500 transition-colors hover:text-content-emphasis disabled:cursor-default disabled:text-neutral-400"
       >
         {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
-        {adding ? "正在添加…" : "添加奖励"}
+        {adding ? "正在添加…" : label}
       </button>
     </>
   );
 }
 
+export function AwardAddButton() {
+  return <AddRowButton action={addAward} grid={AWARD_GRID} label="添加奖励" />;
+}
+
 export function ExperienceAddButton() {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const adding = busy || pending;
-
-  const add = () => {
-    if (adding) return;
-    setBusy(true);
-    startTransition(async () => {
-      try {
-        await addExperience(new FormData());
-        router.refresh();
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : "添加失败");
-      } finally {
-        setBusy(false);
-      }
-    });
-  };
-
-  return (
-    <>
-      {adding ? <PendingRow grid={EXP_GRID} /> : null}
-      <button
-        type="button"
-        onClick={add}
-        disabled={adding}
-        className="flex items-center gap-1 px-3 py-2 text-[12.5px] text-neutral-500 transition-colors hover:text-content-emphasis disabled:cursor-default disabled:text-neutral-400"
-      >
-        {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
-        {adding ? "正在添加…" : "添加经历"}
-      </button>
-    </>
-  );
+  return <AddRowButton action={addExperience} grid={EXP_GRID} label="添加经历" />;
 }
 
 /** 获奖级别枚举：下拉可选，允许留空（（无）即清空） */

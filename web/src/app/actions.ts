@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { resolveStored } from "@/lib/stored-path";
+import { FAMILY_FIELDS, STUDY_WORK_FIELDS, stringifyRows } from "@/lib/profile-rows";
 
 const str = (fd: FormData, key: string, fallback = "") =>
   (fd.get(key) as string | null)?.trim() ?? fallback;
@@ -44,40 +45,8 @@ export async function saveProfile(formData: FormData) {
     householdAddress: str(formData, "householdAddress"),
     mailingAddress: str(formData, "mailingAddress"),
     mailingAddressZip: str(formData, "mailingAddressZip"),
-    family: (() => {
-      try {
-        const raw = JSON.parse(str(formData, "family", "[]"));
-        if (!Array.isArray(raw)) return "[]";
-        const rows = raw
-          .map((r) => ({
-            name: String(r?.name ?? "").trim(),
-            relation: String(r?.relation ?? "").trim(),
-            phone: String(r?.phone ?? "").trim(),
-            address: String(r?.address ?? "").trim(),
-          }))
-          .filter((r) => r.name || r.relation || r.phone || r.address);
-        return JSON.stringify(rows);
-      } catch {
-        return "[]";
-      }
-    })(),
-    studyWork: (() => {
-      try {
-        const raw = JSON.parse(str(formData, "studyWork", "[]"));
-        if (!Array.isArray(raw)) return "[]";
-        const rows = raw
-          .map((r) => ({
-            start: String(r?.start ?? "").trim(),
-            end: String(r?.end ?? "").trim(),
-            org: String(r?.org ?? "").trim(),
-            role: String(r?.role ?? "").trim(),
-          }))
-          .filter((r) => r.start || r.end || r.org || r.role);
-        return JSON.stringify(rows);
-      } catch {
-        return "[]";
-      }
-    })(),
+    family: stringifyRows(str(formData, "family", "[]"), FAMILY_FIELDS),
+    studyWork: stringifyRows(str(formData, "studyWork", "[]"), STUDY_WORK_FIELDS),
   };
 
   const existing = await prisma.profile.findFirst();
@@ -91,48 +60,60 @@ export async function saveProfile(formData: FormData) {
   revalidatePath("/");
 }
 
-export async function addExperience(formData: FormData) {
-  const last = await prisma.experience.findFirst({ orderBy: { sortOrder: "desc" } });
-  const row = await prisma.experience.create({
-    data: {
-      type: str(formData, "type", "科研"),
-      title: str(formData, "title"),
-      period: str(formData, "period"),
-      description: str(formData, "description"),
-      evidence: str(formData, "evidence"),
-      sortOrder: (last?.sortOrder ?? 0) + 1,
-    },
-    select: { id: true },
-  });
-  revalidatePath("/experience");
-  revalidatePath("/");
-  return { id: row.id };
+/* -------------------------------------------------- 经历库 / 奖励库 */
+
+/** 行字段表：key → FormData 缺省值（str 的 fallback） */
+const EXPERIENCE_FIELDS = { type: "科研", title: "", period: "", description: "", evidence: "" };
+const AWARD_FIELDS = { date: "", org: "", content: "", level: "", grade: "", evidence: "" };
+
+/** FormData → 行字段：按字段表提取并 trim */
+function rowFields<F extends Record<string, string>>(fd: FormData, fields: F): { [K in keyof F]: string } {
+  const out = {} as { [K in keyof F]: string };
+  for (const key of Object.keys(fields) as (keyof F & string)[]) out[key] = str(fd, key, fields[key]);
+  return out;
 }
 
-/** 行内自动保存可能晚于删除到达：记录不存在时静默返回，不当成错误 */
-export async function updateExperience(formData: FormData) {
-  const id = Number(formData.get("id"));
-  if (!id) return;
-  await prisma.experience.updateMany({
-    where: { id },
-    data: {
-      type: str(formData, "type", "科研"),
-      title: str(formData, "title"),
-      period: str(formData, "period"),
-      description: str(formData, "description"),
-      evidence: str(formData, "evidence"),
-    },
-  });
-  revalidatePath("/experience");
-  revalidatePath("/");
+/** 新增骨架：sortOrder 追加到表尾，返回新行 id 并逐路径 revalidate */
+async function addLibRow<F extends Record<string, string>>(
+  fields: F,
+  fd: FormData,
+  paths: string[],
+  table: {
+    findLast: () => Promise<{ sortOrder: number } | null>;
+    create: (data: { [K in keyof F]: string } & { sortOrder: number }) => Promise<{ id: number }>;
+  },
+): Promise<{ id: number }> {
+  const last = await table.findLast();
+  const row = await table.create({ ...rowFields(fd, fields), sortOrder: (last?.sortOrder ?? 0) + 1 });
+  for (const p of paths) revalidatePath(p);
+  return row;
 }
 
-export async function deleteExperience(formData: FormData) {
-  const id = Number(formData.get("id"));
+/** 更新骨架：行内自动保存可能晚于删除到达，记录不存在时静默返回，不当成错误 */
+async function updateLibRow<F extends Record<string, string>>(
+  fields: F,
+  fd: FormData,
+  paths: string[],
+  update: (id: number, data: { [K in keyof F]: string }) => Promise<unknown>,
+  assert?: (fd: FormData) => Promise<void>,
+): Promise<void> {
+  const id = Number(fd.get("id"));
   if (!id) return;
-  await prisma.experience.delete({ where: { id } });
-  revalidatePath("/experience");
-  revalidatePath("/");
+  if (assert) await assert(fd);
+  await update(id, rowFields(fd, fields));
+  for (const p of paths) revalidatePath(p);
+}
+
+/** 删除骨架：按 id 删行后逐路径 revalidate */
+async function deleteLibRow(
+  fd: FormData,
+  paths: string[],
+  del: (id: number) => Promise<unknown>,
+): Promise<void> {
+  const id = Number(fd.get("id"));
+  if (!id) return;
+  await del(id);
+  for (const p of paths) revalidatePath(p);
 }
 
 /** 证据只允许来自这两个分类 */
@@ -156,92 +137,57 @@ async function assertEvidenceRef(evidence: string) {
   if (!hit) throw new Error(`材料库中不存在 ${evidence}`);
 }
 
+export async function addExperience(formData: FormData) {
+  return addLibRow(EXPERIENCE_FIELDS, formData, ["/experience", "/"], {
+    findLast: () => prisma.experience.findFirst({ orderBy: { sortOrder: "desc" } }),
+    create: (data) => prisma.experience.create({ data, select: { id: true } }),
+  });
+}
+
+export async function updateExperience(formData: FormData) {
+  return updateLibRow(EXPERIENCE_FIELDS, formData, ["/experience", "/"], (id, data) =>
+    prisma.experience.updateMany({ where: { id }, data }),
+  );
+}
+
+export async function deleteExperience(formData: FormData) {
+  return deleteLibRow(formData, ["/experience", "/"], (id) => prisma.experience.delete({ where: { id } }));
+}
+
 export async function addAward(formData: FormData) {
   // 「添加」创建空行，证据留待行内自动保存时填写
-  const last = await prisma.award.findFirst({ orderBy: { sortOrder: "desc" } });
-  const row = await prisma.award.create({
-    data: {
-      date: str(formData, "date"),
-      org: str(formData, "org"),
-      content: str(formData, "content"),
-      level: str(formData, "level"),
-      grade: str(formData, "grade"),
-      evidence: str(formData, "evidence"),
-      sortOrder: (last?.sortOrder ?? 0) + 1,
-    },
-    select: { id: true },
+  return addLibRow(AWARD_FIELDS, formData, ["/experience", "/awards", "/"], {
+    findLast: () => prisma.award.findFirst({ orderBy: { sortOrder: "desc" } }),
+    create: (data) => prisma.award.create({ data, select: { id: true } }),
   });
-  revalidatePath("/experience");
-  revalidatePath("/awards");
-  revalidatePath("/");
-  return { id: row.id };
 }
 
 export async function updateAward(formData: FormData) {
-  const id = Number(formData.get("id"));
-  if (!id) return;
-  const evidence = str(formData, "evidence");
-  if (!evidence) throw new Error("奖励必须填写证据");
-  await assertEvidenceRef(evidence);
-  // 记录可能已被删除（自动保存晚于删除），updateMany 在此时不会抛错
-  await prisma.award.updateMany({
-    where: { id },
-    data: {
-      date: str(formData, "date"),
-      org: str(formData, "org"),
-      content: str(formData, "content"),
-      level: str(formData, "level"),
-      grade: str(formData, "grade"),
-      evidence,
+  return updateLibRow(
+    AWARD_FIELDS,
+    formData,
+    ["/experience", "/awards", "/"],
+    (id, data) => prisma.award.updateMany({ where: { id }, data }),
+    async (fd) => {
+      const evidence = str(fd, "evidence");
+      if (!evidence) throw new Error("奖励必须填写证据");
+      await assertEvidenceRef(evidence);
     },
-  });
-  revalidatePath("/experience");
-  revalidatePath("/awards");
-  revalidatePath("/");
+  );
 }
 
 export async function deleteAward(formData: FormData) {
-  const id = Number(formData.get("id"));
-  if (!id) return;
-  await prisma.award.delete({ where: { id } });
-  revalidatePath("/experience");
-  revalidatePath("/awards");
-  revalidatePath("/");
+  return deleteLibRow(formData, ["/experience", "/awards", "/"], (id) => prisma.award.delete({ where: { id } }));
 }
 
-export async function updateTarget(formData: FormData) {
-  const id = Number(formData.get("id"));
-  if (!id) return;
-  await prisma.target.update({
-    where: { id },
-    data: {
-      college: str(formData, "college"),
-      majorCode: str(formData, "majorCode"),
-      majorName: str(formData, "majorName"),
-      degreeType: str(formData, "degreeType", "待确认"),
-      deadline: str(formData, "deadline"),
-      status: str(formData, "status", "未开始"),
-      note: str(formData, "note"),
-    },
-  });
-  revalidatePath("/targets");
-  revalidatePath("/");
-}
-
-/** 目标院校的局部更新：改校名/批次/链接/勾材料，只传要改的字段 */
+/** 目标院校的局部更新：改校名/批次/报名链接，只传要改的字段 */
 export type TargetPatch = Partial<{
   school: string;
-  college: string;
-  majorCode: string;
-  majorName: string;
-  degreeType: string;
   channel: string;
-  materials: string;
   link: string;
 }>;
 
 export async function patchTarget(id: number, patch: TargetPatch) {
-  if (!id) return;
   await prisma.target.update({ where: { id }, data: patch });
   revalidatePath(`/targets/${id}`);
   revalidatePath("/targets");
@@ -249,11 +195,10 @@ export async function patchTarget(id: number, patch: TargetPatch) {
 
 /** 上传走 API route，无法自带 revalidate，上传完由前端调这个刷新详情页 */
 export async function revalidateTarget(id: number) {
-  if (!id) return;
   revalidatePath(`/targets/${id}`);
 }
 
-export async function addTarget(channel = "预推免") {
+export async function addTarget(channel: string) {
   const last = await prisma.target.findFirst({ orderBy: { sortOrder: "desc" } });
   const created = await prisma.target.create({
     data: { school: "", channel, sortOrder: (last?.sortOrder ?? 0) + 1 },
@@ -263,7 +208,6 @@ export async function addTarget(channel = "预推免") {
 }
 
 export async function deleteTarget(id: number) {
-  if (!id) return;
   await prisma.target.delete({ where: { id } });
   revalidatePath("/targets");
 }
@@ -284,16 +228,12 @@ export type MajorPatch = Partial<{
 }>;
 
 export async function addMajor(targetId: number) {
-  if (!targetId) return;
-  const [last, parent] = await Promise.all([
-    prisma.targetMajor.findFirst({ where: { targetId }, orderBy: { sortOrder: "desc" } }),
-    prisma.target.findUnique({ where: { id: targetId }, select: { status: true } }),
-  ]);
+  const last = await prisma.targetMajor.findFirst({ where: { targetId }, orderBy: { sortOrder: "desc" } });
   await prisma.targetMajor.create({
     data: {
       targetId,
       sortOrder: (last?.sortOrder ?? 0) + 1,
-      status: parent?.status && parent.status !== "未开始" ? parent.status : "意向",
+      status: "意向",
     },
   });
   revalidatePath(`/targets/${targetId}`);
@@ -301,23 +241,20 @@ export async function addMajor(targetId: number) {
 }
 
 export async function patchMajor(id: number, targetId: number, patch: MajorPatch) {
-  if (!id) return;
   await prisma.targetMajor.update({ where: { id }, data: patch });
   revalidatePath(`/targets/${targetId}`);
 }
 
 export async function deleteMajor(id: number, targetId: number) {
-  if (!id) return;
   await prisma.targetMajor.delete({ where: { id } });
   revalidatePath(`/targets/${targetId}`);
 }
 
 export async function deleteTargetFile(id: number, targetId: number) {
-  if (!id) return;
   const row = await prisma.targetFile.findUnique({ where: { id } });
   if (row?.storedPath) {
     const abs = resolveStored(row.storedPath);
-    if (abs) await fs.rm(abs, { force: true }).catch(() => {});
+    if (abs) await fs.rm(abs, { force: true });
   }
   await prisma.targetFile.delete({ where: { id } });
   revalidatePath(`/targets/${targetId}`);
@@ -328,7 +265,6 @@ export async function deleteTargetFile(id: number, targetId: number) {
  * 后缀强制跟随原文件，避免改出「.pdf 里装着 docx」这种打不开的东西。
  */
 export async function renameTargetFile(id: number, targetId: number, name: string) {
-  if (!id) return;
   const row = await prisma.targetFile.findUnique({ where: { id } });
   if (!row) return;
   const stem = name
@@ -401,13 +337,11 @@ export async function addAdvisor(input: AdvisorInput) {
 }
 
 export async function patchAdvisor(id: number, patch: AdvisorInput) {
-  if (!id) return;
   await prisma.advisor.update({ where: { id }, data: cleanAdvisor(patch) });
   revalidatePath("/advisors");
 }
 
 export async function deleteAdvisor(id: number) {
-  if (!id) return;
   await prisma.advisor.delete({ where: { id } });
   revalidatePath("/advisors");
 }
