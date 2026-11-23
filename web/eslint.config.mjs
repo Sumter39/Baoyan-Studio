@@ -15,6 +15,24 @@ const eslintConfig = defineConfig([
     // 本机临时产物（第三方打包文件），不参与 lint
     ".tmp/**",
   ]),
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    // 仅统一封装与 Toaster 可以直接使用 sonner
+    ignores: ["src/lib/toast.ts", "src/components/ui/sonner.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "sonner",
+              message: '业务提示请从 "@/lib/toast" 导入，直接使用 sonner 会绕过单卡队列，导致提示叠卡。',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;
