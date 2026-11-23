@@ -17,8 +17,9 @@ import {
   X,
 } from "lucide-react";
 import { IconNewChat } from "@/components/icons";
-import { docWords } from "@/lib/doc-html";
-import { ACTION_LABEL, formatSessionTime, WRITER_SCENES, type CommitRow, type DocRow, type WriterSceneKey } from "@/lib/writer";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { OverflowTip } from "@/components/ui/overflow-tip";
+import { formatSessionTime, WRITER_SCENES, type CommitRow, type DocRow, type WriterSceneKey } from "@/lib/writer";
 import { cn } from "@/lib/utils";
 import { GitBranch } from "lucide-react";
 
@@ -114,7 +115,8 @@ export function SessionsPanel({
         .filter((g) => g.items.length)
     : groups;
   return (
-    <aside className="flex h-full w-full flex-col pr-1">
+    <TooltipProvider>
+      <aside className="flex h-full w-full flex-col pr-1">
       {/* 顶行：当前场景（原全站顶栏的内容落位）+ 搜索 + 收起 */}
       <div className="flex shrink-0 items-center gap-1.5 px-3 pt-2.5">
         <scene.icon size={16} className="shrink-0 text-neutral-700" />
@@ -123,7 +125,7 @@ export function SessionsPanel({
         </h2>
         <button
           onClick={() => setSearchOpen((v) => !v)}
-          title="搜索"
+          aria-label="搜索"
           className={cn(
             "shrink-0 rounded-md p-1.5 transition-colors",
             searchOpen ? "bg-neutral-200/70 text-neutral-700" : "text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-700",
@@ -133,7 +135,7 @@ export function SessionsPanel({
         </button>
         <button
           onClick={onCollapse}
-          title="收起"
+          aria-label="收起"
           className="shrink-0 rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-neutral-200/70 hover:text-neutral-700"
         >
           <PanelLeftClose size={16} />
@@ -175,7 +177,6 @@ export function SessionsPanel({
       <div className="mt-3 shrink-0 px-2">
         <button
           onClick={onNew}
-          title="新建"
           className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-white text-[14px] font-medium text-[#0f1115] shadow-[0_-2px_2px_rgba(72,104,178,0.04),0_2px_2px_rgba(106,111,117,0.09),0_1px_2px_rgba(72,104,178,0.08)] transition-[box-shadow] duration-300 hover:shadow-[0_4px_4px_rgba(72,104,178,0.04),0_-3px_4px_rgba(72,104,178,0.04),0_6px_6px_rgba(106,111,117,0.1)]"
         >
           <IconNewChat className="size-[18px] shrink-0" />
@@ -195,55 +196,71 @@ export function SessionsPanel({
               <div className="px-3 pb-1.5 pt-3.5 text-[12px] text-neutral-400">{g.label}</div>
               <div className="space-y-0.5">
                 {g.items.map((d) => (
-                  <div
+                  <OverflowTip
                     key={d.id}
-                    className={cn(
-                      "group relative flex h-10 items-center gap-1 rounded-lg px-3 transition-colors",
-                      savedId === d.id ? "bg-blue-100/50" : "hover:bg-[#f1f3f5]",
-                    )}
+                    label={d.title || "未命名"}
+                    side="right"
+                    sideOffset={24}
+                    className="text-sm leading-5"
+                    maxWidth={320}
                   >
-                    {renameId === d.id ? (
-                      <input
-                        autoFocus
-                        value={renameText}
-                        onChange={(e) => setRenameText(e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
+                    {(ref) => (
+                      // 整行可点：原标题钮之外的时间戳/间隙是死区（时间戳悬停淡出后仍拦截点击），
+                      // 点击职责上收到行容器；⋯ 钮与重命名输入自行 stopPropagation
+                      <div
+                        onClick={() => onLoad(d)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") commitRename();
-                          if (e.key === "Escape") setRenameId(null);
+                          if (renameId === d.id) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onLoad(d);
+                          }
                         }}
-                        onBlur={commitRename}
-                        className="min-w-0 flex-1 rounded border border-blue-300 bg-white px-1.5 py-1 text-[13px] outline-none"
-                      />
-                    ) : (
-                      <>
-                        <button
-                          onClick={() => onLoad(d)}
-                          title={`${ACTION_LABEL[d.lastAction] ? `${ACTION_LABEL[d.lastAction]} · ` : ""}${new Date(d.updatedAt).toLocaleString("zh-CN")} · ${docWords(d.content)} 字`}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <span className={cn("flex min-w-0 items-center gap-1.5 text-[14px] font-medium", savedId === d.id ? "text-blue-600" : "text-[#0f1115]")}>
-                            {d.pinned ? <Pin size={11} className="shrink-0 text-neutral-400" /> : null}
-                            <span className="truncate leading-snug">{d.title || "未命名"}</span>
-                          </span>
-                        </button>
-                        <span className={cn("shrink-0 text-[11px] tabular-nums text-neutral-400 transition-opacity", menu?.id === d.id ? "hidden" : "group-hover:opacity-0")}>{formatSessionTime(d.updatedAt)}</span>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openMenu(d, e.currentTarget);
-                          }}
-                          title="更多操作"
-                          className={cn(
-                            "absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-neutral-400 opacity-0 transition-all hover:bg-neutral-200/70 hover:text-neutral-700 group-hover:opacity-100",
-                            menu?.id === d.id && "opacity-100",
-                          )}
-                        >
-                          <MoreHorizontal size={15} />
-                        </button>
-                      </>
+                        role="button"
+                        tabIndex={renameId === d.id ? -1 : 0}
+                        className={cn(
+                          "group relative flex h-10 cursor-pointer items-center gap-1 rounded-lg px-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-black/50",
+                          savedId === d.id ? "bg-blue-100/50" : "hover:bg-[#f1f3f5]",
+                        )}
+                      >
+                        {renameId === d.id ? (
+                          <input
+                            autoFocus
+                            value={renameText}
+                            onChange={(e) => setRenameText(e.target.value)}
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") commitRename();
+                              if (e.key === "Escape") setRenameId(null);
+                            }}
+                            onBlur={commitRename}
+                            className="min-w-0 flex-1 rounded border border-blue-300 bg-white px-1.5 py-1 text-[13px] outline-none"
+                          />
+                        ) : (
+                          <>
+                            <span className={cn("flex min-w-0 flex-1 items-center gap-1.5 text-left text-[14px] font-medium", savedId === d.id ? "text-blue-600" : "text-[#0f1115]")}>
+                              {d.pinned ? <Pin size={11} className="shrink-0 text-neutral-400" /> : null}
+                              <span ref={ref} className="truncate leading-snug">{d.title || "未命名"}</span>
+                            </span>
+                            <span className={cn("pointer-events-none shrink-0 text-[11px] tabular-nums text-neutral-400 transition-opacity", menu?.id === d.id ? "hidden" : "group-hover:opacity-0")}>{formatSessionTime(d.updatedAt)}</span>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openMenu(d, e.currentTarget);
+                              }}
+                              title="更多操作"
+                              className={cn(
+                                "absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-neutral-400 opacity-0 transition-all hover:bg-neutral-200/70 hover:text-neutral-700 group-hover:opacity-100",
+                                menu?.id === d.id && "opacity-100",
+                              )}
+                            >
+                              <MoreHorizontal size={15} />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </OverflowTip>
                 ))}
               </div>
             </div>
@@ -304,17 +321,18 @@ export function SessionsPanel({
         </>
       ) : null}
 
-      {/* 版本图谱入口：点开 ZCode「Git 图谱」式弹窗 */}
-      {savedId !== null && commits && commits.length ? (
+      {/* 版本图谱入口：点开 ZCode「Git 图谱」式弹窗；0 版本也常驻显示，点开是空图谱占位 */}
+      {savedId !== null ? (
         <button
           onClick={onOpenGraph}
           className="mt-2 flex h-10 w-full shrink-0 items-center gap-2 rounded-lg border-t border-neutral-100 px-1 text-left transition-colors hover:bg-neutral-100/70"
         >
           <GitBranch size={15} className="shrink-0 text-neutral-500" />
-          <span className="text-[14px] font-semibold text-content-emphasis">版本图谱（{commits.length}）</span>
+          <span className="text-[14px] font-semibold text-content-emphasis">版本图谱（{commits?.length ?? 0}）</span>
         </button>
       ) : null}
     </aside>
+    </TooltipProvider>
   );
 }
 
@@ -323,7 +341,7 @@ export function CollapsedRail({ onExpand }: { onExpand: () => void }) {
   return (
     <button
       onClick={onExpand}
-      title="展开"
+      aria-label="展开"
       className="group flex h-full w-full flex-col items-center gap-2.5 py-2 transition-colors hover:bg-neutral-100"
     >
       <span className="flex size-9 items-center justify-center rounded-xl bg-white text-neutral-400 shadow-[0_0_1px_0_rgba(0,0,0,0.2),0_2px_8px_0_rgba(0,0,0,0.06)] transition-colors group-hover:text-neutral-600">

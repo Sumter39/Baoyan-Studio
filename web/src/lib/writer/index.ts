@@ -190,108 +190,6 @@ export function extractNumbers(text: string): string[] {
   return out;
 }
 
-/** 生成工具名 → 前端显示名（执行记录与系统提示词共用） */
-export const AI_TOOL_LABELS: Record<string, string> = {
-  get_profile: "档案全档",
-  search_experiences: "经历素材",
-  search_awards: "荣誉奖项",
-  search_materials: "材料库",
-  search_mails: "往来信",
-  ask_user: "意图澄清",
-  write_doc: "写入邮件",
-};
-
-/** ask_user 的一道待答问题（ZCode elicitation 同构：单选/多选 + 编号选项行 + 编号自定义回答行） */
-export type PendingQuestion = {
-  question: string;
-  /** 2~4 个可选项；空数组 = 仅自定义回答行 */
-  options: string[];
-  /** 多选题（checkbox 勾选，答案为所选项顿号拼接） */
-  multiSelect?: boolean;
-  /** 用户作答（提交后回填；单选=所选项，多选=所选项顿号拼接，自定义=输入文本） */
-  answer?: string;
-};
-
-/** 挂起的询问：ask_user 暂停后的待答状态（快照在服务端草稿库，跨刷新/重启恢复） */
-export type ParkedState = { runKey: string; questions: PendingQuestion[]; thoughtSegs: ThoughtSeg[]; exec: ExecEntry[] };
-
-/** 工具调用入参 JSON → 执行记录展示详情（keyword 入参转「关键词「x」」，其余原样截断） */
-export function formatToolDetail(detail?: string): string | undefined {
-  if (!detail) return undefined;
-  try {
-    const j = JSON.parse(detail) as { keyword?: unknown };
-    if (typeof j.keyword === "string" && j.keyword.trim()) return `关键词「${j.keyword.trim()}」`;
-  } catch {}
-  return detail.length > 60 ? `${detail.slice(0, 60)}…` : detail;
-}
-
-/** 工具帧序列 → 执行记录条目（服务端落库与观战端共用，与编辑器 makeOnTool 同规则：
- *  call 入列（ask_user → ask 条目）、result/error 回填最近同工具未决条目） */
-export function execFromFrames(
-  frames: { phase: "call" | "result" | "error"; name: string; detail?: string; at?: string }[],
-): ExecEntry[] {
-  const exec: ExecEntry[] = [];
-  for (const ev of frames) {
-    const label = AI_TOOL_LABELS[ev.name] ?? ev.name;
-    const at = ev.at ?? new Date().toISOString();
-    if (ev.name === "ask_user" && ev.phase === "call") {
-      let q = ev.detail ?? "";
-      try {
-        const j = JSON.parse(ev.detail ?? "") as { questions?: { question?: string }[] };
-        if (j.questions?.length) q = `${j.questions.length} 题：${j.questions.map((x) => x.question).join(" / ")}`;
-      } catch {}
-      exec.push({ kind: "ask", label, detail: q.length > 80 ? `${q.slice(0, 80)}…` : q, at });
-    } else if (ev.phase === "call") {
-      exec.push({ kind: "tool", label, detail: formatToolDetail(ev.detail), at });
-    } else {
-      const pending = [...exec].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
-      if (pending) {
-        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `${ev.name === "write_doc" ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
-        pending.tone = ev.phase === "error" ? "fail" : "ok";
-      }
-    }
-  }
-  return exec;
-}
-
-/** write_doc 流式入参提取：参数以 JSON 增量下发（{"content":"…"}），从中容错还原已生成的正文。
- *  残缺的转义序列（尾部 \、不完整 \uXXXX）等下一个增量到齐再解析 */
-export function extractStreamingDoc(raw: string): string {
-  const k = raw.indexOf('"content"');
-  if (k === -1) return "";
-  const colon = raw.indexOf(":", k + 9);
-  if (colon === -1) return "";
-  let i = colon + 1;
-  while (i < raw.length && raw[i] !== '"') i++;
-  if (i >= raw.length) return "";
-  i += 1;
-  let out = "";
-  while (i < raw.length) {
-    const ch = raw[i];
-    if (ch === '"') break;
-    if (ch !== "\\") {
-      out += ch;
-      i += 1;
-      continue;
-    }
-    const n = raw[i + 1];
-    if (n === undefined) break;
-    if (n === '"') { out += '"'; i += 2; }
-    else if (n === "\\") { out += "\\"; i += 2; }
-    else if (n === "/") { out += "/"; i += 2; }
-    else if (n === "n") { out += "\n"; i += 2; }
-    else if (n === "t") { out += "\t"; i += 2; }
-    else if (n === "r") { out += "\r"; i += 2; }
-    else if (n === "u") {
-      const hex = raw.slice(i + 2, i + 6);
-      if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
-      out += String.fromCharCode(parseInt(hex, 16));
-      i += 6;
-    } else { out += n; i += 2; }
-  }
-  return out;
-}
-
 /** 事实锁：正文中出现、但事实素材里没有的数字 */
 export function unknownNumbers(content: string, factsText: string): string[] {
   const known = new Set(extractNumbers(factsText));
@@ -349,8 +247,8 @@ export function threadBlock(
     })
     .join("\n\n");
 }
-/** 发送时随指令传递的附件芯片 */
-export type Attachment = { id: number; name: string };
+/** 发送时随指令传递的附件：key 是会话附件条目标识，ext 供服务端分派图片/文档，text/empty 是 /api/ai/extract 的解析结果 */
+export type Attachment = { id?: number; name: string; ext?: string; key?: string; text?: string; empty?: boolean; size?: number };
 
 export type DocRow = {
   id: number;
@@ -361,6 +259,8 @@ export type DocRow = {
   content: string;
   facts: string;
   messages: string;
+  /** 会话附件 JSON（跨轮可见的附件存留，引用计数管理） */
+  attachments: string;
   lastAction: string;
   archivedAt: string | null;
   pinned: boolean;
@@ -380,43 +280,6 @@ export type CommitRow = {
   deletions: number;
   words: number;
   messageIndex: number | null;
-};
-
-/** 对话轮次：user = 用户指令/模板，assistant = 当轮产出（action 记录动作；ask 非空为意图澄清询问卡；thought 为本轮模型思考全文） */
-/** 执行记录条目（ZCode 同款）：工具调用与意图澄清都进当轮 assistant 消息的 exec，折叠列表可回看 */
-export type ExecEntry = {
-  kind: "tool" | "ask";
-  /** 展示名：工具用中文标签（AI_TOOL_LABELS），ask 固定「意图澄清」 */
-  label: string;
-  /** 工具：查询关键词；ask：问题全文 */
-  detail?: string;
-  /** 结果：工具「取回/写入 N 字 / 无匹配 / 失败 · 原因」；ask「已回答：X」（作答时回填） */
-  out?: string;
-  tone?: "ok" | "fail" | "ask";
-  at: string;
-};
-
-/** 划选摘录引用（可多选，ZCode 同款限额 ≤8 条/单条 ≤8000 字/总 ≤16000 字）：来源标签 + 段落号（null=非正文来源）+ 就近上下文（仅思考/邮件摘录缓存，正文摘录不缓存——当前稿全文已随 prompt 注入） */
-export type QuoteSelection = { id: string; label: string; text: string; para: number | null; context?: string };
-
-/** 思考分段（ZCode：思考按消息内出现顺序渲染成独立块）：段 0 = 询问前，段 n = 第 n 次作答续跑后的思考 */
-export type ThoughtSeg = { text: string; ms?: number };
-
-export type ChatMsg = {
-  role: "user" | "assistant" | "system";
-  at: string;
-  /** 正文（旧轮次=产出正文；输出分工后正文走 write_doc 进版本链，assistant 轮此字段为空） */
-  content: string;
-  /** agent 对话区说明（输出分工：文本回复只在对话区，与正文分离） */
-  note?: string;
-  action?: string;
-  /** 本轮执行记录：工具调用 + 询问，随消息落库 */
-  exec?: ExecEntry[];
-  /** 思考分段：渲染顺序 = 段0 → 问答记录 → 段1.. → 正文（ZCode 同序）；旧数据的 thought/thoughtMs 读时折算成单段 */
-  thoughtSegs?: ThoughtSeg[];
-  /** 旧数据思考单字段（读兼容，新写入一律 thoughtSegs） */
-  thought?: string;
-  thoughtMs?: number;
 };
 
 /** 历史会话条目与图谱节点的动作标签（init 不设标签——节点展示具体内容，不写「初始」） */

@@ -265,6 +265,9 @@ model StatementDoc {
   facts     String   @default("{}")
   /// 对话记录 JSON：[{ role: "user" | "assistant", at, content }]，多轮修改意见的上下文
   messages  String   @default("[]")
+  /// 会话附件 JSON：[{key,name,ext,kind,text?,assetPath?,sourceId?,refs,turnAnchor?,cleared?,touchedAt}]，
+  /// 跨轮可见的附件存留（引用计数管理，资产在 chat-tmp 临时区）
+  attachments String @default("[]")
   /// 最近一次生成动作：generate / chat / polish / expand / rewrite（历史会话列表展示用）
   lastAction String   @default("")
   /// 存档时间：非空 = 已存档，从活动列表移出但保留

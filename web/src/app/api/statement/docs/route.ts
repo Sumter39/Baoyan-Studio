@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { writerWords } from "@/features/writer/doc-diff";
+import { purgeSessionAssets, sweepChatTmp } from "@/lib/ai/session-attachments";
 
 /** 自动存档扫描：开关开启（AiSetting archive:autoEnabled）时，把最后更新时间早于保留期
  *  （archive:autoDays，默认 14 天）的未存档会话在列表读取时顺带归档；置顶不受影响 */
@@ -18,6 +19,8 @@ async function autoArchiveSweep() {
 /** 会话记录清单：GET → 按 updatedAt 倒序（含已存档，前端分组展示）；读取前先跑自动存档扫描 */
 export async function GET() {
   await autoArchiveSweep();
+  // chat-tmp TTL 扫描顺带跑（自动存档扫描同款挂点模式，10 分钟节流，不阻塞响应）
+  void sweepChatTmp();
   const docs = await prisma.statementDoc.findMany({
     orderBy: { updatedAt: "desc" },
     select: {
@@ -30,6 +33,7 @@ export async function GET() {
       headId: true,
       facts: true,
       messages: true,
+      attachments: true,
       lastAction: true,
       archivedAt: true,
       pinned: true,
@@ -265,5 +269,7 @@ export async function DELETE(req: Request) {
     prisma.statementCommit.deleteMany({ where: { docId: id } }),
   ]);
   if (!doc) return Response.json({ ok: false, error: "原稿不存在" }, { status: 404 });
+  // 会话附件的 chat-tmp 资产连带删（临时区随会话走，不进材料库）
+  void purgeSessionAssets(doc.attachments);
   return Response.json({ ok: true });
 }

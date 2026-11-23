@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { WriterEditor } from "@/features/writer/editor";
+import { sortByLibraryOrder } from "@/lib/materials";
 
 // 页面读本地数据库并按当前时间计算，改为请求时渲染
 export const instant = false;
@@ -9,8 +10,9 @@ export default async function WriterPage() {
   // 依赖当前时间与本地数据库：按请求渲染，避免构建期预渲染出快照
   await connection();
   const [experiences, awards, targets, targetMajors, advisors, mails, materials, profile] = await Promise.all([
-    prisma.experience.findMany({ orderBy: { id: "asc" } }),
-    prisma.award.findMany({ orderBy: { id: "asc" } }),
+    // 经历/奖项勾选清单顺序 = 档案页展示顺序（sortOrder 拖拽序，档案页同款 orderBy）
+    prisma.experience.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),
+    prisma.award.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),
     prisma.target.findMany({ orderBy: { id: "asc" } }),
     // 个人陈述的专业级联数据源：TargetMajor（学院/专业/学位/方向），学校经关联取
     prisma.targetMajor.findMany({
@@ -34,15 +36,16 @@ export default async function WriterPage() {
       take: 500,
       select: { id: true, advisorId: true, direction: true, subject: true, body: true, html: true, sentAt: true },
     }),
-    // 对话附件芯片可选的材料库源文件（已落盘的源文件；派生转换件不出现在选择器）
+    // 对话附件可选的材料库源文件（已落盘的源文件；派生转换件不出现在选择器），
+    // 取回后按材料库展示顺序排（sortByLibraryOrder，见 lib/materials）
     prisma.material.findMany({
       where: { kind: "source", storedPath: { not: "" } },
-      orderBy: { id: "desc" },
-      select: { id: true, name: true, category: true, ext: true, size: true },
+      select: { id: true, name: true, category: true, ext: true, size: true, kind: true, group: true, sortOrder: true },
     }),
     prisma.profile.findFirst(),
   ]);
 
+  const materialFiles = sortByLibraryOrder(materials);
   // 工作台占满内容区高度（布局已给 flex-1 min-h-0）；useSearchParams 已下沉到编辑器内的 SceneSync 叶子，编辑器主体不再被 Suspense 包裹
   return (
     <div className="h-full overflow-hidden">
@@ -94,7 +97,7 @@ export default async function WriterPage() {
           html: m.html ?? "",
           sentAt: m.sentAt.toISOString(),
         }))}
-        materials={materials}
+        materials={materialFiles}
         profile={{
           name: profile?.name ?? "",
           school: profile?.school ?? "",

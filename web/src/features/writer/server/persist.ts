@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { defaultTitle, execFromFrames, factsBlock, sceneMeta, threadBlock, type WriterAward, type WriterExp, type WriterProfile } from "@/lib/writer";
+import { execFromFrames } from "@/lib/ai/agent/types";
+import { defaultTitle, factsBlock, sceneMeta, threadBlock, type WriterAward, type WriterExp, type WriterProfile } from "@/lib/writer";
 import { diffDocBlocksServer, writerWords } from "@/features/writer/doc-diff";
 
 
@@ -154,6 +155,10 @@ export type PersistMsg = {
   action?: string;
   exec?: ReturnType<typeof execFromFrames>;
   thoughtSegs?: { text: string; ms?: number }[];
+  /** 用户消息稳定 id（服务端生成）：图片锚定注入的 turnAnchor 指向它 */
+  uuid?: string;
+  /** 本轮引用的会话附件标识（只存标识与资产路径，不存正文与图内容） */
+  aKeys?: { key: string; name: string; ext: string; image?: boolean; assetPath?: string; id?: number; size?: number }[];
 };
 
 /** 本轮落库的事实 JSON（persistDraft 同口径：勾选=展示范围、锁基线快照、场景参数） */

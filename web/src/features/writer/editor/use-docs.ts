@@ -3,6 +3,10 @@ import { toast } from "@/lib/toast";
 import { clearDraft, saveDraft } from "@/lib/draft-store";
 import { canonDocDiffers, diffDocBlocks } from "@/lib/doc-html";
 import { deleteDoc as deleteDocRequest, docAction, restoreDoc, saveDoc } from "@/lib/writer/client";
+import { type ChatMsg } from "@/lib/ai/agent/types";
+import { assetUrl, type SessionChip } from "@/components/chat/composer";
+import { fileUrl } from "@/components/preview/file-preview";
+import { parseAttachments, toView } from "@/lib/ai/session-attachments-shared";
 import {
   ACTION_LABEL,
   defaultTitle,
@@ -10,7 +14,6 @@ import {
   INTERVIEW_DURATIONS,
   INTERVIEW_LANGS,
   clampInterviewSpeed,
-  type ChatMsg,
   type CommitRow,
   type DocRow,
   type WriterSceneKey,
@@ -84,6 +87,7 @@ type DocSessionsDeps = {
   setLevel: Dispatch<SetStateAction<string>>;
   setCommits: Dispatch<SetStateAction<CommitRow[] | null>>;
   setHeadId: Dispatch<SetStateAction<number | null>>;
+  setSessionChips: Dispatch<SetStateAction<SessionChip[]>>;
 };
 
 export function useDocSessions(deps: DocSessionsDeps) {
@@ -128,6 +132,7 @@ export function useDocSessions(deps: DocSessionsDeps) {
     rememberDoc,
     loadDocs,
     loadCommits,
+    setSessionChips,
     setScene,
     setAdvisorId,
     setTargetId,
@@ -244,7 +249,10 @@ export function useDocSessions(deps: DocSessionsDeps) {
     stashDraft();
     const next = sceneMeta(d.scene).key;
     setScene(next);
-    router.replace(`/statement?scene=${next}`);
+    // 同场景互切且 URL 已带 scene=：replace 是同 URL 软导航，仍会触发一次整页 RSC 重渲染（每点一次 50~80ms 服务端开销），跳过
+    if (next !== scene || new URLSearchParams(window.location.search).get("scene") !== next) {
+      router.replace(`/statement?scene=${next}`);
+    }
     rememberDoc(next, d.id);
     setAdvisorId(d.advisorId);
     setTargetId(d.targetId);
@@ -255,11 +263,25 @@ export function useDocSessions(deps: DocSessionsDeps) {
     headRef.current = null;
     setSavedId(d.id);
     void loadCommits(d.id);
-    const msgs = JSON.parse(d.messages || "[]");
+    const rawMsgs = JSON.parse(d.messages || "[]") as unknown;
+    const msgs: ChatMsg[] = Array.isArray(rawMsgs)
+      ? (rawMsgs as ChatMsg[]).filter(
+          (m: ChatMsg) => m && (m.role === "user" || m.role === "assistant" || m.role === "system") && typeof m.content === "string",
+        )
+      : [];
+    // 会话附件栏 + 历史气泡显图：aKeys 是消息级附件标识，存活的图片条目展开成 asset URL（清空的省略）
+    const entries = parseAttachments(d.attachments);
+    const entryByKey = new Map(entries.map((e) => [e.key, e]));
+    setSessionChips(toView(entries));
     setMessages(
-      Array.isArray(msgs)
-        ? msgs.filter((m: ChatMsg) => m && (m.role === "user" || m.role === "assistant" || m.role === "system") && typeof m.content === "string")
-        : [],
+      msgs.map((m) => {
+        if (m.role !== "user" || !m.aKeys?.length) return m;
+        const imgs = m.aKeys
+          .filter((k) => k.image && !entryByKey.get(k.key)?.cleared)
+          .map((k) => (k.assetPath ? assetUrl(k.assetPath) : k.id != null ? fileUrl(k.id) : null))
+          .filter((u): u is string => !!u);
+        return imgs.length ? { ...m, images: imgs } : m;
+      }),
     );
     const f = JSON.parse(d.facts || "{}");
     setExpIds(f.expIds ?? []);
@@ -363,6 +385,7 @@ export function useDocSessions(deps: DocSessionsDeps) {
     setCommits(null);
     setHeadId(null);
     setMessages([]);
+    setSessionChips([]);
     setApproved([]);
     setToolFacts("");
     setExpIds([]);

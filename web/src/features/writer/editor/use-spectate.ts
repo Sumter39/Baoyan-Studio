@@ -5,10 +5,10 @@ import {
   extractStreamingDoc,
   formatToolDetail,
   type ChatMsg,
-  type DocRow,
   type ExecEntry,
   type ThoughtSeg,
-} from "@/lib/writer";
+} from "@/lib/ai/agent/types";
+import { type DocRow } from "@/lib/writer";
 import { fetchDocs } from "@/lib/writer/client";
 
 type SpectateDeps = {
@@ -61,10 +61,10 @@ export function useSpectate(deps: SpectateDeps) {
     const t = window.setInterval(() => {
       const id = savedIdRef.current;
       if (!id || abortRef.current) return;
-      fetch("/api/statement/runs")
+      fetch("/api/ai/runs")
         .then((r) => r.json())
-        .then((j: { runs?: { docId: number; phase: string }[] }) => {
-          if ((j.runs ?? []).some((x) => x.docId === id && x.phase === "running")) {
+        .then((j: { runs?: { key: string; phase: string }[] }) => {
+          if ((j.runs ?? []).some((x) => x.key === `writer:${id}` && x.phase === "running")) {
             // streaming 置 true：live 块（思考/执行记录/正文流）只在流式态渲染，观感与发起方一致
             setStreaming(true);
             setPendingAction("对话");
@@ -117,7 +117,7 @@ export function useSpectate(deps: SpectateDeps) {
     setLiveExec([]);
     setStreamPhase(null);
     setPendingAction("对话");
-    let docRaw = "";
+    let artifactRaw = "";
     let alive = true;
     const finish = () => {
       if (!alive) return;
@@ -125,7 +125,7 @@ export function useSpectate(deps: SpectateDeps) {
       es.close();
       exitSpectate(spectateId);
     };
-    const es = new EventSource(`/api/statement/runs/stream?docId=${spectateId}`);
+    const es = new EventSource(`/api/ai/runs/stream?key=${encodeURIComponent(`writer:${spectateId}`)}`);
     es.onmessage = (ev) => {
       if (!alive) return;
       let f: {
@@ -137,7 +137,7 @@ export function useSpectate(deps: SpectateDeps) {
         carriedSegs?: ThoughtSeg[];
         text?: string;
         frames?: { phase: "call" | "result" | "error"; name: string; detail?: string; at?: string }[];
-        doc?: string | null;
+        artifact?: string | null;
         delta?: string;
         content?: string;
         pendingUser?: { content: string; at: string };
@@ -167,8 +167,8 @@ export function useSpectate(deps: SpectateDeps) {
           setLiveText(f.text ?? "");
           setLiveExec(execFromFrames(f.frames ?? []));
           setStreamPhase(f.text ? "writing" : f.thought ? "thinking" : null);
-          docRaw = "";
-          if (f.doc) setContent(f.doc);
+          artifactRaw = "";
+          if (f.artifact) setContent(f.artifact);
           break;
         }
         case "reasoning": {
@@ -208,14 +208,14 @@ export function useSpectate(deps: SpectateDeps) {
           });
           break;
         }
-        case "doc": {
-          docRaw = "";
+        case "artifact": {
+          artifactRaw = "";
           setContent(f.content ?? "");
           break;
         }
-        case "doc-delta": {
-          docRaw += f.delta ?? "";
-          setContent(extractStreamingDoc(docRaw));
+        case "artifact-delta": {
+          artifactRaw += f.delta ?? "";
+          setContent(extractStreamingDoc(artifactRaw));
           break;
         }
         case "parked": {

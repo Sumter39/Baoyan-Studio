@@ -1,11 +1,13 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { usePaneLayout, SESSIONS_W } from "@/features/writer/panels/use-pane-layout";
-import { useQuoteExcerpt } from "@/features/writer/panels/use-quote-excerpt";
+import { PaneSash } from "@/components/ui/pane-sash";
+import { usePaneLayout, SESSIONS_W } from "@/hooks/use-pane-layout";
+import { useQuoteExcerpt } from "@/hooks/use-quote-excerpt";
+import { contentParagraphs } from "@/features/writer/doc-diff";
 import { ChatPanel } from "@/features/writer/panels/chat";
 import { DocPane } from "@/features/writer/panels/doc-pane";
 import { VersionGraphDialog } from "@/features/writer/panels/graph";
@@ -13,6 +15,14 @@ import { WriterParams } from "@/features/writer/panels/params";
 import { CollapsedRail, sceneOf, SessionsPanel } from "@/features/writer/panels/sessions";
 import { type DropdownOption } from "@/components/ui/dropdown";
 import { canonDocDiffers } from "@/lib/doc-html";
+import {
+  AI_TOOL_LABELS,
+  formatToolDetail,
+  type ChatMsg,
+  type ExecEntry,
+  type ParkedState,
+  type ThoughtSeg,
+} from "@/lib/ai/agent/types";
 import {
   INTERVIEW_DEFAULT_DURATION,
   INTERVIEW_DEFAULT_SPEED,
@@ -23,22 +33,16 @@ import {
   defaultTitle,
   factsBlock,
   threadBlock,
-  AI_TOOL_LABELS,
-  formatToolDetail,
   interviewWordLimit,
   sceneMeta,
   type Attachment,
-  type ParkedState,
-  type ChatMsg,
   type CommitRow,
   type DocRow,
-  type ExecEntry,
   type MailPreview,
   type WriterAward,
   type WriterExp,
   type WriterProfile,
   type WriterSceneKey,
-  type ThoughtSeg,
 } from "@/lib/writer";
 import type { MaterialFile } from "@/lib/materials";
 import type { GateItemId, WriterGateItem } from "@/features/writer/panels/gate-card";
@@ -46,9 +50,10 @@ import { collegeLabel, schoolLabel } from "@/lib/advisors";
 import { useSpectate } from "@/features/writer/editor/use-spectate";
 import { useRun } from "@/features/writer/editor/use-run";
 import { useDocSessions } from "@/features/writer/editor/use-docs";
+import { type ComposerHandle, type SessionChip } from "@/components/chat/composer";
+import { fileUrl, previewForFile, type Preview } from "@/components/preview/file-preview";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
 import { fetchCommits, fetchDocs } from "@/lib/writer/client";
-import { cn } from "@/lib/utils";
 
 type Exp = WriterExp;
 /** ask_user 运行快照的客户端宽松形状（服务端 AskSnapshot 的显示字段子集，Restore 用） */
@@ -94,7 +99,7 @@ export function WriterEditor({
   const router = useRouter();
 
   // 三栏宽度（拖拽 + 吸附收起 + 位置记忆）
-  const { sessionsWidth, sessionsCollapsed, setSessionsCollapsed, chatWidth, resizing, snapAnim, dragRef, workbenchRef, sessionsBoxRef, chatBoxRef, startDrag } = usePaneLayout();
+  const { sessionsPx, sessionsCollapsed, setSessionsCollapsed, chatWidth, resizing, snapAnim, dragRef, workbenchRef, sessionsBoxRef, chatBoxRef, startDrag } = usePaneLayout();
 
   // —— 场景与上下文（场景由栏2导航的 ?scene= 驱动；useSearchParams 下沉到 SceneSync 叶子，避免编辑器主体被 Suspense 包裹）——
   const [scene, setScene] = useState<WriterSceneKey>("taocixin");
@@ -149,7 +154,14 @@ export function WriterEditor({
   const savedIdRef = useRef<number | null>(null);
   const headRef = useRef<{ docId: number; commitId: number | null } | null>(null);
   // —— 划选摘录（仿 ZCode）：监听、限额与浮条都在 hook 里，正文传进去算段落号 ——
-  const { selections, removeSelection, clearSelections, quotePickBar } = useQuoteExcerpt(content);
+  /** 摘录能对上当前稿的第几段（AI 以引用的段落号为位置锚点） */
+  const matchPara = (text: string): number | null => {
+    const paras = contentParagraphs(content);
+    const probe = text.replace(/\s+/g, "").slice(0, 20);
+    const idx = paras.findIndex((p) => p.replace(/\s+/g, "").includes(probe));
+    return idx >= 0 ? idx + 1 : null;
+  };
+  const { selections, removeSelection, clearSelections, quotePickBar } = useQuoteExcerpt({ matchPara });
   // 换会话即换上下文 scope：划选引用清空（ZCode 同款）；有草稿则静默载入并回到编辑态。
   // 草稿不消费：留在草稿库，直到保存落库/显式丢弃/新一轮对话覆盖时才清——期间每次回来都能恢复
   useEffect(() => {
@@ -188,6 +200,7 @@ export function WriterEditor({
           }
         }
         setParked({
+          kind: "ask",
           runKey: `statement-run-doc-${sid}`,
           questions: (snap.pendingAsk.questions ?? []).map((x) => ({ question: x.question ?? "", options: x.options ?? [], multiSelect: x.multiSelect === true })),
           thoughtSegs: (snap.thoughtSegs ?? []).map((t) => ({ text: t.text, ms: t.ms })),
@@ -247,6 +260,10 @@ export function WriterEditor({
   const [graphOpen, setGraphOpen] = useState(false);
   /** 多轮对话记录：user 指令 + assistant 产出，载入会话时恢复 */
   const [messages, setMessages] = useState<ChatMsg[]>([]);
+  /** 会话附件栏（跨轮可见的存留条目，随会话数据与 start 帧同步；× 强制摘除） */
+  const [sessionChips, setSessionChips] = useState<SessionChip[]>([]);
+  /** composer 实例（编辑重发回填该轮附件卡用） */
+  const composerRef = useRef<ComposerHandle>(null);
   /** 事实锁已认可的数字（白名单） */
   const [approved, setApproved] = useState<string[]>([]);
   /** 本轮生成中工具取回内容的快照（事实锁已溯源基线之一，随 facts JSON 落库） */
@@ -494,6 +511,44 @@ export function WriterEditor({
     gateFlashTimer.current = window.setTimeout(() => setGateFlash(null), 2000);
   };
 
+  /** 会话附件 chip 点击预览：库内件 HEAD 确认在盘后走材料库接口按扩展名分派；
+   *  本地件原件不落库，预览提取正文快照（GET 附件正文，文本视图自己拉取） */
+  const openSessionChip = async (chip: SessionChip): Promise<Preview | null> => {
+    const ownerId = savedIdRef.current;
+    if (!ownerId) return null;
+    if (chip.sourceId != null) {
+      const url = fileUrl(chip.sourceId);
+      try {
+        const res = await fetch(url, { method: "HEAD" });
+        if (!res.ok) {
+          toast.error("文件已丢失，无法预览");
+          return null;
+        }
+      } catch {
+        toast.error("无法访问文件");
+        return null;
+      }
+      return previewForFile(chip.name, chip.ext, chip.sourceId);
+    }
+    // 本地件原件不落库：取正文快照（条目可能已被移出会话——取不到提示而不是白屏）
+    const res = await fetch(`/api/ai/attachments?scope=writer&ownerId=${ownerId}&key=${encodeURIComponent(chip.key)}`);
+    if (!res.ok) {
+      toast.error("该附件已不在会话附件中，无法预览");
+      return null;
+    }
+    const text = await res.text();
+    const bytes = new TextEncoder().encode(text);
+    let bin = "";
+    bytes.forEach((b) => (bin += String.fromCharCode(b)));
+    return {
+      kind: "text",
+      id: 0,
+      name: chip.name,
+      ext: chip.ext || "txt",
+      src: `data:text/plain;charset=utf-8;base64,${btoa(bin)}`,
+    };
+  };
+
   // 裸 URL 进入的场景恢复意图：restore effect 同步写入，落地后清除。挂载期（hydration 窗口）的
   // setScene 会被 React 整批吞掉（探针实证：restore 调了两次、零提交，120ms 后 docs 到达时 scene
   // 仍是旧值），「自动落最近会话」若信当帧 scene 就会在旧场景上抢跑——恢复必须走这份意图
@@ -560,6 +615,8 @@ export function WriterEditor({
   const loadCommits = (docId: number) => {
     fetchCommits(docId)
       .then(({ commits: list, headId: head }) => {
+        // 快速连切时旧会话的响应可能晚到：不是当前会话就丢弃，防止图谱/HEAD 被串会话覆盖
+        if (savedIdRef.current !== docId) return;
         setCommits(list);
         setHeadId(head);
         headRef.current = { docId, commitId: head };
@@ -631,6 +688,8 @@ export function WriterEditor({
     setContent,
     setToolFacts,
     setSpectateId,
+    setSessionChips,
+    composerRef,
   });
 
   // —— 跨窗口直播（观战）：触发轮询 / SSE 订阅 / 退出复位（机制实现在 editor/use-spectate）——
@@ -739,6 +798,7 @@ export function WriterEditor({
     setLevel,
     setCommits,
     setHeadId,
+    setSessionChips,
   });
 
 
@@ -766,7 +826,7 @@ export function WriterEditor({
             ? SESSIONS_W.collapsed
             : dragRef.current?.mode === "sessions" && dragRef.current.lastW
               ? dragRef.current.lastW
-              : sessionsWidth,
+              : sessionsPx,
           transitionDuration:
             dragRef.current?.mode === "sessions"
               ? snapAnim === "collapse"
@@ -796,7 +856,7 @@ export function WriterEditor({
           />
         )}
       </div>
-      <Sash active={resizing === "sessions"} onDown={startDrag("sessions")} />
+      <PaneSash active={resizing === "sessions"} onDown={startDrag("sessions")} />
 
       {/* 中区：对话流 + 指令输入（可拖宽，与右栏均衡）；顶栏 = 会话标题（正文操作在右栏顶部） */}
       <div
@@ -834,7 +894,7 @@ export function WriterEditor({
           commits={commits ?? []}
           docTitle={displayTitle}
           scrollKey={savedId !== null ? `doc-${savedId}` : null}
-          onSend={(text, atts, q) => void generate(text, atts, q)}
+          onSend={(text, atts, q, imgs) => void generate(text, atts, q, imgs)}
           onResumeAsk={(answers) => {
             if (parked) void resumeAsk(parked, answers);
           }}
@@ -843,9 +903,28 @@ export function WriterEditor({
           selections={selections}
           onRemoveSelection={removeSelection}
           onClearSelections={clearSelections}
+          sessionChips={sessionChips}
+          onOpenSessionChip={openSessionChip}
+          onRemoveSessionChip={(key) => {
+            const ownerId = savedIdRef.current;
+            if (!ownerId) return;
+            void fetch("/api/ai/attachments", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ scope: "writer", ownerId, key }),
+            })
+              .then((r) => r.json() as Promise<{ ok?: boolean; removedName?: string; attachments?: SessionChip[] }>)
+              .then((j) => {
+                if (!j.ok) throw new Error("移除失败");
+                if (j.attachments) setSessionChips(j.attachments);
+                if (j.removedName) toast.success(`已移出本会话附件：「${j.removedName}」`);
+              })
+              .catch((e) => toast.error(e instanceof Error ? e.message : "移除失败"));
+          }}
+          composerRef={composerRef}
         />
       </div>
-      <Sash active={resizing === "chat"} onDown={startDrag("chat")} />
+      <PaneSash active={resizing === "chat"} onDown={startDrag("chat")} />
 
       {/* 右区：成稿区整体在 DocPane（操作行/富文本卡/事实锁/素材区）；参数行属场景簇，留在这里作插槽 */}
       <DocPane
@@ -972,18 +1051,4 @@ function SceneSync({ onChange }: { onChange: (v: string) => void }) {
   const sp = useSearchParams();
   useEffect(() => onChange(sp.get("scene") ?? ""), [sp, onChange]);
   return null;
-}
-
-/** 三栏分隔条：仅作拖拽把手（视觉分隔由板块圆角与底色差承担，不再画竖线）；拖拽中显示蓝色反馈 */
-function Sash({ active, onDown }: { active: boolean; onDown: (e: ReactPointerEvent<HTMLDivElement>) => void }) {
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      onPointerDown={onDown}
-      className={cn("group relative w-3 shrink-0 cursor-col-resize", active && "bg-blue-50/70")}
-    >
-      {active ? <div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 rounded-full bg-blue-500" /> : null}
-    </div>
-  );
 }

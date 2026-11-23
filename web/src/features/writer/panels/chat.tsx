@@ -1,52 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowDown,
-  Check,
-  CircleSlash,
-  Copy,
-  Download,
-  History,
-  Pencil,
-  PencilLine,
-} from "lucide-react";
+import { type Ref, useMemo, useState } from "react";
+import { ArrowDown, Check, Copy, Download, Pencil } from "lucide-react";
 import { BorderBeam } from "border-beam";
 import { ThinkingOrb } from "thinking-orbs";
 import { Composer } from "@/features/writer/panels/composer";
+import { type ComposerHandle, type ComposerImage, type SessionChip } from "@/components/chat/composer";
+import { AttDocCard, AttImageThumb } from "@/components/chat/att-cards";
+import { FilePreview, type Preview } from "@/components/preview/file-preview";
 import { GateCard, type GateItemId, type WriterGateItem } from "@/features/writer/panels/gate-card";
 import { toast } from "@/lib/toast";
-import { cn } from "@/lib/utils";
 import { copyRichDoc, toDocHtml } from "@/lib/doc-html";
 import { downloadHtmlAsDocx } from "@/features/writer/docx-export";
-import { type Attachment, type ChatMsg, type CommitRow, type ExecEntry, type ParkedState, type QuoteSelection, type ThoughtSeg } from "@/lib/writer";
+import { type Attachment, type CommitRow } from "@/lib/writer";
+import { type ChatMsg, type ExecEntry, type ParkedState, type QuoteSelection, type ThoughtSeg } from "@/lib/ai/agent/types";
 import type { MaterialFile } from "@/lib/materials";
 import { formatChatTime } from "@/lib/utils";
-import { AskPendingForm, AskRecord, ExecList, ThoughtBlock } from "@/features/writer/editor/exec";
+import { AskPendingForm } from "@/components/chat/ask-form";
+import { AskRecord } from "@/components/chat/ask-record";
+import { EventLine } from "@/components/chat/event-line";
+import { ExecList } from "@/components/chat/exec-list";
+import { ThoughtBlock } from "@/components/chat/thought-block";
+import { useChatScroll } from "@/hooks/use-chat-scroll";
 import { ResultDiff } from "@/features/writer/editor/diff";
 
 /** 思考块秒数：与 ZCode 秒表口径一致（秒级向上取整，最少 1） */
 /** 思考分段：新数据 thoughtSegs；旧数据 thought 单字段折算成单段（ZCode：思考按消息内出现顺序渲染成独立块） */
 const thoughtSegsOf = (m: ChatMsg): ThoughtSeg[] => m.thoughtSegs ?? (m.thought ? [{ text: m.thought, ms: m.thoughtMs }] : []);
 const segSecs = (s: ThoughtSeg) => (s.ms ? Math.max(1, Math.ceil(s.ms / 1000)) : null);
-
-/**
- * 对话流滚动位置记忆（ZCode v4 MU store 同款，逆向 app.asar 得出）：模块级 Map + LRU 上限 200。
- * 只活在本页会话内——SPA 内跨板块导航回来恢复原位；整页刷新/重开应用即失（回默认吸底），不落 localStorage。
- * 记录 = {scrollTop, wasPinnedToBottom}：恢复时贴底过 → 直接吸底，没贴底 → 原位恢复。
- */
-type ScrollMem = { scrollTop: number; wasPinnedToBottom: boolean };
-const scrollMemMap = new Map<string, ScrollMem>();
-function scrollMemPut(key: string, mem: ScrollMem) {
-  scrollMemMap.delete(key);
-  scrollMemMap.set(key, mem);
-  while (scrollMemMap.size > 200) scrollMemMap.delete(scrollMemMap.keys().next().value!);
-}
-function scrollMemGet(key: string): ScrollMem | null {
-  const mem = scrollMemMap.get(key);
-  if (mem) scrollMemPut(key, mem); // 命中顺带刷新 LRU 新旧度
-  return mem ?? null;
-}
 
 /** 对话区纯文本说明的渲染：连续换行（\n\n+）合并为分段、段间固定 8px——模型的空行分段习惯不影响视觉节奏；
  *  段内单换行仍为折行；邮件正文（write_doc/HTML）不受影响 */
@@ -92,6 +73,10 @@ export function ChatPanel({
   selections,
   onRemoveSelection,
   onClearSelections,
+  sessionChips,
+  onRemoveSessionChip,
+  onOpenSessionChip,
+  composerRef,
 }: {
   messages: ChatMsg[];
   streaming: boolean;
@@ -119,7 +104,7 @@ export function ChatPanel({
   docTitle: string;
   /** 滚动位置记忆的 key（= 会话 id）；null = 未落库新会话，只跟随吸底不记忆 */
   scrollKey?: string | null;
-  onSend: (instruction: string, attachments: Attachment[], quote: string | null) => void;
+  onSend: (instruction: string, attachments: Attachment[], quote: string | null, images: ComposerImage[]) => void;
   /** 挂起询问作答：逐题答案作为 ask_user 工具结果续跑同一回合 */
   onResumeAsk: (answers: { question: string; answer: string }[]) => void;
   /** 终止本轮生成（流式中发送按钮变停止方块，ZCode 同款交互） */
@@ -129,12 +114,28 @@ export function ChatPanel({
   selections: QuoteSelection[];
   onRemoveSelection: (id: string) => void;
   onClearSelections: () => void;
+  /** 会话附件常驻栏（跨轮可见的存留条目，随会话数据下发） */
+  sessionChips?: SessionChip[];
+  /** 附件栏 × 强制摘除 */
+  onRemoveSessionChip?: (key: string) => void;
+  /** 点 chip 预览的分派 */
+  onOpenSessionChip?: (chip: SessionChip) => Preview | null | Promise<Preview | null>;
+  /** composer 实例 ref（编辑重发回填附件卡用） */
+  composerRef?: Ref<ComposerHandle>;
 }) {
   // 用户消息的就地编辑与复制反馈；结果区单开互斥
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [openDiffIdx, setOpenDiffIdx] = useState<number | null>(null);
+  // 气泡贴图点开的预览（与 composer 卡片同款文件预览弹窗）
+  const [bubbleImg, setBubbleImg] = useState<Preview | null>(null);
+  /** 气泡里的附件 chip 点开预览：复用会话附件栏的分派（onOpenSessionChip 由调用方按 scope 提供） */
+  const openBubbleAtt = async (chip: SessionChip) => {
+    if (!onOpenSessionChip) return;
+    const p = await onOpenSessionChip(chip);
+    if (p) setBubbleImg(p);
+  };
   // 每条产出的对比基准：与版本图谱完全同源——diff 双方都用提交链内容（时间正序的上一个提交 → 本条提交），
   // 恢复/保存节点也算一版，恢复后的新一轮自然跟恢复到的版本比。无提交记录时退回消息内容本身。
   // 系统行（手动编辑/恢复）挂到本版 commit 时拿到对比，没有 commit（正文无变化）就没有对比框；
@@ -167,92 +168,11 @@ export function ChatPanel({
     for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return i;
     return -1;
   }, [messages]);
-  // —— 对话流滚动（ZCode v4 同机制）：默认吸底跟随；用户上滑脱离（距底 >48px）→ 底部浮现「滚动到底部」按钮；
-  // 位置按 scrollKey 存模块级内存 Map：跨板块导航恢复原位，刷新/重开应用回默认吸底
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const followRef = useRef(true); // 吸底跟随中（e6()：无记忆即跟随）
-  const progTopRef = useRef<number | null>(null); // 最近一次程序化 scrollTop，识别非用户滚动
-  const pendingRestoreRef = useRef<number | null>(null);
-  const restoredKeyRef = useRef<string | null | undefined>(undefined);
-  const memKeyRef = useRef(scrollKey ?? null);
-  memKeyRef.current = scrollKey ?? null;
-  const lastStateRef = useRef<ScrollMem>({ scrollTop: 0, wasPinnedToBottom: true });
-  const [jumpable, setJumpable] = useState(false); // 按钮显隐（ZCode Ye = !following && 有内容）
-  const pinnedNow = (el: HTMLDivElement) => el.scrollHeight - el.clientHeight - el.scrollTop <= 48; // ZCode CDn 默认 epsilonPx=48
-  // 瞬跳到底（ZCode qt：直接赋值非平滑）；程序化滚动不计为用户滚动
-  const stickBottom = useCallback(() => {
-    const el = listRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-    progTopRef.current = el.scrollTop;
-    lastStateRef.current = { scrollTop: el.scrollTop, wasPinnedToBottom: true };
-  }, []);
-  // 挂载/换 key：每 key 恢复一次——无记忆或上次贴底 → 默认最下面；否则待内容渲染完恢复原位。
-  // 每渲染检查（无依赖数组）：scrollKey 与 messages 可能同批 commit，有依赖数组会漏掉恢复时机
-  useLayoutEffect(() => {
-    if (restoredKeyRef.current !== scrollKey) {
-      restoredKeyRef.current = scrollKey;
-      setJumpable(false);
-      const mem = scrollKey ? scrollMemGet(scrollKey) : null;
-      pendingRestoreRef.current = mem && !mem.wasPinnedToBottom ? mem.scrollTop : null;
-      followRef.current = !pendingRestoreRef.current;
-      if (!pendingRestoreRef.current) stickBottom();
-      return;
-    }
-    const target = pendingRestoreRef.current;
-    const el = listRef.current;
-    if (target !== null && el && messages.length) {
-      pendingRestoreRef.current = null;
-      el.scrollTop = Math.min(target, Math.max(0, el.scrollHeight - el.clientHeight));
-      progTopRef.current = el.scrollTop;
-      lastStateRef.current = { scrollTop: el.scrollTop, wasPinnedToBottom: false };
-      followRef.current = false;
-      setJumpable(true);
-    }
+  // —— 对话流滚动（ZCode v4 同机制，hooks/use-chat-scroll）：吸底跟随 / 位置记忆 / 回底按钮 ——
+  const { listRef, contentRef, jumpable, onScroll, jumpToBottom } = useChatScroll({
+    scrollKey,
+    active: messages.length > 0 || streaming || !!parked,
   });
-  // 内容尺寸变化（流式增量、折叠展开）：跟随中则贴底；脱离时不打扰（ZCode stick-to-bottom 的 resize 通道）
-  useEffect(() => {
-    const content = contentRef.current;
-    if (!content) return;
-    const ro = new ResizeObserver(() => {
-      if (followRef.current) stickBottom();
-    });
-    ro.observe(content);
-    return () => ro.disconnect();
-  }, [stickBottom]);
-  // 卸载补写最终态（ZCode Kt 语义）：流式贴底期间离开，回来仍在底部
-  useEffect(
-    () => () => {
-      const key = memKeyRef.current;
-      if (key) scrollMemPut(key, lastStateRef.current);
-    },
-    [],
-  );
-  const handleListScroll = () => {
-    const el = listRef.current;
-    if (!el) return;
-    // 程序化滚动（瞬跳/吸底/恢复赋值）：不重判跟随、不写记忆（ZCode Xt programmatic 分支）
-    if (progTopRef.current !== null && Math.abs(el.scrollTop - progTopRef.current) < 1) {
-      progTopRef.current = null;
-      return;
-    }
-    const pinned = pinnedNow(el);
-    if (pinned !== followRef.current) {
-      followRef.current = pinned;
-      setJumpable(!pinned && (messages.length > 0 || streaming || !!parked));
-    }
-    // 用户滚动每次都写记忆（ZCode Xt: user → Jt()）
-    lastStateRef.current = { scrollTop: el.scrollTop, wasPinnedToBottom: pinned };
-    if (memKeyRef.current) scrollMemPut(memKeyRef.current, lastStateRef.current);
-  };
-  // 「滚动到底部」（ZCode Zt 链）：恢复跟随 → 瞬跳 → 写记忆
-  const jumpToBottom = () => {
-    followRef.current = true;
-    setJumpable(false);
-    stickBottom();
-    if (memKeyRef.current) scrollMemPut(memKeyRef.current, lastStateRef.current);
-  };
   const composer = (
     <Composer
       files={files}
@@ -263,6 +183,10 @@ export function ChatPanel({
       onSend={onSend}
       onRemoveSelection={onRemoveSelection}
       onClearSelections={onClearSelections}
+      sessionChips={sessionChips}
+      onRemoveSessionChip={onRemoveSessionChip}
+      onOpenSessionChip={onOpenSessionChip}
+      composerRef={composerRef}
     />
   );
   return (
@@ -270,7 +194,7 @@ export function ChatPanel({
       {/* 对话流：ZCode 排版规格——正文 14px、消息间距 20px；scrollbar-gutter 预留滚动条位，展开/收起不推挤内容 */}
       <div
         ref={listRef}
-        onScroll={handleListScroll}
+        onScroll={onScroll}
         className="mt-5 min-h-0 flex-1 overflow-y-auto pr-1 [scrollbar-gutter:stable] [overflow-anchor:none]"
       >
         <div ref={contentRef} className="mx-auto flex w-full max-w-[768px] flex-col gap-5 px-3 pb-4">
@@ -278,20 +202,12 @@ export function ChatPanel({
           const sides = diffSides.get(i);
           const segs = thoughtSegsOf(m);
           return m.role === "system" ? (
-            /* 系统事件行（ZCode 式）：居中字 + 两侧细线；编辑翠绿/恢复琥珀与版本图谱标签同族（无底色垫，用 600 对齐重量）；
-               中止 = 中性灰（ZCode workStatus.interrupted 同语义，文案按要求用「对话已中止」） */
+            /* 系统事件行（ZCode 式）：编辑翠绿/恢复琥珀与版本图谱标签同族；中止 = 中性灰（文案「对话已中止」） */
             <div key={i} data-mi={i} className="flex min-w-0 flex-col">
-              <div
-                className={cn(
-                  "flex items-center gap-2 text-[12px]",
-                  m.content === "邮件已恢复" ? "text-amber-600" : m.content === "对话已中止" ? "text-red-500" : "text-emerald-600",
-                )}
-              >
-                <span className="h-px flex-1 bg-neutral-200/70" />
-                {m.content === "邮件已恢复" ? <History size={12} className="shrink-0" /> : m.content === "对话已中止" ? <CircleSlash size={12} className="shrink-0" /> : <PencilLine size={12} className="shrink-0" />}
-                <span className="shrink-0">{m.content}</span>
-                <span className="h-px flex-1 bg-neutral-200/70" />
-              </div>
+              <EventLine
+                text={m.content}
+                tone={m.content === "邮件已恢复" ? "restore" : m.content === "对话已中止" ? "stop" : "edit"}
+              />
               {sides ? (
                 <div className="mt-2">
                   <ResultDiff
@@ -341,10 +257,44 @@ export function ChatPanel({
                 </div>
               ) : (
                 <>
-                  {/* 气泡随内容伸缩，上限封顶留出左侧空隙：长文本在帽内换行，不顶满整行 */}
-                  <div className="max-w-[min(36rem,85%)] whitespace-pre-wrap break-words rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] px-4 py-2 text-[14px] leading-[1.625] text-[#0c274a]">
-                    {m.content}
-                  </div>
+                  {/* 本轮带的附件（官网口径：图片缩略图与文档宽卡不进消息气泡，独立排在气泡上方右对齐，间距 10px 同官网） */}
+                  {m.images?.length || m.aKeys?.some((k) => !k.image) ? (
+                    <div className="mb-1.5 flex max-w-[min(36rem,85%)] flex-wrap items-start justify-end gap-2.5">
+                      {m.images?.map((src, k) => (
+                        <AttImageThumb
+                          key={k}
+                          src={src}
+                          alt="贴图"
+                          onClick={() => setBubbleImg({ kind: "image", name: "贴图", src })}
+                        />
+                      ))}
+                      {m.aKeys
+                        ?.filter((k) => !k.image)
+                        .map((k) => (
+                          <AttDocCard
+                            key={k.key}
+                            name={k.name}
+                            ext={k.ext}
+                            size={k.size}
+                            onClick={() =>
+                              void openBubbleAtt({
+                                key: k.key,
+                                name: k.name,
+                                ext: k.ext,
+                                kind: "doc",
+                                ...(k.id != null ? { sourceId: k.id } : {}),
+                              })
+                            }
+                          />
+                        ))}
+                    </div>
+                  ) : null}
+                  {/* 气泡随内容伸缩，上限封顶留出左侧空隙：长文本在帽内换行，不顶满整行；纯附件轮次无正文不渲染空帽 */}
+                  {m.content.trim() ? (
+                    <div className="max-w-[min(36rem,85%)] whitespace-pre-wrap break-words rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] px-4 py-2 text-[14px] leading-[1.625] text-[#0c274a]">
+                      {m.content}
+                    </div>
+                  ) : null}
                   {!streaming && !parked ? (
                     // 动作条常驻可命中（不切 pointer-events）：悬停它=悬停容器（:hover 传播到祖先），移过去不会消失；
                     // 编辑只给最后一条用户消息（ZCode 语义：剔除该轮重发）
@@ -509,7 +459,7 @@ export function ChatPanel({
         ) : null}
         {parked ? (
           // ZCode 同款：挂起的询问直接占用输入框的位置（composer 不渲染），提交后输入框回来
-          <AskPendingForm questions={parked.questions} onSubmit={onResumeAsk} />
+          <AskPendingForm questions={parked.questions ?? []} onSubmit={onResumeAsk} />
         ) : gateItems.length && !streaming ? (
           // 对话门禁：参数卡必填项没齐，引导卡占输入框槽位（挂起表单同位机制）；
           // 流式中不换卡——终止方块必须留在原位
@@ -522,6 +472,7 @@ export function ChatPanel({
           composer
         )}
       </div>
+      <FilePreview preview={bubbleImg} onClose={() => setBubbleImg(null)} />
     </aside>
   );
 }

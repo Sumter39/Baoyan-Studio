@@ -16,7 +16,7 @@
 
 ## 组件分工
 
-`features/writer/editor/index.tsx` 编排三栏（观战直播 / 流式运行 / 会话存取分别在 editor/ 下 use-spectate / use-run / use-docs 三个 hook）；`panels/sessions.tsx` 会话列表、`panels/params.tsx` 配置卡字段、`panels/composer.tsx` 指令输入框（附件以内嵌芯片插在光标处）、`panels/chat.tsx` 对话流与思考块、`panels/graph.tsx` 版本图谱弹窗；落库/运行注册表/草稿在 `server/`（persist / runs / drafts），SSE 传输层 `stream.ts` 在顶层与 doc-diff 同为两端共用。
+`features/writer/editor/index.tsx` 编排三栏（观战直播 / 流式运行 / 会话存取分别在 editor/ 下 use-spectate / use-run / use-docs 三个 hook）；`panels/sessions.tsx` 会话列表、`panels/params.tsx` 配置卡字段、`panels/composer.tsx` 指令输入框的 writer 侧附件菜单（材料库选件 + 上传本地文件）、`panels/chat.tsx` 对话流与思考块、`panels/graph.tsx` 版本图谱弹窗。生成轮落库（persist）仍在本板块 `lib/writer/server.ts`；**agent 对话的公共件已抽到跨板块层（2026-11-21，课程学习同用）**：帧协议 `lib/ai/agent/protocol.ts`、运行注册表 `lib/ai/agent/runs.ts`（端点 `/api/ai/runs` + `/api/ai/runs/stream`）、服务端一轮骨架 `lib/ai/agent/stream.ts`、客户端一轮骨架 `hooks/use-chat-stream.ts`、类型与工具帧转换 `lib/ai/agent/types.ts`、挂起快照存草稿库 `lib/drafts.ts`、消息流块件 `components/chat/`（思考块/执行记录/问答记录/待答表单/事件行/**指令输入框 composer**：白色胶囊壳 + 附件以内嵌芯片插在光标处，附件弹层内容由各板块提供）、**版本图谱弹窗 `components/version-graph.tsx`**（泳道图/悬停卡/恢复钮，详情渲染与指令解析由各板块注入）、滚动记忆 `hooks/use-chat-scroll.ts`、划选摘录 `hooks/use-quote-excerpt.tsx`。
 
 ## 提示词
 
