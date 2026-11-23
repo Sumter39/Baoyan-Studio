@@ -21,10 +21,9 @@ export function TitleCards() {
       const text = el.dataset.tt ?? "";
       if (!text) return;
       card.textContent = text;
-      card.classList.remove("hidden");
       const r = el.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) {
-        card.classList.add("hidden");
+        hide();
         return;
       }
       const cw = card.offsetWidth;
@@ -35,10 +34,13 @@ export function TitleCards() {
       const left = Math.max(8, Math.min(r.left + r.width / 2 - cw / 2, window.innerWidth - cw - 8));
       card.style.left = `${left}px`;
       card.style.top = below ? `${r.bottom + 6}px` : `${r.top - ch - 6}px`;
+      card.classList.remove("invisible", "scale-95", "opacity-0");
+      card.classList.add("visible", "scale-100", "opacity-100");
     };
     const hide = () => {
       current = null;
-      card.classList.add("hidden");
+      card.classList.add("invisible", "scale-95", "opacity-0");
+      card.classList.remove("visible", "scale-100", "opacity-100");
     };
     const convert = (el: HTMLElement) => {
       const t = el.getAttribute("title");
@@ -55,6 +57,11 @@ export function TitleCards() {
         hide();
         return;
       }
+      // iframe 的 title 是内嵌文档的无障碍名称，不是图标提示；转成浮卡会一直压在内嵌页面上
+      if (t.tagName === "IFRAME") {
+        hide();
+        return;
+      }
       if (t.hasAttribute("title")) convert(t);
       if (!t.dataset.tt) {
         hide();
@@ -63,7 +70,7 @@ export function TitleCards() {
       current = t;
       showTimer = window.setTimeout(() => {
         if (current === t) place(t);
-      }, 300);
+      }, 150);
     };
     const hideNow = () => {
       window.clearTimeout(showTimer);
@@ -84,7 +91,7 @@ export function TitleCards() {
   return (
     <div
       ref={ref}
-      className="pointer-events-none fixed z-[100] hidden max-w-xs rounded-md border border-neutral-200/80 bg-white px-2.5 py-1.5 text-xs leading-snug text-neutral-700 shadow-[0_4px_16px_rgba(0,0,0,0.10)]"
+      className="pointer-events-none fixed z-[100] invisible max-w-xs scale-95 rounded-lg bg-white px-2.5 py-1 text-xs leading-4 text-[#404040] opacity-0 shadow-[0_6px_22px_rgba(0,0,0,0.13)] transition-[opacity,transform,scale,visibility] duration-150 ease-out"
       role="tooltip"
     />
   );
