@@ -47,39 +47,28 @@ const DEGREE_TONE: Record<string, string> = {
 /** 工程硕士 / 工程博士合成一类，环上太少的两段并着看 */
 const degreeOf = (raw: string) => (raw.startsWith("工程") ? "工程硕博" : raw);
 
-// 漏斗画布：左侧标签列、中部梯形、右侧数字列
+// 漏斗画布：左侧标签列、中部收窄段、右侧数字列
 const FUNNEL_W = 150;
 const FUNNEL_H = 34;
 const FUNNEL_GAP = 6;
 const FUNNEL_CX = 112;
 const FUNNEL_VB_W = 280;
-const FUNNEL_R = 6;
 
-/** 四点多边形加圆角，避免梯形出现尖角 */
-function roundedPolygon(points: [number, number][], r: number) {
-  const at = points.map((p, i) => {
-    const prev = points[(i - 1 + points.length) % points.length];
-    const next = points[(i + 1) % points.length];
-    const dp = [prev[0] - p[0], prev[1] - p[1]];
-    const dn = [next[0] - p[0], next[1] - p[1]];
-    const lp = Math.hypot(dp[0], dp[1]) || 1;
-    const ln = Math.hypot(dn[0], dn[1]) || 1;
-    const rp = Math.min(r, lp / 2, ln / 2);
-    return {
-      p,
-      in: [p[0] + (dp[0] / lp) * rp, p[1] + (dp[1] / lp) * rp],
-      out: [p[0] + (dn[0] / ln) * rp, p[1] + (dn[1] / ln) * rp],
-    };
-  });
-  return (
-    at
-      .map((c, i) => {
-        const seg = `${i === 0 ? "M" : "L"}${c.in[0].toFixed(2)},${c.in[1].toFixed(2)}`;
-        return `${seg} Q${c.p[0].toFixed(2)},${c.p[1].toFixed(2)} ${c.out[0].toFixed(2)},${c.out[1].toFixed(2)}`;
-      })
-      .join(" ") + " Z"
-  );
+/** BoardUI 式收窄段：侧缘平直段占带高 42%，S 弯控制点在 71%，底边落到下一层宽度 */
+function funnelBandPath(xC: number, wTop: number, wBot: number, y0: number, h: number) {
+  const f = (v: number) => v.toFixed(2);
+  const lT = xC - wTop / 2, rT = xC + wTop / 2;
+  const lB = xC - wBot / 2, rB = xC + wBot / 2;
+  const yA = y0 + h * 0.42, yC = y0 + h * 0.71, y1 = y0 + h;
+  return `M${f(lT)},${f(y0)} L${f(rT)},${f(y0)} L${f(rT)},${f(yA)} C${f(rT)},${f(yC)} ${f(rB)},${f(yC)} ${f(rB)},${f(y1)} L${f(lB)},${f(y1)} C${f(lB)},${f(yC)} ${f(lT)},${f(yC)} ${f(lT)},${f(yA)} Z`;
 }
+
+/** 软边三层：同一收窄段横向外扩再叠两层低透明度，光晕只出现在收窄方向的侧缘 */
+const FUNNEL_HALO = [
+  { infl: 12, opacity: 0.1 },
+  { infl: 6, opacity: 0.22 },
+  { infl: 0, opacity: 1 },
+];
 
 type HoverPanel = "funnel" | "batch" | "degree";
 
@@ -175,19 +164,14 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
   // 宽度按数量的 0.4 次幂缩放：线性缩放下 4/24 只剩一条细线，纯 sqrt 又让首层像箭头
   const widths = stages.map((s) => FUNNEL_W * Math.max((s.n / total) ** 0.4, 0.3));
   const bands = stages.map((s, i) => {
-    const y = i * (FUNNEL_H + FUNNEL_GAP);
+    const y0 = i * (FUNNEL_H + FUNNEL_GAP);
     const wTop = widths[i];
     const wBot = widths[i + 1] ?? wTop * 0.74;
-    const path = roundedPolygon(
-      [
-        [FUNNEL_CX - wTop / 2, y],
-        [FUNNEL_CX + wTop / 2, y],
-        [FUNNEL_CX + wBot / 2, y + FUNNEL_H],
-        [FUNNEL_CX - wBot / 2, y + FUNNEL_H],
-      ],
-      FUNNEL_R,
-    );
-    return { ...s, y: y + FUNNEL_H / 2, path, pct: Math.round((s.n / total) * 1000) / 10 };
+    const layers = FUNNEL_HALO.map(({ infl, opacity }) => ({
+      d: funnelBandPath(FUNNEL_CX, wTop + infl * 2, wBot + infl * 2, y0, FUNNEL_H),
+      opacity,
+    }));
+    return { ...s, y: y0 + FUNNEL_H / 2, layers, pct: Math.round((s.n / total) * 1000) / 10 };
   });
   const funnelH = stages.length * FUNNEL_H + (stages.length - 1) * FUNNEL_GAP;
 
@@ -287,30 +271,42 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
         >
           <svg
             viewBox={`0 0 ${FUNNEL_VB_W} ${funnelH}`}
-            className="mx-auto w-full max-w-[280px]"
+            className="mx-auto w-full max-w-[280px] overflow-visible"
             role="img"
             aria-label={`投递 ${total} 个专业，进复试 ${interviewed} 个，优营 ${offered} 个`}
           >
             {bands.map((b, i) => (
-              <path
+              <g
                 key={b.label}
-                d={b.path}
-                fill={b.color}
-                stroke={b.color}
-                strokeWidth={1}
                 className={cn(
                   "stat-band transition-[opacity,filter] duration-200",
                   dimCls(hover, "funnel", `band:${b.label}`),
                 )}
                 style={{ animationDelay: `${i * 60}ms` }}
-                onMouseEnter={() => enterBand(b.label, b.color)}
-                onMouseLeave={clearLater}
-              />
+              >
+                {b.layers.map((l, k) => (
+                  <path
+                    key={k}
+                    d={l.d}
+                    fill={b.color}
+                    fillOpacity={l.opacity}
+                    pointerEvents={k === 2 ? undefined : "none"}
+                    {...(k === 2
+                      ? {
+                          stroke: b.color,
+                          strokeWidth: 1,
+                          onMouseEnter: () => enterBand(b.label, b.color),
+                          onMouseLeave: clearLater,
+                        }
+                      : {})}
+                  />
+                ))}
+              </g>
             ))}
             {bands.map((b) => (
               <text
                 key={b.label}
-                x={4}
+                x={-4}
                 y={b.y}
                 dominantBaseline="central"
                 fontSize={11.5}
