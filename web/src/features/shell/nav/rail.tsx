@@ -87,6 +87,8 @@ export function AppRail({
               key={baseHref}
               href={href}
               aria-label={label}
+              // prefetch={false}：视口自动预取与悬停预取职责重复（见 panel.tsx），关掉避免无谓 RSC 往返
+              prefetch={false}
               onPointerEnter={() => {
                 setHovered(href);
                 // 悬停即预取目标分区，把 RSC 往返提前到 hover 阶段
@@ -117,6 +119,7 @@ export function AppRail({
         <Link
           href="/ai"
           aria-label="AI 中心"
+          prefetch={false}
           onPointerEnter={() => {
             setHovered("/ai");
             router.prefetch("/ai");

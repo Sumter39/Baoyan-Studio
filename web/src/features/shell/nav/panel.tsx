@@ -246,8 +246,11 @@ function NavItem({
             : pathname.startsWith(item.href.split(/[?#]/)[0])));
 
   return (
+    // prefetch={false}：视口自动预取连隐藏分区里的链接也一起拉（~25 条路由同时排队编译，
+    // 点击的 RSC 排在队尾=「点了没反应」）；预热职责由下方悬停 router.prefetch 承担
     <Link
       href={item.href}
+      prefetch={false}
       data-active={isActive}
       onPointerEnter={() => {
         setHovered(true);
