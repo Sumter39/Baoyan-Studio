@@ -6,7 +6,7 @@ import { Loader2, Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ShimmerButton } from "@/components/ui/shimmer-button";
-import { FolderPreview, fileUrl, type Preview } from "@/features/materials/folder/preview";
+import { FilePreview, fileUrl, type Preview } from "@/components/preview/file-preview";
 import { FolderFileGroup, type FileRow } from "@/features/materials/folder/file-group";
 import { cn } from "@/lib/utils";
 import { useCardDrag } from "@/hooks/use-card-drag";
@@ -353,12 +353,7 @@ export function FolderView({
 
   /** 打开预览前先确认文件在盘上，丢失则提示而不是白屏 */
   async function openPreview(p: Preview) {
-    const id =
-      p.kind === "pdf"
-        ? p.id
-        : p.kind === "gallery"
-          ? p.images[0]?.id
-          : p.id;
+    const id = "id" in p ? p.id : "images" in p ? p.images[0]?.id : undefined;
     if (!id) return;
     try {
       const res = await fetch(fileUrl(id), { method: "HEAD" });
@@ -472,7 +467,7 @@ export function FolderView({
         )}
       </div>
 
-      <FolderPreview preview={preview} onClose={() => setPreview(null)} />
+      <FilePreview preview={preview} onClose={() => setPreview(null)} />
 
       {/* 删除确认弹窗（全局确认框组件） */}
       <ConfirmDialog

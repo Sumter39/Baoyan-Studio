@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { DomFind } from "./find";
+import { ZoomBar, clampZoom, useCtrlWheelZoom, ZOOM_STEP } from "./zoom-bar";
+import "./preview.css";
 
 /**
  * .doc 在线预览：@file-viewer/doc 在浏览器里直接解析 Word 97-2003 二进制（CFB → FIB → 文本/属性），
@@ -9,7 +12,14 @@ import { Loader2 } from "lucide-react";
  */
 export function DocPreview({ src, className }: { src: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
+  const [zoom, setZoom] = useState(1);
+  const stepZoom = useCallback(
+    (dir: 1 | -1) => setZoom((current) => clampZoom(current + dir * ZOOM_STEP)),
+    [],
+  );
+  useCtrlWheelZoom(scrollRef, state === "ok", stepZoom);
 
   useEffect(() => {
     let alive = true;
@@ -33,18 +43,26 @@ export function DocPreview({ src, className }: { src: string; className?: string
   }, [src]);
 
   return (
-    <div className={`h-full overflow-auto scroll-inset-b bg-neutral-200 p-6 ${className ?? ""}`}>
-      {state === "loading" ? (
-        <div className="flex h-full items-center justify-center gap-2 text-[13px] text-neutral-500">
-          <Loader2 size={14} className="animate-spin" />
-          正在解析文档…
-        </div>
-      ) : state === "error" ? (
-        <div className="flex h-full items-center justify-center text-[13px] text-neutral-500">
-          解析失败，请下载查看
-        </div>
-      ) : null}
-      <div ref={ref} className={state === "ok" ? "mx-auto w-fit min-w-[60%]" : "hidden"} />
+    <div className={`flex h-full flex-col ${className ?? ""}`}>
+      <div ref={scrollRef} className="preview-doc min-h-0 flex-1 overflow-auto scroll-inset-b bg-neutral-100 p-6">
+        {state === "loading" ? (
+          <div className="flex h-full items-center justify-center gap-2 text-[13px] text-neutral-500">
+            <Loader2 size={14} className="animate-spin" />
+            正在解析文档…
+          </div>
+        ) : state === "error" ? (
+          <div className="flex h-full items-center justify-center text-[13px] text-neutral-500">
+            解析失败，请下载查看
+          </div>
+        ) : null}
+        <div
+          ref={ref}
+          style={{ zoom }}
+          className={state === "ok" ? "mx-auto w-fit" : "hidden"}
+        />
+      </div>
+      <DomFind targetRef={scrollRef} />
+      <ZoomBar zoom={zoom} onChange={setZoom} />
     </div>
   );
 }

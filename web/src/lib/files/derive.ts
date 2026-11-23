@@ -6,12 +6,21 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { readEnv } from "@/lib/env-file";
 import { exists, groupDir } from "@/lib/files";
 import { prisma } from "@/lib/prisma";
 import { resolveStored, toStoredPath } from "@/lib/files/stored-path";
 
 const execFileAsync = promisify(execFile);
-const PY = process.env.PYMUPDF_PYTHON ?? "D:\\Code_Software\\anaconda3\\python.exe";
+
+/** 带 PyMuPDF 的 python 解释器：与 DATA_DIR 同一份根 .env 配置，缺配置显式报错，不兜底机器路径 */
+function pyInterpreter(): string {
+  const py = readEnv("PYMUPDF_PYTHON").value;
+  if (!py) {
+    throw new Error("未配置 PYMUPDF_PYTHON（在 .env 里写带 PyMuPDF 的 python.exe 路径），无法生成 PDF 逐页图片");
+  }
+  return py;
+}
 
 /** PowerShell 单引号转义 */
 const psq = (s: string) => s.replace(/'/g, "''");
@@ -82,8 +91,9 @@ async function pdfToImages(
     "    print(i+1,flush=True)",
   ].join("\n");
 
+  const py = pyInterpreter();
   return new Promise<number>((resolve, reject) => {
-    const proc = spawn(PY, ["-u", "-c", code, pdfAbs, dir, group]);
+    const proc = spawn(py, ["-u", "-c", code, pdfAbs, dir, group]);
     let total = 0;
     let buf = "";
     let err = "";

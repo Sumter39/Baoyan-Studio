@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Download, Eye, FileText, GripVertical, Image as ImageIcon, Pencil, Upload, Wand2, Trash2 } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { fileUrl, type Preview } from "@/features/materials/folder/preview";
+import { fileUrl, type Preview } from "@/components/preview/file-preview";
+import { IMAGE_EXTS, previewKind } from "@/lib/files/preview-kind";
 import { cn, fmtSize } from "@/lib/utils";
 
 export type FileRow = {
@@ -21,8 +21,7 @@ export type FileRow = {
 };
 
 function kindIcon(row: FileRow) {
-  if (row.kind === "image" || ["jpg", "jpeg", "png", "webp"].includes(row.ext))
-    return ImageIcon;
+  if (row.kind === "image" || IMAGE_EXTS.includes(row.ext)) return ImageIcon;
   return FileText;
 }
 
@@ -76,7 +75,21 @@ export function FolderFileGroup({
   const staleWithFile = derived.filter((r) => r.stale && r.stored).length;
   const editingThis = editing?.id === source.id;
   const isPdfSource = source.ext === "pdf";
-  const isImageSource = ["jpg", "jpeg", "png", "webp"].includes(source.ext);
+  const isImageSource = IMAGE_EXTS.includes(source.ext);
+  const sourceKind = previewKind(source.ext);
+  const sourcePreview: Preview | undefined = !source.stored
+    ? undefined
+    : sourceKind === "doc" && pdf?.stored
+      ? { kind: "pdf", id: pdf.id, name: source.name, via: "以组内 PDF 版预览" }
+      : sourceKind === "image"
+        ? { kind: "gallery", name: source.name, images: [{ id: source.id, name: source.name }] }
+        : sourceKind === "sheet"
+          ? { kind: "sheet", id: source.id, name: source.name, ext: source.ext }
+          : sourceKind === "text"
+            ? { kind: "text", id: source.id, name: source.name, ext: source.ext }
+            : sourceKind
+              ? ({ kind: sourceKind, id: source.id, name: source.name } as Preview)
+              : { kind: "unsupported", id: source.id, name: source.name, ext: source.ext };
   // 只有 PDF/Word 源支持生成（xlsx/pptx/md 等没有转换管线）
   const canDerive = isPdfSource || source.ext === "doc" || source.ext === "docx";
 
@@ -103,7 +116,7 @@ export function FolderFileGroup({
                 onRename(source.id, editing.value.trim());
               if (e.key === "Escape") onEditChange(null);
             }}
-            className="h-7 w-52 rounded-md border border-border-subtle px-2 text-[13px] outline-none focus:ring-2 focus:ring-black/20"
+            className="h-7 w-52 rounded-md border border-border-subtle px-2 text-[13px] outline-none"
           />
           <button
             onClick={() => editing.value.trim() && onRename(source.id, editing.value.trim())}
@@ -169,30 +182,7 @@ export function FolderFileGroup({
         size={source.stored ? source.size : undefined}
         status={source.stored ? undefined : "missing"}
         suffix="源文件"
-        preview={
-          source.stored
-            ? source.ext === "docx"
-              ? { kind: "docx", id: source.id, name: source.name }
-              : isImageSource
-                ? {
-                    kind: "gallery",
-                    name: source.name,
-                    images: [{ id: source.id, name: source.name }],
-                  }
-                : source.ext === "doc"
-                  ? pdf?.stored
-                    ? {
-                        kind: "pdf",
-                        id: pdf.id,
-                        name: source.name,
-                        via: "以组内 PDF 版预览",
-                      }
-                    : { kind: "doc", id: source.id, name: source.name }
-                  : isPdfSource
-                    ? { kind: "pdf", id: source.id, name: source.name }
-                    : undefined
-            : undefined
-        }
+        preview={sourcePreview}
         download={source.stored ? { id: source.id, name: source.name } : undefined}
         onPreview={onOpenPreview}
       />
@@ -340,7 +330,7 @@ function FileLine({
   /** stale = 已过期（取代大小位），missing = 缺失 */
   status?: "stale" | "missing";
   /** 预览目标（无可预览时不显示预览按钮） */
-  preview?: { kind: string; id?: number; name: string; via?: string; images?: { id: number; name: string }[] };
+  preview?: Preview;
   /** 下载目标（缺省 = 无下载按钮） */
   download?: { id: number; name: string };
   onPreview?: (p: Preview) => void;
@@ -348,30 +338,17 @@ function FileLine({
   onDownloadEach?: () => void;
 }) {
   return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-neutral-50">
-          <Icon size={13} className="shrink-0 text-neutral-400" />
-          <TooltipTrigger render={<span className="min-w-0 flex-1 cursor-default truncate text-[13px] leading-5 text-neutral-900" />}>
-            {name}
-            {suffix ? <span className="text-neutral-400"> · {suffix}</span> : null}
-          </TooltipTrigger>
+    <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-neutral-50">
+      <Icon size={13} className="shrink-0 text-neutral-400" />
+      <span className="min-w-0 flex-1 cursor-default truncate text-[13px] leading-5 text-neutral-900">
+        {name}
+        {suffix ? <span className="text-neutral-400"> · {suffix}</span> : null}
+      </span>
       {preview || download || onDownloadEach ? (
         <span className="flex shrink-0 items-center gap-0.5">
           {preview ? (
             <button
-              onClick={() => {
-                if (preview.kind === "gallery" && preview.images) {
-                  onPreview?.({ kind: "gallery", name: preview.name, images: preview.images });
-                } else if (preview.id) {
-                  onPreview?.({
-                    kind:
-                      preview.kind === "docx" ? "docx" : preview.kind === "doc" ? "doc" : "pdf",
-                    id: preview.id,
-                    name: preview.name,
-                  });
-                }
-              }}
+              onClick={() => onPreview?.(preview)}
               title="预览"
               className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
             >
@@ -411,9 +388,6 @@ function FileLine({
           <span className="text-[12px] tabular-nums text-neutral-400">{fmtSize(size)}</span>
         ) : null}
       </span>
-      </div>
-        <TooltipContent side="top">{name}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    </div>
   );
 }

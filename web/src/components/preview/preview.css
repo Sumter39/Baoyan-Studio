@@ -1,0 +1,64 @@
+/* 预览引擎自带的页面样式只在这里微调，不改 pdf.js / file-viewer 的包内 CSS */
+.preview-pdf .pdfViewer {
+  padding: 24px 0;
+}
+
+.preview-pdf .pdfViewer.removePageBorders .page {
+  margin: 0 auto 16px;
+  border: 0;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 8px 24px rgb(0 0 0 / 6%);
+}
+
+.preview-pdf .pdfViewer.removePageBorders .page:last-child {
+  margin-bottom: 0;
+}
+
+/* DOCX 引擎默认给 wrapper 铺灰底 + 30px 内边距，页面再套 50% 黑重阴影；
+   外层画布已经统一成浅灰，这里把 wrapper 还原成透明，阴影降到和 PDF 一致 */
+.preview-docx .docx-wrapper {
+  background: transparent;
+  padding: 0;
+}
+
+.preview-docx .docx-wrapper > section.docx {
+  margin-bottom: 16px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 8px 24px rgb(0 0 0 / 6%);
+}
+
+.preview-docx .docx-wrapper > section.docx:last-child {
+  margin-bottom: 0;
+}
+
+/* 老 .doc 引擎自带的白底容器没有页宽和阴影，按 DOCX 的页面口径收口 */
+.preview-doc .msdoc-root {
+  max-width: 794px;
+  margin: 0 auto;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 8px 24px rgb(0 0 0 / 6%);
+}
+
+/* 引擎把浮动文本框渲染成 flex 容器，内容超出框高时子段会被 flex 等比压缩——
+   Word 对 noAutofit（引擎也不实现 autofit）是原样溢出；简历模板多列文本框的对齐
+   依赖每行固定行距（w:line exact），压缩即整列错位。禁止收缩，让内容自然溢出 */
+.preview-docx .docx-shape-textbox > * {
+  flex-shrink: 0;
+}
+
+/* 预览内查找：CSS Custom Highlight，不改 DOM；当前命中用橙色区分 */
+::highlight(preview-find-all) {
+  background-color: rgb(250 204 21 / 40%);
+}
+
+::highlight(preview-find-current) {
+  background-color: rgb(249 115 22 / 55%);
+}
+
+/* PDF 文字层由 pdf.js 自己套 .highlight，把默认的紫/绿换成同一套黄色/橙色 */
+.preview-pdf .textLayer .highlight {
+  --highlight-bg-color: rgb(250 204 21 / 40%);
+  --highlight-selected-bg-color: rgb(249 115 22 / 55%);
+}
+
+.preview-pptx > .scale-box,
+.preview-pptx > div {
+  min-height: 100%;
+}
