@@ -11,7 +11,7 @@
 
 ## 目录编排
 
-- **按板块收拢**：只服务一个板块的组件/逻辑进 `web/src/features/<板块>/`；两个以上板块用的留公共层（`components/` 含 `ui/`、`lib/`、`hooks/`）。`app/` 只剩路由壳（page/layout/route），API 路由按 Next 约定留在 `app/api/`。
+- **按板块收拢**：只服务一个板块的组件/逻辑进 `web/src/features/<板块>/`；两个以上板块用的留公共层（`components/` 含 `ui/`、`lib/`、`hooks/`）。其中 **AI 对话的 agent 公共层**（`lib/ai/agent/` 帧协议 / 运行注册表 / 一轮生成骨架 + `components/chat/` 消息块件 + `hooks/use-chat-stream` 等客户端骨架）由 AI 文书与课程学习共用——改帧协议、停止通道、挂起机制只动公共层。`app/` 只剩路由壳（page/layout/route），API 路由按 Next 约定留在 `app/api/`。
 - **目录名是板块英文译名**，两处与路由脱钩：AI 文书 `writer/`（路由 `/statement`）、课程学习 `courses/`（路由 `/learn`），对照见下表。
 - **命名口径**：目录、文件名与代码标识符用板块译名（writer/courses）；路由 URL、API 端点、Prisma 模型名、磁盘 `uploads/learn/` 与 localStorage key 保留 statement/learn 历史词——这些是持久化数据与对外契约，改名等于数据迁移。
 

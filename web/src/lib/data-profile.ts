@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
+
+import { ENV_FILE, envFileExists, readEnv } from "./env-file";
 
 /**
  * 数据源配置：项目根（或提交根）的 .env。
@@ -21,8 +23,7 @@ import path from "node:path";
 export type DataMode = "real" | "mock" | "custom";
 
 const CWD = process.cwd();
-const PARENT = path.dirname(CWD);
-const ENV_FILE = path.join(PARENT, ".env");
+const PARENT = path.dirname(ENV_FILE);
 
 const OVERRIDES = ["APP_DB_URL", "APP_UPLOAD_DIR", "APP_SECRET_FILE"] as const;
 type OverrideKey = (typeof OVERRIDES)[number];
@@ -36,47 +37,13 @@ function display(abs: string): string {
   return toPosix(rel);
 }
 
-/** 解析 .env：支持 # 注释、空行、KEY=VALUE、值两侧的引号 */
-function parseEnvFile(file: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const text = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    const i = line.indexOf("=");
-    if (i <= 0) continue;
-    const key = line.slice(0, i).trim();
-    let value = line.slice(i + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (key) out[key] = value;
-  }
-  return out;
-}
-
 /** 相对路径以 .env 所在目录为基准；绝对路径原样 */
 function resolveUnderParent(value: string): string {
   return path.isAbsolute(value) ? path.normalize(value) : path.resolve(PARENT, value);
 }
 
-const envFileExists = existsSync(ENV_FILE);
-const fileEnv = envFileExists ? parseEnvFile(ENV_FILE) : {};
-
-/** 取值：环境变量 > .env；都没有返回空串 */
-function read(key: string): { value: string; from: "环境变量" | ".env" | "" } {
-  const fromEnv = (process.env[key] ?? "").trim();
-  if (fromEnv) return { value: fromEnv, from: "环境变量" };
-  const fromFile = (fileEnv[key] ?? "").trim();
-  if (fromFile) return { value: fromFile, from: ".env" };
-  return { value: "", from: "" };
-}
-
 // ── DATA_DIR 必填，不兜底 ────────────────────────────────────────────
-const dataDirEntry = read("DATA_DIR");
+const dataDirEntry = readEnv("DATA_DIR");
 if (!dataDirEntry.value) {
   throw new Error(
     [
@@ -98,9 +65,9 @@ const dataRoot = resolveUnderParent(dataDirEntry.value);
 
 // ── 三项可选覆盖：写了就用，没写就在 DATA_DIR 下派生 ─────────────────
 const override: Record<OverrideKey, string> = {
-  APP_DB_URL: read("APP_DB_URL").value,
-  APP_UPLOAD_DIR: read("APP_UPLOAD_DIR").value,
-  APP_SECRET_FILE: read("APP_SECRET_FILE").value,
+  APP_DB_URL: readEnv("APP_DB_URL").value,
+  APP_UPLOAD_DIR: readEnv("APP_UPLOAD_DIR").value,
+  APP_SECRET_FILE: readEnv("APP_SECRET_FILE").value,
 };
 
 if (override.APP_DB_URL && !/^file:/i.test(override.APP_DB_URL)) {
@@ -152,7 +119,7 @@ function toFileUrl(abs: string): string {
 
 const sources = [
   `DATA_DIR=${dataDirEntry.from}`,
-  ...OVERRIDES.filter((k) => override[k]).map((k) => `${k}=${read(k).from}`),
+  ...OVERRIDES.filter((k) => override[k]).map((k) => `${k}=${readEnv(k).from}`),
 ];
 
 export const dataProfile = {

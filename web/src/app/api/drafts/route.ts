@@ -1,4 +1,4 @@
-import { deleteDraft, getDraft, getDraftFileBlob, putDraft } from "@/features/writer/server/drafts";
+import { deleteDraft, getDraft, getDraftFileBlob, putDraft } from "@/lib/drafts";
 
 /** 草稿接口（服务端本地专用库 data/drafts.db，与主库 app.db 隔离）：
  *  GET    ?key=…              → { ok, draft: { data, files: 元信息[] } | null }
