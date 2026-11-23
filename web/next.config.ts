@@ -3,10 +3,11 @@ import type { NetworkInterfaceInfo } from "node:os";
 import type { NextConfig } from "next";
 
 // dev 允许来源：动态收集本机全部 IPv4。校园网 DHCP 天天换 IP（100.77.224.18 用一天就作废），
-// 热点固定 137.1，写死名单会过期，动态收集一劳永逸
+// 热点固定 137.1，写死名单会过期，动态收集一劳永逸；IPv6 回环 [::1] 不在 networkInterfaces 的 IPv4 里，单独补
 const devOrigins = [
   "127.0.0.1",
   "localhost",
+  "[::1]",
   ...Object.values(os.networkInterfaces())
     .flat()
     .filter((info): info is NetworkInterfaceInfo => !!info && String(info.family) === "IPv4" && !info.internal)
@@ -15,6 +16,9 @@ const devOrigins = [
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // pdfjs 的 fake worker 用相对路径动态 import pdf.worker.mjs，打包进 .next chunks 会断链，
+  // 外置成 node_modules 原生解析（mammoth/word-extractor 打包无碍，顺带外置更稳）
+  serverExternalPackages: ["pdfjs-dist", "mammoth", "word-extractor"],
   devIndicators: false,
   partialPrefetching: true,
   output: "standalone",

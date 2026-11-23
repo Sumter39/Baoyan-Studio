@@ -21,6 +21,13 @@
 # production
 /build
 
+# 预览引擎静态资产：postinstall 由 preview:assets 从 node_modules 生成，不进 git
+/public/pdfjs
+/public/preview
+
+# 本地调试页
+/public/course-chevron-preview.html
+
 # misc
 .DS_Store
 *.pem
