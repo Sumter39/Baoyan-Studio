@@ -17,7 +17,10 @@ Desktop.ini
 .scratch/
 
 # ---- 本地回收站（构建前挪走的旧 .next、旧产物；只进不出，避免触发批量删除保护） ----
-_trash/
+.trash/
+
+# ---- 启动器编译产物（tools/launcher/build.cmd 缺省输出，可用参数改到别处） ----
+build/
 
 # ---- 打包时备份的原始 node.exe（UPX 压缩前留的底，不进提交包也不入库） ----
 .cache/
@@ -34,6 +37,10 @@ _trash/
 # ---- 第三方参考快照 ----
 # dub（partners.dub.co/programs 页面的本地复刻），仅作 UI/交互设计基准，不是本项目代码
 dub-partners/
+
+# ---- 第三方二进制 ----
+# UPX 可执行文件与许可证（官网可下载，放本地即可，不进库）
+tools/pack/bin/
 
 # ---- 运行时用户数据 ----
 # 应用上传的文件与回收站（PDF/图片/邮件附件等），不进版本库

@@ -1,8 +1,8 @@
 """用 UPX 压缩 app/node.exe，可选步骤（默认关闭）。
 
 用法：
-    python upx.py "D:\\tmp\\【肖逸恺】保研Studio\\app"            # 压缩
-    python upx.py "D:\\tmp\\【肖逸恺】保研Studio\\app" --restore  # 还原原始 node
+    python upx.py "<提交目录>\\app"            # 压缩
+    python upx.py "<提交目录>\\app" --restore  # 还原原始 node
 
 背景：node.exe 约 89.6MB，占整个提交包七成，是唯一还能大幅压缩的部分。
 UPX --best --lzma 实测 89.6MB → 22.3MB（24.9%），压缩耗时约 45 秒（每台机器一次，
