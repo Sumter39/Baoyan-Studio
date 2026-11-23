@@ -1,47 +1,65 @@
 # 课程学习（/learn）
 
-> 场景：把一份复习资料（MD）拆成章节来学，课件原文（PDF/PPTX）随手对照，章节边读边问。**已接数据库**：课程 / 章节 / 课件 / 对话记录落 SQLite，前后端同链路。2026-11-19 第五轮重构：左栏三组（章节 / 题集 / 课件）+ 中区浏览器式标签页 + 右侧章节辅助对话，替代此前的四场景演示工作台。
+> 场景：把一份复习资料（MD）拆成章节来学，课件原文（PDF/PPTX）随手对照，章节边读边问。**已接数据库**：课程 / 章节 / 课件 / 对话记录落 SQLite，前后端同链路。2026-11-19 第五轮重构：左栏三组（章节 / 题集 / 课件）+ 中区浏览器式标签页 + 右侧章节辅助对话，替代此前的四场景演示工作台。2026-11-20 删掉标签条右侧的对话开关按钮与标签操作箭头菜单，右栏对话面板改为全标签常驻；同日对话面板头改为眼神徽标（无文字）+ 收起成窄条（镜像左栏）。
 
 ## 页面结构
 
 - `/learn` 课程主页：课程卡片（章数 / 课件数 / 更新日期）+「上传复习资料」入口。一个 `.md` 文件建课：`#` 一级标题做课程名，`##` 二级标题切章（严格按 MD 格式，代码围栏里的 `#` 不算），随行上传的图片按文件名登记为 MD 插图。
 - `/learn/[id]` 课程工作台，全宽三栏（AI 文书同款壳，页头隐藏）：
-  - **左栏**（248px，可收成 48px 窄条）三组导航：
-    - **章节**：MD 解析出的章（序号 chip + 标题），点击开成标签页；
-    - **题集**：练习 / 错题 / 收藏三行（占位，设计定稿后接入）；
-    - **课件**：原始课件列表（PDF/PPTX）+ 底部「上传课件」入口（多选）。
-  - **中区**：浏览器式标签页。标签 = 章节 / 课件 / 题集三种；跨会话记忆（`learn-tabs-<courseId>`，激活态一起记）；中键关闭单个；右侧 ⌄ 菜单「关闭其他标签 / 关闭所有标签」；切标签不卸载内容（PDF 滚动位置保留）。课件 PDF 走浏览器原生预览（iframe `/api/learn/files/<id>`），PPTX 浏览器渲染不了只给下载；题集是占位页。
-  - **右栏**（400px）：章节辅助对话（NeoRead 式内容+对话并排）。上下文锁定当前章——只在章节标签下出现，课件标签下让位给内容。回答基于本章资料（系统提示带全文），真实流式（`course-chat` 功能指派的模型），Markdown + LaTeX 公式渲染；历史按章落库，刷新不丢。
+  - **正文导语**：课程名下方先渲染 `#` 标题之后、第一个 `##` 之前的原文（常见是一段 `>` 导语，可含公式），再进入章节连续滚动。导语由 `LearnCourse.md` 现算（`parseIntro`），不写进章节表，也不出现在左栏；不再像旧版那样随 `parseChapters` 被丢掉。
+  - **左栏**（默认占工作台宽 20%，可拖 18.75%~28.125%，拖到 <120px 吸附收成 48px 窄条、收起态拖过 150px 吸附展开；AI 文书同款三栏拖拽契约，比例与收展态 ls `courses-workbench-layout` 记忆）五组导航。头部底线与「版本图谱」顶线是 1.5px 中灰结构线（neutral-300，圈住固定区；图谱顶线独立画成按钮上方的直线，不随按钮圆角拐弯），区别于滚动区内组间的 1px 浅分隔线（sidebar-border）。左栏不画右边线：中区是 0.5px 边框的圆角白卡，它的左边框直接充当分界，竖线到圆角处为止。收起态与中区留 12px 间隙（对齐 AI 文书折叠栏），宽度与间隙一起过渡。
+    - **章节**：组头无箭头、点整行折叠（折叠时组名右侧显一枚右向小箭头标记，展开隐没不占视觉），展开为 220ms 高度过渡 + 行内容 40ms 错开淡入（最多叠 5 行）；每章行右侧 chevron 展开本章 `###`–`######` 全部标题；多级标题按父子树渲染，有子级的标题自带展开/收起箭头（默认展开）；多级箭头与章行箭头同款：悬停预览下一状态、点击后锁定方向、轻微放大，同一套高度动效。点章行/小节只在整份正文里定位（复用同一个正文标签），不自动展开小节；点 chevron 只收/展，两个热区互不影响；滚动时左栏高亮跟随当前可见位置：章行只在该章没有命中任何小节时高亮；命中到小节后只框当前小节，父章节不再常驻选中（与 VS Code 大纲一致），不自动展开章节；跳转阈值留出 `scroll-mt-6` 的 24px 与亚像素余量，点小节后不会被判回上一节；最后一屏的章标题越不过视口顶部，滚到底时以末章为当前章；贴底状态按最近一次滚动事件记忆（`atBottomRef`）——AI 直播写入在视口下方撑高文档不触发 scroll 事件，探查重跑时用记忆值，避免夹紧在末章时被误判回上一章；运行/观战期间（busy）滚动探查锁住对话上下文章；chevron 悬停预览下一状态（收起→向下、展开→向右）并轻微放大；点击后锁定方向不回弹，指针离开后再悬停恢复预览；200ms 平滑旋转、28px 判定框、无悬停底色；
+    - **题集**：练习 / 错题 / 收藏三行（占位，设计定稿后接入），固定不折叠；图标实色 2.5 描线区分——练习=书卷金卡其（`#b08850`，用户截图采样）、错题=红（`red-400`）、收藏=琥珀金（`amber-500`），不吃行内 40% 淡化；
+    - **课件**：组头无箭头、点整行折叠（同一套展开动效；折叠时组名右侧显同款右箭头标记，展开隐没），原始课件列表（PDF/PPTX）+ 组头「上传课件」入口（多选）。
+    - **历史对话**：一章可多条对话（writer 会话同构，AI 文书「新开对话」同语义）。组级折叠同章节/课件（点组名收展、ls 记忆 `threadsOpen`、折叠时组名右侧显右向小箭头标记）；组头右侧的 ⊕ 图标钮（writer 同款带尾加号，与铅笔/上传钮同档灰）点击只切到待开新态——对话区清空、不建库不落历史，**发送那一瞬间**才建线程进入历史（writer `newDoc` 同语义）；行 = 首条指令截断的标题（未发言为「新对话」）+ 用户消息轮数，点行切到该章（正文跟着跳）并激活该线程，当前线程高亮；行悬停出垃圾桶删除（确认弹窗，级联删该线程全部消息，删活跃线程自动回落该章最新线程）。
+    - **版本图谱**：文书式单行入口「版本图谱（N）」钉在左栏底部（与头部课程名同为固定区，不随上方列表滚动，常驻显示；0 版本点开是空图谱占位「还没有版本」），点开课程级泳道图谱弹窗（公共层 `components/version-graph.tsx`，AI 文书同款：AI 改写=对话蓝 / 手动保存=编辑翠绿 / 恢复=琥珀 / init 无标签，连续保存合并为一节点，恢复到普通节点 fork 分支；generate / restore 节点带章名小灰标）。**一门课一条链**（整份 MD 跨对话共用，不按章、不按对话拆）；列表只传元数据，节点详情按需向后端取块级 diff（连续未变块收成「N 块未变」分隔）；AI 改写节点悬停出该轮完整指令；底部「恢复到此版」= 整篇 MD 回到该版（含所有章节），确认后同事务回写 MD、按标题重建章节行并记 restore 版（对话历史不变；任一章生成中拒绝恢复）。
+    - 悬浮卡：公共 `OverflowTip`（白底细边 + 开口尖角 + 截断才弹）；章节 / 课件行右侧弹出，与中区边线留 16px、尖角顶端留 10px；收起 / 上传这类纯图标按钮始终保留提示。
+  - 折叠状态与已展开的章记在 `learn-nav-<courseId>`；小节展开只由章行 chevron 控制（点章标题、切标签、恢复标签都不自动展开）；开课件标签时课件组自动展开。
+  - **中区**：Chrome 式标签页。正文是**整份课程 MD 一个标签**，章节连续滚动（不是一章一个标签）；左栏索引只在这份文档里定位，不新开标签。标签 = 正文 / 课件 / 题集三种；跨会话记忆（`learn-tabs-<courseId>`，激活态一起记）；中键关闭单个；**右键菜单**「关闭左侧 / 右侧 / 其他 / 所有标签」（成批关闭以被点的标签为界，激活标签被关掉时激活落到界标上）；切标签不卸载内容（正文与 PDF 滚动位置都保留）。标签条几何按 Chromium `TabStyle` 实测值（条高 41、标签高 35、顶部留 6、顶角 10、标准宽 232/上限 240、最小 88 以容纳常驻关闭键、内容内边距 20、favicon 16、标题前距 8/后距 4、标题 12px 尾部渐隐），颜色改用项目中性色：条底 `#ededed`、当前页白底、非当前页文字 `#737373`；**悬停是内缩的圆角浮底**（白 40%，高 28、左右缩 3，不与相邻标签相连；标签内上下各 3.5，中心对齐文字轴心 23.5——线上字体墨迹中心实测与其重合）；**标签间画 2px 分隔条，与文字墨迹同高（13px，中心同轴 23.5），水平常驻居中（mx-px）；邻接激活页或相邻标签悬停时淡出让位；最后一个标签右侧也补一条同款分隔条，与标签间分隔条同一套显隐（邻接激活页消失、相邻悬停淡出——点击状态下两边不出现竖条为准）**；关闭键在所有标签上常驻（当前标签 X 用中性 500，其余用中性 300，悬停统一加深），正文有未保存修改时 X 左侧多一个圆点；当前页底部左右各做 12px 外扩圆角（flare）与正文平滑相接，首个标签左侧也画（列表左内边距 12px 容纳）。课件原始文件直接在前端打开：PDF 用 pdf.js（连续滚动、适宽、可选中/搜索），PPTX 系列用 `@file-viewer/pptx`，老 `.ppt/.pot` 用 `@file-viewer/ppt`（单页 + 上下页），其余格式给下载出口；题集是占位页。
+  - **正文编辑**：「章节」组头右侧常驻铅笔图标（纯图标、无悬停文字）：阅读态颜色较深（中性 500），点击进入编辑；已在编辑 / 预览态时图标继续显示但变淡（中性 300），悬停为禁止光标且点击无效。进入后中区换成整份课程 MD 的 CodeMirror 6 源码（不拆章），顶部工具栏可切换源码 / 预览、插入公式、插入图片、保存、退出（×）。插图两个入口：工具栏图片图标直接弹系统文件选择框（选中即上传插入光标处）、源码里 Ctrl+V 直接贴剪贴板截图；上传重名图自动加 `-2` 后缀改名（防预览串图）。保存成功后做插图 GC：正文没引用**且**任何历史版本都没引用过的插图才清（登记 + 磁盘，toast 带清理张数；课件不受影响；清理失败不影响保存结果）——被历史版本引用的图保留，恢复旧版时图能跟着回来，同名上传的 `-2` 改名规则保证历史图的名字不被新图抢占。编辑态左栏改用草稿解析（`parseDraft`）：改章节标题后大纲 150ms 防抖刷新，新增 / 删除标题也会出现；点章节 / 小节在源码中平滑滚动到对应行（约 150–380ms，用户滚轮 / 点按可打断）；滚动编辑器时按视口顶部可见行同步左栏高亮（探查点下移 24px，避免停在标题上方的空行），索引跳转动画期间锁住跟随、动画结束再对齐；大纲刷新后按当前可见行重新对齐高亮，不会因标题序号变化错位；右栏对话仍绑上次保存的章节，保存成功后切到光标所在章。`Ctrl+S` 保存；未保存时正文标签的关闭键左侧显示圆点，关闭标签 / 点 × 退出编辑 / 刷新页面都会拦（两处共用一张铅笔图标的「未保存的修改」卡：保存并退出 / 保存并关闭 + 不保存，不保存则本次修改丢弃）；保存时若删除了章节，直接保存，对应对话随章节级联删除，不再二次确认。
+  - **位置同步**：左栏索引、阅读区、源码、预览共用同一套「章 / 小节锚点 + 小节内比例」位置。阅读区滚动探查把比例放进 ref（不进 state，避免每帧重渲）；进编辑按当前小节和阅读进度换源码行，而不是只跳章首；源码 ↔ 预览按编辑器视口顶部那一行 / 预览当前锚点互换算；退出编辑落到编辑器视口顶部对应的正文位置，并用 `instant` 在 layout 阶段直接写 `scrollTop`，不会先露出文档顶部再滑过去。索引点击会立刻把比例清零，平滑滚动途中点编辑也不会带着上一处的位置。
+  - **右栏**（默认占灵活区约 39%——标定工作台 1280px 下即 400px；左缘 12px 分隔条可拖，往左拉变宽、拖到 <120px 吸附收成 48px 窄条，收起态往左拖过 150px 吸附展开，与左栏同一套 260/150ms 收展曲线；比例与开合同进 ls `courses-workbench-layout`）：章节辅助对话（NeoRead 式内容+对话并排），全标签常驻（课件/题集标签下不消失）。上下文随正文滚动同步到当前可见章（滚动探查），其余标签下停在最后读到的章。回答基于当前章资料（系统提示带全文），真实流式（`course-chat` 功能指派的模型），Markdown + LaTeX 公式渲染；历史按线程落库，刷新不丢。面板头只有幽灵徽标 + 收起钮：徽标用 `bot-avatars@0.2.2` 的 Ghost（`chat/ghost-avatar.tsx`，MIT / Jakub Antalik；Canvas 2D 的毛绒白团，自带眨眼、张望、偶尔跳一下，近处光标会跟着看；跳跃高度压到 4，最高点不越 36px 表头上边框）；收起钮（PanelRightClose）把面板收成 48px 窄条（镜像左栏收起态，窄条 PanelRightOpen 再展开；外层宽度 200ms ease-out 过渡，与左栏同一写法）。助手消息头像为浅色渐变球（细描边 + 中性点）。
+  - **章节辅助对话机制（2026-11-21 agent 化，与 AI 文书同一套公共层）**：`chat/use-course-chat.ts` 驱动、`chat/pane.tsx` 渲染，块件/滚动/挂起表单复用 `components/chat/` 与 `hooks/`（见 AI 文书 README 组件分工）。问答 = 思考分段 + 执行记录 + 问答记录 + 对话区说明（Markdown）；模型经 `write_chapter` 工具直改本章——入参 JSON 增量以 artifact 帧直播写入左侧正文（阅读态预览跟随逐字写入，`liveChapter` overlay），收尾服务端事务落库（`LearnCourse.md` 用 `replaceChapterBlockAt` 块级手术 + `LearnChapter.content`，MD 是唯一事实源），改动前后章正文进助手消息 `meta.docEdit`（prev/next，编辑重发回退用 prev；并盖章 versionId + 整篇 MD 口径的 ±/字数），对话区在助手消息下出**产出卡**（writer `ResultDiff` 同壳，壳抽在公共层 `components/chat/result-card.tsx`，课程侧渲染在 `chat/result-diff.tsx`：收起「正文 +N −M N 字 >」与图谱行同值同口径（块数）；展开对比 = 按 versionId 异步拉该版整篇 MD 块级 diff（未变块折叠，同图谱详情，失败/旧数据回退章内 diff），正文 = 该版全文）；**系统事件行只保留「对话已中止」**，AI 改章不再出事件行。客户端终值以 GET 返回的 `chapterContent`（DB 权威）本地合并，不等整页刷新。**编辑态门禁**：编辑态下发送（editing 标记随请求体）时 write_chapter 在 tool-input-start 挂起（write-gate 快照落草稿库），门禁卡占输入框槽位（保存并退出编辑模式后确认续跑，不确认就一直等待；停止生成 = 放弃并清快照）；写入期间左栏「编辑正文」禁点。ask_user 挂起/续跑与 AI 文书同机制（快照 key `learn-run-chapter-<chapterId>`，刷新/换章恢复）。流式中发送变停止方块（走 `/api/ai/runs` 停止通道）；只允许编辑最后一条用户消息，保存 = 服务端 DELETE 剔除该轮（轮内改过章节则按 `meta.docEdit.prev` 同一套块级手术回退）后按新文本重发。**划选引用**：阅读区/源码区/对话区（`data-quote-source="chapter"/"note"`）选中文字 → 浮条加入引用芯片，随下一条指令注入（`hooks/use-quote-excerpt.tsx`）。**输入框对齐 AI 文书**（公共层 `components/chat/composer.tsx`）：ChatGPT 同款白色胶囊壳 + 回形针附件菜单——弹层列出本课程上传的课件（搜索/空态「这门课还没有上传课件」，底部「+ 上传本地文件」行与文书附件菜单同款，走课件上传通道仅收 PDF/PPTX，上传中转圈禁点），选中以内嵌芯片插在光标处，发送时序列化为「[课件·名称]」标记并随附件清单下发；服务端按 id 校验属本课程的课件行后注入 `<引用课件>`（课件内容尚未提取，模型只按文件名理解所指，不得杜撰课件内容）。**历史对话（线程）**：一章可多条对话——消息挂 `LearnChatThread`（`threadId`），右栏一次显示一个线程，随滚动切章默认回到该章最新有消息的线程（左栏点行可切旧线程）；「新对话」标题由首条指令自动截断（乐观更新 + 收尾刷新），发送无线程时自动新建——⊕ 新开对话只切待开新态（不建库不落历史），线程建在发送瞬间而非收到回复时。**版本图谱**：整份 MD 的每次变化都入课程链（`LearnCourseVersion`，一门课一条、跨对话共用）：AI 改写=generate（同事务、挂该轮助手消息 + 章名标注；行内不渲染章名——行结构与文书完全一致「pill+指令+字数+±+HEAD」，章名只在悬停卡与详情面板头显示）、手动保存=save（`PUT courses/[id]` 一次保存记一版）、恢复=restore（含编辑重发的章节回退，带章名标注）；链为空时以改动前内容补 init 种子。存储是 diff 链 + 检查点：除种子外每版只存与父版的 unified diff（jsdiff hunks），距上次全量满 20 版或 patch 超全量六成时改存全量（`versions.ts`）；版本行的 +N −M 按增删「块」数（与产出卡、文书图谱同口径）；rail 入口的（N）在对话轮收尾即时拉链元数据刷新（手动保存/恢复走 `router.refresh` 后采纳服务端值）。**观战直播**（`chat/use-course-spectate.ts`）：本章在别处生成时本窗口经 `/api/ai/runs/stream?key=course:<chapterId>` 直播同款帧流（指令气泡/思考/执行记录/正文写入全同步），只看不发——ask_user 待答与门禁不渲染表单，parked 安静退出、续跑后自动重新观战；运行中滚动探查锁住对话上下文章（直播增量会把文档撑高、底部夹紧的探查会瞬时误判回上一章）。
 - `/learn/board` 已删除；四场景（主页/知识卡/自测/问答）演示版已被本轮结构替代，场景文件全删。
 
 ## 数据模型（prisma）
 
-- `LearnCourse`：name / md（复习资料全文）/ 级联 chapters、files、messages。
+- `LearnCourse`：name / md（复习资料全文）/ 级联 chapters、files、messages、threads、versions。
 - `LearnChapter`：title / order / content（章正文原样保存，### / #### 留在正文里渲染）。
 - `LearnFile`：name / ext / size / storedPath（`learn/<courseId>/<ts>_<name>`，存上传根下）/ kind = `courseware`（原始课件）| `figure`（MD 引用的插图）。
-- `LearnChatMessage`：按 chapterId 隔离的对话记录，服务端在流结束/中断时落库。
+- `LearnChatThread`：章节对话线程（一章可多条），title 首条指令自动截断，updatedAt 供历史列表排序。
+- `LearnChatMessage`：挂线程（threadId，旧存量已回填），服务端在流结束/中断/挂起时落库；`meta` JSON 存执行记录（exec）、思考分段（thoughtSegs）与编辑重发回退要用的旧章节快照（prevChapterContent）。
+- `LearnCourseVersion`：课程 MD 版本链，一门课一条（跨对话共用；action = init 种子 | generate 对话改写 | save 手动保存 | restore 恢复）。parentId 顺延、messageId 挂 AI 改写轮的助手消息、chapterHint 记章名；kind = full（种子/检查点存整篇 md）| patch（与父版的 unified diff JSON），words 与块级增删（additions/deletions）随写随算；figureNames 是该版引用的插图名清单，保存清理的 GC 依据。
+- 保存正文时 `LearnCourse.md` 仍是唯一事实源：服务端重新解析章节并同步 `LearnChapter`。标题按顺序对齐（LCS）的章保留 id 与对话；锚点之间新旧数量一致按位置视为改名；删除的章由外键级联清掉对话。
 
 ## API（`/api/learn/`）
 
-- `POST courses`：multipart 多文件，一个 `.md` 建课 + 图片登记为插图；`DELETE courses/[id]`：删课清级联 + 磁盘文件。
-- `POST courses/[id]/files`：上传课件（白名单 pdf/pptx，≤100MB）；`GET / DELETE files/[id]`：读文件（正文 iframe / MD 插图共用）与删除。
-- `POST chat`：`{chapterId, message}` → 纯文本流（textStream）；取最近 12 条做上下文，用户消息先落库、回复在流结束后落库，用量记 `course-chat` 功能。
+- `POST courses`：multipart 多文件，一个 `.md` 建课 + 图片登记为插图；`PUT courses/[id]`：保存整份 MD、同步章节并记一版 save（返回新章节、删除的 id、保留 / 新建 / 删除统计），清理「正文与历史都没引用」的插图（返回 removedFigures）；`DELETE courses/[id]`：删课清级联 + 磁盘文件。
+- `POST courses/[id]/files`：上传课件（白名单 pdf + pptx/pptm/ppsx/potx/ppsm/potm + ppt/pot/pps，≤100MB）；`POST courses/[id]/figures`：编辑时上传插图（png/jpg/jpeg/webp/gif/svg，≤10MB），同名自动加 `-2` 改名；`GET / DELETE files/[id]`：读文件（课件预览 / MD 插图共用）与删除。
+- `POST chat`：`{chapterId, threadId, message, quote?, attachments?, editing?, resume?}` → agent 运行（公共骨架 `lib/ai/agent/stream`，帧协议与 AI 文书同套）；线程必须属本章，「新对话」首条发言自动改标题；取该线程最近 12 条做上下文，用户消息先落库、回复在收尾落库（exec/thoughtSegs/prevChapterContent 进 `meta`），write_chapter 改章同事务更新课程 MD 与章节行并记 generate 版；`attachments` 的课件芯片按 id 校验属本课程（kind=courseware）后注入 `<引用课件>`；用量记 `course-chat` 功能（meta 带 chapterId/threadId）。`GET chat?threadId=`：该线程消息列表（meta 展开）+ 章节终值 `chapterContent`（只给 `?chapterId=` 时回落该章最近活跃线程）；`DELETE chat?chapterId=&fromId=&threadId=`：编辑重发的剔轮（限该线程）+ 章节回退（记 restore 版）。停止走 `/api/ai/runs?key=course:<chapterId>&action=stop`。
+- `GET/POST/DELETE threads`：课程线程列表（含各线程用户消息轮数，按最近活跃倒序）/ 新开对话（`{chapterId}`）/ 删线程（`?id=`，级联删消息）。`GET versions?courseId=`：课程版本链元数据升序（不含正文，generate 版指令文本随行解析）；`GET versions?versionId=`：该版相对父版的 MD 块级 diff（服务端还原两版后现算，未变块折叠）；`POST versions`：`{versionId}` 整篇恢复到某版——同事务回写 MD、按标题重建章节行、记 restore 版，返回新 md 与重建章节；任一章有运行中的生成时拒绝（409 语义）。
 
 ## 渲染件
 
-- `md.ts`：MD → 章节（`parseChapters` / `parseMdTitle`），代码围栏内的标题不切。
-- `md-view.tsx`：自写 Markdown 渲染（标题 / 段落 / 列表 / 表格 / 代码块 / 图片 / 分隔线）+ KaTeX 公式（`$...$`、`$$...$$`、`\(...\)`、`\[...\]` 都认——模型两种风格都会输出）；插图按文件名（figureMap）对到 `/api/learn/files/<id>`，没传图渲染成占位条。
-- `agent-ui.tsx`：BotAvatar + ThinkingOrbs（对话头像与等待态）。
-- 对话走 `/api/learn/chat` 的 ReadableStream 逐字渲染，流式中断落已生成部分并提示重试。
+- `components/ui/sidebar.tsx`：左栏用的 SidebarGroup / SidebarMenu / MenuButton / MenuSub 导航件（裁自 shadcn base-nova，不含 Provider 整页壳）；折叠用 `ui/collapsible.tsx`。
+- `hooks/use-pane-layout.ts` + `components/ui/pane-sash.tsx`：三栏拖拽契约共享件（AI 文书与课程工作台同款，hook 原生在 writer 板块、2026-11-22 泛化后挪到 hooks/）：可拖栏按比例持久化、拖拽 DOM 直改跟手、<120px 吸附收起 / >150px 吸附展开（260/150ms 曲线）、拖拽中蓝色反馈条（Sash 12px 热区不画竖线）；课程侧 `usePaneLayout("courses-workbench-layout", 400/1024, 0, { rightDrag: true, defaultSessionsRatio: 256/1280 })`——rightDrag 让右栏（对话面板）镜像可拖可吸附，中栏 flex-1 吃剩余。
+- `md.ts`：MD → 章节（`parseChapters` / `parseMdTitle`）+ 课程导语（`parseIntro`：`#` 标题之后、第一个 `##` 之前的原文）+ 章内小节（`parseHeadings`，只取 `###`），代码围栏内的标题不切；`chapterAnchor` 给左栏与正文共用同一锚点序号。`parseDraft` 与上述口径一致，额外给出章节起始行和小节源码行，编辑态左栏与按行跳转共用；草稿章节用负数 id，避免和数据库章节 id 混淆。
+- `workbench/codemirror.tsx`：CodeMirror 6 源码编辑器（Markdown 高亮、行号、自动换行、查找、撤销、Tab 缩进），对外暴露取值 / 插入 / 按行滚动；主题只用项目中性色。
+- `workbench/editor.tsx` + `workbench/insert-panels.tsx`：编辑态壳（源码 / 预览切换、工具栏、公式面板、插图上传 / 粘贴、保存 / 完成、脏状态、删除章节确认）；预览直接复用 `DocView`。保存调 `PUT courses/[id]`，成功后把光标所在章交回工作台。
+- `chapter-sync.ts`：保存前 / 服务端共用的章节匹配（标题 LCS + 等量段改名），决定哪些章保留 id、哪些新建 / 删除。
+- `md-diff.ts`：MD 块级 diff（按空行分块、代码围栏整体一块，纯函数前后端通用），版本增删统计与图谱详情共用；`versions.ts` 是服务端的版本链助手：`recordCourseVersion` 记版（链空补 init 种子、默认存 patch、满足检查点策略改存 full，须在事务里调）、`loadAncestors`/`mdAt` 沿父链还原整篇 MD、`referencedFigureNames` 汇历史插图引用。
+- `workbench/version-graph.tsx`：课程版本图谱弹窗（元数据自取 + 异步详情 + 整篇恢复确认）；泳道图谱本体在公共层 `components/version-graph.tsx`（writer 与课程学习同用：详情可走同步 `detailFor`（writer 全量链）或异步 `detailLoader`（课程 diff 链），行上可选 hint 标注）。
+- `md-view.tsx`：`react-markdown` + `remark-gfm` + `remark-math` + `rehype-katex` 渲染（GFM 表格 / 任务列表 / 删除线 / 自动链接、嵌套列表、引用块、代码块、图片、分隔线）。排版骨架用 `@tailwindcss/typography` 的 `prose`，字号与块级间距按 VS Code 内置 Markdown 预览的浅色口径覆盖：正文 14px / 22px、标题 600 字重且上下 24 / 16px、段落下边距 16px、列表下边距 0.7em、表格单元格 5 / 10px、代码块内边距 16px；颜色用项目 token（加粗 600 且 `#171717`、标题 `#171717`、链接 `blue-600`）。引用块是浅灰底 + 5px 左边线，不带 `prose` 默认的引号与斜体。`$...$`、`$$...$$`、`\(...\)`、`\[...\]` 都认：预处理把 `\(...\)` / `\[...\]` 统一成 `$` 语法后交给 remark-math，代码围栏与已有 `$$` 块内不动。传入 `anchorPrefix` 时 3–6 级标题按源码行号生成 `chapter-<id>-h<n>` 锚点（与 `parseHeadings` 同口径）；插图按文件名（figureMap）对到 `/api/learn/files/<id>`，没传图渲染成占位条。对齐写在引用尾部片段：`![题注](图.png#center)` / `#left` / `#right`，无标记=居中，片段不参与文件名匹配与清理比对，题注跟图对齐。公式尺寸与上下 1em 外边距沿用 KaTeX 默认（与 VS Code 一致）。**KaTeX 版本必须与 `rehype-katex` 内的依赖一致（当前 0.16.47）**：0.19 的 CSS 已改用 `katex-sizing` 类名，和 `rehype-katex` 0.16 输出的 `sizing` 标记对不上，会让上下标字号与分式间距全部失效。窄栏下超宽公式由组件量宽后等比缩小（最低 0.62），不出滚动条、不裁切。每章正文按 `memo` 缓存：滚动只改左栏高亮，正文与插图映射不变时不重跑 react-markdown / KaTeX。
+- `chat/`：`use-course-chat.ts`（对话运行引擎：多线程（历史对话组的新开 / 切换 / 删除，消息按线程缓存、活跃线程缺消息自动补拉）/ 问答 / ask_user 续跑 / 编辑态门禁 / write_chapter 直改 / 停止 / 编辑重发 / 挂起恢复）、`use-course-spectate.ts`（跨窗口观战直播，pendingUser 带 threadId 切到运行线程）、`pane.tsx`（对话流 + composer 装配（课件附件菜单 + 引用折算）+ 门禁卡槽位）、`gate-card.tsx`（编辑态门禁卡）、`ghost-avatar.tsx`（面板头徽标）、`result-diff.tsx`（章节产出卡：章内 MD 块级 diff 的对比/正文双视图，壳在公共层）。指令输入框本体（胶囊壳/附件芯片/引用面板/终止方块）在公共层 `components/chat/composer.tsx`；思考块/执行记录/问答记录/产出卡壳等块件与滚动记忆在公共层 `components/chat/` + `hooks/`，与 AI 文书同源。
 
 ## 跳转与记忆
 
 - 栏 2 = 课程主页 + 最近课程（根布局从数据库下发 `learnCourses`），工作台内部导航就在课程左栏，不再有 `?scene=` 深链。
-- 标签页记忆 key `learn-tabs-<courseId>`：**变更动作里同步写 ls**（挂载 effect 持久化在 StrictMode 双挂载下会用过期 state 覆盖记忆，已踩）；恢复时校验章节 / 课件仍存在，坏数据回落第一章。
+- 标签页记忆 key `learn-tabs-<courseId>`、左栏折叠 key `learn-nav-<courseId>`：**都在变更动作里同步写 ls**（挂载 effect 持久化在 StrictMode 双挂载下会用过期 state 覆盖记忆，已踩）；恢复时校验章节 / 课件 / 小节所属章仍存在，坏数据回落第一章。
 
 ## 待实现
 
 - ⬜ 题集三功能：练习（做题时自动生成）、错题（答错自动入）、收藏（手动）——表与交互待设计定稿；掌握度由自测结果驱动（不做间隔重复）。
 - ⬜ 课件 → 复习 MD 的转换链路（现在 MD 是现成资料，接库解析后由模型整编）。
 - ⬜ 课件 PDF 抽文字与图片（PyMuPDF，带页码出处），问答检索跨「章节资料 + 课件原文」。
-- ⬜ 对话多轮流式的思考过程展示（复用 AI 文书 ThoughtBlock）；对话可存为章节补充笔记。
+- ⬜ 对话存为章节补充笔记。（多轮流式思考过程展示已随 2026-11-21 对话 agent 化完成）

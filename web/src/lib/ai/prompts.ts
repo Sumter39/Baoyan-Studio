@@ -3,7 +3,7 @@
  * 各功能路由从这里渲染实际提示词（renderPrompt），AI 中心只读展示，不支持在线修改。
  * 文书生成的 system 组装层（对话规则/输出格式/排版/工具段）也定义在这里——路由与 AI 中心展示共用。
  */
-import { AI_TOOL_LABELS } from "@/lib/writer";
+import { AI_TOOL_LABELS } from "@/lib/ai/agent/types";
 
 export type AiPrompt = {
   id: string;

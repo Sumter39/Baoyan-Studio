@@ -370,6 +370,8 @@ model LearnCourse {
   chapters LearnChapter[]
   files    LearnFile[]
   messages LearnChatMessage[]
+  threads  LearnChatThread[]
+  versions LearnCourseVersion[]
 }
 
 /// 章节：严格按 MD 标题提取（## 一级章，###/#### 留在正文里渲染）
@@ -383,6 +385,67 @@ model LearnChapter {
   content  String      @default("")
 
   messages LearnChatMessage[]
+  threads  LearnChatThread[]
+}
+
+/// 课程 MD 版本链（版本图谱）：一门课一条链，跨对话/编辑共用；AI 改写 / 手动保存 / 恢复都记一版
+model LearnCourseVersion {
+  id        Int         @id @default(autoincrement())
+  courseId  Int
+  course    LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  /// init(初始种子) | generate(对话改写) | save(手动保存) | restore(恢复到此版)
+  action    String
+  /// full=整篇 md（种子/检查点）；patch=与父版的 unified diff（jsdiff hunks JSON）
+  kind      String      @default("full")
+  /// kind=full 时存 md 全文，kind=patch 时存增量 JSON
+  content   String
+  /// 链上父版本（顺序追加，恢复也顺延不开真实分支存储；分支语义由图谱按 action 推导）
+  parentId  Int?
+  /// generate 版关联的助手消息 id（悬停卡里取该轮用户指令）
+  messageId Int?
+  /// generate/restore 版的章标注（行上展示改的是哪章）
+  chapterHint String?
+  /// 该版 md 引用的插图名（小写 JSON 数组）：保存清理的 GC 依据，被历史引用的图不删盘
+  figureNames String    @default("[]")
+  words     Int         @default(0)
+  additions Int         @default(0)
+  deletions Int         @default(0)
+  createdAt DateTime    @default(now())
+
+  @@index([courseId, id])
+}
+
+/// 章节辅助对话线程：一章可有多条对话（历史对话），消息挂线程
+model LearnChatThread {
+  id        Int          @id @default(autoincrement())
+  courseId  Int
+  course    LearnCourse  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapterId Int
+  chapter   LearnChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  /// 首条用户消息截断自动生成；未发言时为「新对话」
+  title     String       @default("新对话")
+  /// 会话附件 JSON（与 StatementDoc.attachments 同形状）：本线程跨轮可见的附件存留
+  attachments String    @default("[]")
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  messages  LearnChatMessage[]
+}
+
+/// 章节辅助对话记录（挂在线程下；threadId 为空 = 历史存量，已回填）
+model LearnChatMessage {
+  id        Int              @id @default(autoincrement())
+  courseId  Int
+  course    LearnCourse      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapterId Int
+  chapter   LearnChapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  threadId  Int?
+  thread    LearnChatThread? @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role      String
+  content   String           @default("")
+  /// agent 对话扩展载荷：exec（执行记录）/ thoughtSegs（思考分段）/ prevChapterContent（编辑重发回退用的旧章节快照）
+  meta      Json?
+  createdAt DateTime         @default(now())
 }
 
 /// 课件与插图：kind = courseware(原始课件) | figure(复习 MD 引用的插图)
@@ -396,16 +459,4 @@ model LearnFile {
   storedPath String      @default("")
   kind       String      @default("courseware")
   createdAt  DateTime    @default(now())
-}
-
-/// 章节辅助对话记录（按章隔离）
-model LearnChatMessage {
-  id        Int          @id @default(autoincrement())
-  courseId  Int
-  course    LearnCourse  @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  chapterId Int
-  chapter   LearnChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  role      String
-  content   String       @default("")
-  createdAt DateTime     @default(now())
 }

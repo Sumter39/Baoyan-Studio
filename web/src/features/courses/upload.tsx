@@ -3,7 +3,7 @@
 import { BookOpen, Loader2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 /** 课程主页的「上传复习资料」入口：一个 .md 开课，随行的图片登记为 MD 插图 */

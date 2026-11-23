@@ -1,9 +1,11 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@plugin "@tailwindcss/typography";
 
 /* 工作区路径含中文时 Tailwind 的自动源检测会漏文件，显式声明扫描范围 */
 @source "../components";
+@source "../features";
 @source "../lib";
 @source "./";
 
@@ -691,39 +693,43 @@ body {
     cursor: col-resize;
     user-select: none;
   }
-  /* 内嵌附件芯片：随文本流动，可剪切/粘贴移动位置 */
-  .chip-token {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    max-width: 200px;
-    margin: 0 2px;
-    padding: 0 2px 0 6px;
-    border: 1px solid var(--color-border-subtle);
-    border-radius: 6px;
-    background: #f5f5f5;
-    font-size: 11px;
-    line-height: 20px;
-    color: #525252;
-    vertical-align: middle;
-  }
-  .chip-token-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .chip-token button {
-    flex: none;
-    padding: 0 3px;
-    color: #a3a3a3;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  .chip-token button:hover {
-    color: #404040;
-    background: #e5e5e5;
-  }
 
 }
 
+
+/* 课程左栏折叠：行内容错开淡入（C 方案）；高度过渡在 CollapsibleContent 上，最多叠 5 行 */
+[data-slot="collapsible-content"] > [data-slot="sidebar-group-content"] [data-slot="sidebar-menu"] > [data-slot="sidebar-menu-item"],
+[data-slot="collapsible-content"] > [data-slot="sidebar-menu-sub"] > [data-slot="sidebar-menu-sub-item"] {
+  transition: opacity 220ms ease;
+  transition-delay: calc((min(var(--stagger, 0), 4) + 1) * 40ms);
+}
+
+[data-slot="collapsible-content"][data-starting-style] > [data-slot="sidebar-group-content"] [data-slot="sidebar-menu"] > [data-slot="sidebar-menu-item"],
+[data-slot="collapsible-content"][data-ending-style] > [data-slot="sidebar-group-content"] [data-slot="sidebar-menu"] > [data-slot="sidebar-menu-item"],
+[data-slot="collapsible-content"][data-starting-style] > [data-slot="sidebar-menu-sub"] > [data-slot="sidebar-menu-sub-item"],
+[data-slot="collapsible-content"][data-ending-style] > [data-slot="sidebar-menu-sub"] > [data-slot="sidebar-menu-sub-item"] {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+
+/* Markdown 正文（课程 / 对话 / 文本预览共用）：块级骨架用 prose，公式仍由 KaTeX 渲染。
+   KaTeX 自带 1em 上下外边距且未进 Tailwind 图层，这里用 !important 收掉，改由 padding 控 20px 呼吸感。 */
+.md-prose .contains-task-list {
+  padding-left: 0;
+  list-style: none;
+}
+
+/* prose 默认给引用块加引号与斜体；VS Code 预览只有底色 + 左边线，这里关掉 */
+.md-prose blockquote {
+  font-style: normal !important;
+  font-weight: 400 !important;
+}
+.md-prose blockquote p:first-of-type::before,
+.md-prose blockquote p:last-of-type::after {
+  content: none !important;
+}
+
+/* 超宽公式按容器宽度等比缩小（--md-math-scale 由 MarkdownView 量宽后写入），避免滚动条或裁切 */
+.md-prose .katex-display > .katex {
+  font-size: calc(1.21em * var(--md-math-scale, 1)) !important;
+}

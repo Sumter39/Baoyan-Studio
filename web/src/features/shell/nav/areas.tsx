@@ -39,7 +39,7 @@ import {
   wrenchSwing,
 } from "@/components/icons";
 import {
-  IconBookFlip,
+  IconBooks,
   IconMsgs,
   IconStore,
   IconTrophy,
@@ -271,7 +271,7 @@ export function areaConfig(
                   items: learnCourses.map((c) => ({
                     name: c.name,
                     href: `/learn/${c.id}`,
-                    icon: IconBookFlip,
+                    icon: IconBooks,
                     activeOverride: false,
                   })),
                 },

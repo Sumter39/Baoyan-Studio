@@ -6,7 +6,19 @@ import { dataProfile } from "@/lib/data-profile";
 import { prisma } from "@/lib/prisma";
 
 const MAX_SIZE = 100 * 1024 * 1024;
-const COURSEWARE_EXTS = new Set(["pdf", "pptx"]);
+// 原始课件直接在前端打开，PDF 与两代 PowerPoint 格式都收
+const COURSEWARE_EXTS = new Set([
+  "pdf",
+  "pptx",
+  "pptm",
+  "ppsx",
+  "potx",
+  "ppsm",
+  "potm",
+  "pps",
+  "ppt",
+  "pot",
+]);
 
 const sanitizeDiskName = (name: string) =>
   name.replace(/[\\/:*?"<>|]/g, "_").trim().slice(0, 80) || "file";
@@ -37,7 +49,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   for (const f of files) {
     const ext = (/\.([a-z0-9]+)$/i.exec(f.name)?.[1] ?? "").toLowerCase();
     try {
-      if (!COURSEWARE_EXTS.has(ext)) throw new Error("只支持 PDF / PPTX");
+      if (!COURSEWARE_EXTS.has(ext)) throw new Error("只支持 PDF / PPT / PPTX");
       if (f.size > MAX_SIZE) throw new Error("超过 100MB");
       const buf = Buffer.from(await f.arrayBuffer());
       const diskName = `${Date.now()}_${sanitizeDiskName(f.name)}`;

@@ -881,6 +881,44 @@ export function IconMsgs({ className, "data-hovered": hovered }: P) {
 }
 
 /* 课程学习：常态两页摊开；每次悬停左页绕书脊向右翻一回，落定后仍是两页 */
+export function IconBooks({ className, "data-hovered": hovered }: P) {
+  const DURATION = 560;
+  const frame = (svg: SVGSVGElement, t: number) => {
+    const books = svg.querySelectorAll<SVGPathElement>("[data-book]");
+    const n = books.length;
+    books.forEach((book, i) => {
+      // DOM 从右到左，反转后最左的书先抬
+      const order = n - 1 - i;
+      const from = order * 0.09;
+      const local = segment(t, from, from + 0.55);
+      const lift = Math.sin(local * Math.PI) * -1.8;
+      book.style.transform = `translateY(${lift.toFixed(2)}px)`;
+    });
+  };
+  const reset = (svg: SVGSVGElement) => {
+    clearStyles(svg.querySelectorAll("[data-book]"), ["transform"]);
+  };
+  const svgRef = useIconAnimation(hovered, DURATION, frame, reset);
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      className={className ?? "size-5 text-content-default"}
+      style={overflowVisible}
+      ref={svgRef}
+    >
+      <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}>
+        <path data-book d="m16 6 4 14" />
+        <path data-book d="M12 6v14" />
+        <path data-book d="M8 8v12" />
+        <path data-book d="M4 4v16" />
+      </g>
+    </svg>
+  );
+}
+
+/* 课程入口：常态两页摊开；悬停左页绕书脊向右翻一回 */
 export function IconBookFlip({ className, "data-hovered": hovered }: P) {
   const DURATION = 600;
   const frame = (svg: SVGSVGElement, t: number) => {
