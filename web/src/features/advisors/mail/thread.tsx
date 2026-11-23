@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { FileTypeIcon } from "@/components/file-type-icon";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { OverflowTip } from "@/components/ui/overflow-tip";
 import { Avatar, Body, TIME_GAP_MIN, type Att, type MailMsg } from "@/components/mail-body";
 import type { AdvisorRow } from "@/lib/advisors";
 import { formatChatTime } from "@/lib/utils";
@@ -173,40 +175,45 @@ export function MailThread({
                             />
                           ) : null}
                           {atts.length > 0 ? (
-                            <div className="mt-1.5 flex flex-col gap-1">
-                              {atts.map((a, i) => (
-                                <div
-                                  key={i}
-                                  className={cn(
-                                    "flex items-center gap-1 rounded-md text-[11.5px] transition-opacity",
-                                    out ? "bg-white/70" : "bg-bg-muted",
-                                  )}
-                                >
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onPreviewAtt({ mailId: m.id, index: i, name: a.name, ext: a.ext, size: a.size });
-                                    }}
-                                    title="预览"
-                                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04]"
-                                  >
-                                    <FileTypeIcon ext={a.ext} size={13} className="shrink-0" />
-                                    <span className="max-w-[220px] truncate text-content-default">{a.name}</span>
-                                    <span className="shrink-0 text-[10px] text-content-muted">
-                                      {Math.max(1, Math.round(a.size / 1024))} KB
-                                    </span>
-                                  </button>
-                                  <a
-                                    href={`/api/mail/attachment?id=${m.id}&i=${i}&dl=1`}
-                                    onClick={(e) => e.stopPropagation()}
-                                    title="下载"
-                                    className="flex size-6 shrink-0 items-center justify-center rounded text-content-subtle transition-colors hover:bg-black/[0.06] hover:text-content-emphasis"
-                                  >
-                                    <Download size={11} />
-                                  </a>
-                                </div>
-                              ))}
-                            </div>
+                            <TooltipProvider>
+                              <div className="mt-1.5 flex flex-col gap-1">
+                                {atts.map((a, i) => (
+                                  <OverflowTip key={i} label={a.name} side="top" sideOffset={8}>
+                                    {(ref) => (
+                                      <div
+                                        className={cn(
+                                          "flex items-center gap-1 rounded-md text-[11.5px] transition-opacity",
+                                          out ? "bg-white/70" : "bg-bg-muted",
+                                        )}
+                                      >
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            onPreviewAtt({ mailId: m.id, index: i, name: a.name, ext: a.ext, size: a.size });
+                                          }}
+                                          aria-label="预览"
+                                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04]"
+                                        >
+                                          <FileTypeIcon ext={a.ext} size={13} className="shrink-0" />
+                                          <span ref={ref} className="max-w-[220px] truncate text-content-default">{a.name}</span>
+                                          <span className="shrink-0 text-[10px] text-content-muted">
+                                            {Math.max(1, Math.round(a.size / 1024))} KB
+                                          </span>
+                                        </button>
+                                        <a
+                                          href={`/api/mail/attachment?id=${m.id}&i=${i}&dl=1`}
+                                          onClick={(e) => e.stopPropagation()}
+                                          title="下载"
+                                          className="flex size-6 shrink-0 items-center justify-center rounded text-content-subtle transition-colors hover:bg-black/[0.06] hover:text-content-emphasis"
+                                        >
+                                          <Download size={11} />
+                                        </a>
+                                      </div>
+                                    )}
+                                  </OverflowTip>
+                                ))}
+                              </div>
+                            </TooltipProvider>
                           ) : null}
                         </div>
                       </div>

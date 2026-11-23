@@ -14,7 +14,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover } from "@/components/ui/popover";
 import { FileTypeIcon } from "@/components/file-type-icon";
 import { MaterialPicker } from "@/components/material-picker";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { OverflowTip } from "@/components/ui/overflow-tip";
 import { RichText } from "@/components/richtext";
 import { RichToolbar, useFormatToolbar } from "@/components/richtext/toolbar";
 import { docPlain, docWords, plainToDocHtml } from "@/lib/doc-html";
@@ -243,33 +244,36 @@ export function MailCompose({
         {pendingAtt.length ? (
           <div className="mt-1.5 flex flex-wrap gap-1">
             {pendingAtt.map((a) => (
-              <TooltipProvider key={a.key} delay={300}>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <span
-                        style={{ animation: a.error ? "att-shake 240ms ease-out, att-in 160ms ease-out" : "att-in 160ms ease-out" }}
-                        className={cn(
-                          "flex max-w-[240px] cursor-default items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
-                          a.error ? "border-red-200 bg-red-50 text-red-600" : "border-border-subtle bg-neutral-50 text-content-default",
-                        )}
-                      />
-                    }
-                  >
-                    <FileTypeIcon ext={a.name.includes(".") ? a.name.split(".").pop()! : ""} size={13} className="shrink-0" />
-                    <span className="truncate">{a.name}</span>
-                    <span className={cn("shrink-0", a.error ? "text-red-400" : "text-neutral-400")}>{fmtSize(a.size)}</span>
-                    {a.error ? <span className="shrink-0 text-red-500">{a.error}</span> : null}
-                    <button
-                      onClick={() => setPendingAtt(pendingAtt.filter((x) => x.key !== a.key))}
-                      title="移除"
-                      className="shrink-0 rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-700"
+              <TooltipProvider key={a.key}>
+                <OverflowTip
+                  label={a.error ?? a.name}
+                  side="top"
+                  sideOffset={8}
+                  className="py-1 leading-4"
+                  force={!!a.error}
+                >
+                  {(ref) => (
+                    <span
+                      style={{ animation: a.error ? "att-shake 240ms ease-out, att-in 160ms ease-out" : "att-in 160ms ease-out" }}
+                      className={cn(
+                        "flex max-w-[240px] cursor-default items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
+                        a.error ? "border-red-200 bg-red-50 text-red-600" : "border-border-subtle bg-neutral-50 text-content-default",
+                      )}
                     >
-                      <X size={10} />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top">{a.error ?? a.name}</TooltipContent>
-                </Tooltip>
+                      <FileTypeIcon ext={a.name.includes(".") ? a.name.split(".").pop()! : ""} size={13} className="shrink-0" />
+                      <span ref={ref} className="truncate">{a.name}</span>
+                      <span className={cn("shrink-0", a.error ? "text-red-400" : "text-neutral-400")}>{fmtSize(a.size)}</span>
+                      {a.error ? <span className="shrink-0 text-red-500">{a.error}</span> : null}
+                      <button
+                        onClick={() => setPendingAtt(pendingAtt.filter((x) => x.key !== a.key))}
+                        title="移除"
+                        className="shrink-0 rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-700"
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  )}
+                </OverflowTip>
               </TooltipProvider>
             ))}
           </div>
