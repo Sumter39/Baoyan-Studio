@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -15,7 +16,7 @@ export function Popover({
   summaryAriaLabel,
   panelClass,
   align = "right",
-  /** 面板弹出方向：bottom = 触发器下方（默认），top = 上方（贴底的撰写栏用） */
+  /** 面板弹出方向：bottom = 触发器下方（默认），top = 上方，right = 右侧首行中部对齐 */
   side = "bottom",
   portal = false,
   tail = false,
@@ -29,7 +30,7 @@ export function Popover({
   panelClass?: string;
   /** 面板贴哪一侧，默认右对齐 */
   align?: "left" | "right";
-  side?: "top" | "bottom";
+  side?: "top" | "bottom" | "right";
   /** 面板 portal 到 body：用于 overflow 会裁剪浮层的容器（如表格） */
   portal?: boolean;
   /** 面板带指向触发器的小尖角（仅 portal 生效） */
@@ -41,7 +42,8 @@ export function Popover({
     top: number;
     left: number;
     tailX: number;
-    placed: "top" | "bottom";
+    tailY: number;
+    placed: "top" | "bottom" | "right";
   } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -73,17 +75,33 @@ export function Popover({
       const h = panelRef.current?.offsetHeight ?? 120;
       let left = align === "right" ? r.right - w : r.left;
       left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-      let placed: "top" | "bottom" = side;
+      let placed: "top" | "bottom" | "right" = side === "right" ? "bottom" : side;
       let top = side === "top" ? r.top - h - 4 : r.bottom + 4;
-      if (side === "bottom" && top + h > window.innerHeight - 8) {
+      let tailX = Math.max(12, Math.min(r.left + r.width / 2 - left, w - 12));
+      let tailY = Math.max(12, Math.min(r.top + r.height / 2 - top, h - 12));
+      if (side === "right" && r.right + 4 + w <= window.innerWidth - 8) {
+        const panel = panelRef.current;
+        const panelTop = panel?.getBoundingClientRect().top ?? 0;
+        const firstItem = panel?.querySelector<HTMLElement>('[role="menuitem"], button');
+        const itemRect = firstItem?.getBoundingClientRect();
+        const firstItemCenter = itemRect ? itemRect.top - panelTop + itemRect.height / 2 : h / 2;
+        left = r.right + 4;
+        top = Math.max(8, Math.min(r.top + r.height / 2 - firstItemCenter, window.innerHeight - h - 8));
+        placed = "right";
+        tailX = 0;
+        tailY = Math.max(12, Math.min(r.top + r.height / 2 - top, h - 12));
+      } else if (placed === "bottom" && top + h > window.innerHeight - 8) {
         top = Math.max(8, r.top - h - 4);
         placed = "top";
-      } else if (side === "top" && top < 8) {
+        tailX = Math.max(12, Math.min(r.left + r.width / 2 - left, w - 12));
+        tailY = h - 12;
+      } else if (placed === "top" && top < 8) {
         top = Math.min(r.bottom + 4, window.innerHeight - h - 8);
         placed = "bottom";
+        tailX = Math.max(12, Math.min(r.left + r.width / 2 - left, w - 12));
+        tailY = 12;
       }
-      const tailX = Math.max(12, Math.min(r.left + r.width / 2 - left, w - 12));
-      setPos({ top, left, tailX, placed });
+      setPos({ top, left, tailX, tailY, placed });
     };
     update();
     const raf = requestAnimationFrame(update);
@@ -105,8 +123,12 @@ export function Popover({
               tail && pos ? "popconfirm-in" : ""
             } ${panelClass ?? ""}`
           : `absolute z-40 overflow-hidden rounded-lg border border-border-subtle bg-white p-1 shadow-[0_8px_24px_#00000014] ${
-              side === "top" ? "bottom-full mb-1" : "top-full mt-1"
-            } ${align === "left" ? "left-0" : "right-0"} ${panelClass ?? ""}`
+              side === "right"
+                ? "left-full top-1/2 ml-1 -translate-y-1/2"
+                : side === "top"
+                  ? "bottom-full mb-1"
+                  : "top-full mt-1"
+            } ${side === "right" ? "" : align === "left" ? "left-0" : "right-0"} ${panelClass ?? ""}`
       }
       style={
         portal
@@ -114,10 +136,11 @@ export function Popover({
               top: pos?.top ?? 0,
               left: pos?.left ?? 0,
               visibility: pos ? "visible" : "hidden",
-              transformOrigin:
-                tail && pos
-                  ? `${pos.tailX}px ${pos.placed === "bottom" ? "0" : "100%"}`
-                  : undefined,
+              transformOrigin: tail && pos
+                ? pos.placed === "right"
+                  ? `0px ${pos.tailY}px`
+                  : `${pos.tailX}px ${pos.placed === "bottom" ? "0" : "100%"}`
+                : undefined,
             }
           : undefined
       }
@@ -126,11 +149,15 @@ export function Popover({
         <span
           aria-hidden="true"
           className={`absolute size-2.5 rotate-45 bg-white border-border-subtle ${
-            pos.placed === "bottom" ? "border-l border-t" : "border-r border-b"
+            pos.placed === "right"
+              ? "border-l border-b"
+              : pos.placed === "bottom"
+                ? "border-l border-t"
+                : "border-r border-b"
           }`}
           style={{
-            left: pos.tailX - 5,
-            top: pos.placed === "bottom" ? -5 : undefined,
+            left: pos.placed === "right" ? -5 : pos.tailX - 5,
+            top: pos.placed === "right" ? pos.tailY - 5 : pos.placed === "bottom" ? -5 : undefined,
             bottom: pos.placed === "top" ? -5 : undefined,
           }}
         />
@@ -141,16 +168,17 @@ export function Popover({
 
   return (
     <div ref={ref} className="relative shrink-0">
-      <button
-        ref={triggerRef}
-        type="button"
-        title={title}
-        aria-label={summaryAriaLabel}
-        onClick={() => setOpen((v) => !v)}
-        className={summaryClass}
-      >
-        {summary}
-      </button>
+      <Tip label={title}>
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label={summaryAriaLabel}
+          onClick={() => setOpen((v) => !v)}
+          className={summaryClass}
+        >
+          {summary}
+        </button>
+      </Tip>
       {open ? (portal ? createPortal(panel, document.body) : panel) : null}
     </div>
   );

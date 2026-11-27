@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 type DragState = {
@@ -30,20 +30,30 @@ export function useCardDrag(opts: {
 }) {
   const { keys, axis = "y", onPersist } = opts;
   const names = keys;
+  const namesKey = names.join("\n");
+  const namesVersion = useMemo(() => Symbol(namesKey), [namesKey]);
   const namesRef = useRef(names);
-  namesRef.current = names;
-  namesRef.current = names;
   const persistRef = useRef(onPersist);
-  persistRef.current = onPersist;
+  const namesVersionRef = useRef(namesVersion);
 
-  // 拖拽产生的本地顺序；ref 镜像供 rAF 回调读取，避免闭包过期
-  const [order, setOrder] = useState<string[] | null>(null);
+  // 拖拽产生的本地顺序；keys 变化时由版本身份自然失效，rAF 回调仍从 ref 读最新值。
+  const [orderState, setOrderState] = useState<{ version: symbol; list: string[] | null }>({
+    version: namesVersion,
+    list: null,
+  });
+  const order = orderState.version === namesVersion ? orderState.list : null;
   const orderRef = useRef<string[] | null>(null);
+  useLayoutEffect(() => {
+    const changed = namesVersionRef.current !== namesVersion;
+    namesVersionRef.current = namesVersion;
+    namesRef.current = names;
+    persistRef.current = onPersist;
+    if (changed) orderRef.current = null;
+  }, [namesVersion, names, onPersist]);
   const applyOrder = (list: string[] | null) => {
     orderRef.current = list;
-    setOrder(list);
+    setOrderState({ version: namesVersionRef.current, list });
   };
-  useEffect(() => applyOrder(null), [names.join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ordered = order
     ? [...order.filter((k) => names.includes(k)), ...names.filter((k) => !order.includes(k))]
@@ -94,7 +104,7 @@ export function useCardDrag(opts: {
     const pm = posRef.current;
     if (!d || !pm) return;
     if (performance.now() - lastSwapAtRef.current < 220) return;
-    const list = orderRef.current ?? ordered;
+    const list = orderRef.current ?? namesRef.current;
     const from = list.indexOf(d.key);
     if (from === -1) return;
     let target: number | null = null;
@@ -225,8 +235,8 @@ export function useCardDrag(opts: {
     }
     setDragBoth(null);
     if (persist) {
-      const list = orderRef.current ?? ordered;
-      if (list.join("\n") !== names.join("\n")) persistRef.current(list);
+      const list = orderRef.current ?? namesRef.current;
+      if (list.join("\n") !== namesRef.current.join("\n")) persistRef.current(list);
     }
   }
 
@@ -314,8 +324,7 @@ export function useCardDrag(opts: {
       }
     }
     prevRectsRef.current = map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order, drag?.key]);
+  }, [order, drag]);
 
   const setCardEl = (key: string) => (el: HTMLElement | null) => {
     if (el) cardEls.current.set(key, el);

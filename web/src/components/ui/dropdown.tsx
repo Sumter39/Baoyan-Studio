@@ -1,6 +1,8 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -10,10 +12,9 @@ export type DropdownSection = { label: string; options: string[] };
 /** 级联里上一级未选时的死框：空置 + 虚线灰底，与可用的下拉框明显区分 */
 export function LockedSlot() {
   return (
-    <div
-      title="先选择上一级"
-      className="flex h-9 w-full cursor-not-allowed items-center rounded-md border border-dashed border-neutral-300 bg-neutral-100"
-    />
+    <Tip label="先选择上一级">
+      <div className="flex h-9 w-full cursor-not-allowed items-center rounded-md border border-dashed border-neutral-300 bg-neutral-100" />
+    </Tip>
   );
 }
 
@@ -25,31 +26,6 @@ const leafOf = (v: string) => (v.includes("/") ? v.slice(v.indexOf("/") + 1) : v
 
 /** 空字符串选项显示为「（无）」，点它即清空 */
 const labelOf = (v: string) => (v === "" ? "（无）" : v);
-
-/** 弹出面板的横向裁剪边界：最近 overflow 非 visible 的祖先（面板不许伸出它），没有就用视口 */
-const clipBounds = (el: HTMLElement) => {
-  let node = el.parentElement;
-  while (node && node !== document.body) {
-    if (getComputedStyle(node).overflowX !== "visible") {
-      const r = node.getBoundingClientRect();
-      return { left: r.left, right: r.right };
-    }
-    node = node.parentElement;
-  }
-  return { left: 0, right: window.innerWidth };
-};
-
-/** 悬停瞬间量文本是否被截断：截断才挂 title（TitleCards 悬浮卡监听到 title 才会出全文卡），
- *  完整可见的短值（如「3 分钟」）什么都不挂；顺带清掉上次转换残留的 data-tt 防残影 */
-function hoverClipTitle(e: { currentTarget: HTMLElement }, text: string, measure?: Element | null) {
-  const el = e.currentTarget;
-  const m = measure ?? el;
-  if (m.scrollWidth > m.clientWidth) el.setAttribute("title", text);
-  else {
-    el.removeAttribute("title");
-    delete el.dataset.tt;
-  }
-}
 
 /**
  * 应用统一下拉框：白底圆角 + 右侧箭头 + 悬浮选项面板（双击字段或点箭头展开）。
@@ -81,28 +57,23 @@ export function Dropdown({
   allowCustom?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [clipTip, setClipTip] = useState<{ id: string; label: string } | null>(null);
   const opts = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
   const [active, setActive] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  /** 扁平面板：翻向 + 收窄上限，按裁剪祖先量（面板不许伸出所在容器，视口只是兜底） */
-  const [fit, setFit] = useState<{ flip: boolean; maxW: number | null }>({ flip: false, maxW: null });
-  /** 级联：主列锚向 + 二级列侧向与收窄 */
-  const [casc, setCasc] = useState<{ anchor: "left" | "right"; subLeft: boolean; subMax: number | null; primaryMax: number | null }>({
-    anchor: "left",
-    subLeft: false,
-    subMax: null,
-    primaryMax: null,
-  });
   const ref = useRef<HTMLDivElement>(null);
   const subRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const cascadeRootRef = useRef<HTMLDivElement>(null);
   const cascade = Boolean(sections?.length);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (ref.current?.contains(target) || panelRef.current?.contains(target) || cascadeRootRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", onDoc);
@@ -113,102 +84,148 @@ export function Dropdown({
     };
   }, [open]);
 
-  // 展开时定位到当前值所在的一级分类；没有值时从一级重新选起
-  useEffect(() => {
-    if (!open) return;
+  // 展开瞬间定位到当前值所在的一级分类；没有值时从一级重新选起
+  const toggleOpen = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
     setQuery("");
     const idx = value.indexOf("/");
     const cat = idx > 0 ? value.slice(0, idx) : null;
     setActive(cat && sections?.some((s) => s.label === cat) ? cat : null);
-    // 只在展开瞬间定位，展开期间切换分类不被 value 拉回
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    setOpen(true);
+  };
 
   // 面板滚到当前选中项。带吸顶搜索框的扁平面板不能用 scrollIntoView——
   // 它会把选中项滚到吸顶搜索框底下被盖住（bug 来源），改用手动对齐：选中项顶到搜索框下方
   useEffect(() => {
     if (!open) return;
-    const panel = ref.current?.querySelector<HTMLElement>("[data-options-panel]");
-    const sel = ref.current?.querySelector<HTMLElement>('[data-selected="true"]');
-    if (!sel) return;
-    if (!panel) {
-      sel.scrollIntoView({ block: "nearest" });
-      return;
-    }
+    const panel = cascade ? subRef.current : panelRef.current;
+    const sel = panel?.querySelector<HTMLElement>('[data-selected="true"]');
+    if (!panel || !sel) return;
     const sticky = panel.querySelector<HTMLElement>("[data-sticky]");
     const stickyH = sticky ? sticky.offsetHeight : 0;
     const pr = panel.getBoundingClientRect();
     const sr = sel.getBoundingClientRect();
     if (sr.top >= pr.top + stickyH && sr.bottom <= pr.bottom) return;
     panel.scrollTop += sr.top - (pr.top + stickyH) - 4;
-  }, [open, active, value]);
+  }, [open, active, value, cascade]);
 
-  // 扁平面板展开后按裁剪祖先量一次（重开复位）：右侧放不下翻到左侧，两侧都放不下
-  // 就收窄到较宽一侧（选项截断，悬停 title 看全文）。搜索框焦点必须 preventScroll：
-  // autoFocus 会让浏览器横向滚动 overflow-hidden 的祖先容器去露出输入框，
-  // 整个容器内容随之左移被裁——是右栏整体错位的根源
+  // 面板 portal 到 body 后用 fixed 定位：只受视口约束，不再被卡片、抽屉或滚动容器裁剪。
   useLayoutEffect(() => {
-    if (!open || cascade) {
-      setFit({ flip: false, maxW: null });
-      return;
-    }
-    const el = panelRef.current;
-    const root = ref.current;
-    if (!el || !root) return;
-    const trig = root.getBoundingClientRect();
-    const clip = clipBounds(el);
-    const w = el.getBoundingClientRect().width;
-    const roomR = clip.right - 8 - trig.left;
-    const roomL = trig.right - 8 - clip.left;
-    if (w <= roomR) setFit({ flip: false, maxW: null });
-    else if (w <= roomL) setFit({ flip: true, maxW: null });
-    else setFit({ flip: roomL > roomR, maxW: Math.max(roomL, roomR) });
-    el.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    if (!open || cascade) return;
+    const panel = panelRef.current;
+    const trigger = ref.current;
+    if (!panel || !trigger) return;
+    const update = () => {
+      const rect = trigger.getBoundingClientRect();
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      const edge = 8;
+      const gap = 4;
+      panel.style.minWidth = `${Math.min(rect.width, viewportW - edge * 2)}px`;
+      panel.style.maxWidth = `${Math.min(440, viewportW - edge * 2)}px`;
+      const width = panel.offsetWidth;
+      let left = rect.left;
+      if (left + width > viewportW - edge) left = rect.right - width;
+      left = Math.max(edge, Math.min(left, viewportW - width - edge));
+      const roomBelow = viewportH - edge - (rect.bottom + gap);
+      const roomAbove = rect.top - gap - edge;
+      const placeTop = panel.offsetHeight > roomBelow && roomAbove > roomBelow;
+      const room = placeTop ? roomAbove : roomBelow;
+      panel.style.maxHeight = `${Math.max(0, Math.min(240, room))}px`;
+      const height = panel.offsetHeight;
+      let top = placeTop ? rect.top - height - gap : rect.bottom + gap;
+      top = Math.max(edge, Math.min(top, viewportH - height - edge));
+      panel.style.top = `${top}px`;
+      panel.style.left = `${left}px`;
+      const input = panel.querySelector<HTMLInputElement>("input");
+      if (input && document.activeElement !== input) input.focus({ preventScroll: true });
+    };
+    update();
+    const raf = requestAnimationFrame(update);
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [open, cascade, query]);
 
-  // 级联同款治理：主列右侧放不下先锚到触发框右侧；二级列在主列右侧放不下时
-  // 翻到主列左侧，两侧都放不下按较宽一侧收窄。主列位置在二级列展开后不动
+  // 级联面板同样 portal：主列先按视口翻向，二级列优先放右侧，空间不足再翻到主列左侧。
   useLayoutEffect(() => {
-    if (!open || !cascade) {
-      setCasc({ anchor: "left", subLeft: false, subMax: null, primaryMax: null });
-      return;
-    }
-    const root = ref.current;
+    if (!open || !cascade) return;
+    const root = cascadeRootRef.current;
     const primary = primaryRef.current;
-    if (!root || !primary) return;
-    const sub = active ? subRef.current : null;
-    const trig = root.getBoundingClientRect();
-    const clip = clipBounds(primary);
-    const p = primary.getBoundingClientRect().width;
-    const s = sub ? sub.getBoundingClientRect().width : 0;
-    const roomR = clip.right - 8 - trig.left;
-    const roomL = trig.right - 8 - clip.left;
-    let anchor: "left" | "right" = "left";
-    let primaryMax: number | null = null;
-    if (p > roomR) {
-      anchor = "right";
-      if (p > roomL) primaryMax = Math.max(120, roomL);
-    }
-    const primaryLeft = anchor === "left" ? trig.left : trig.right - p;
-    const primaryRight = primaryLeft + p;
-    const roomSubR = clip.right - 8 - (primaryRight + 4);
-    const roomSubL = primaryLeft - 4 - 8 - clip.left;
-    let subLeft = false;
-    let subMax: number | null = null;
-    if (sub && s > roomSubR) {
-      if (s <= roomSubL) {
-        subLeft = true;
-      } else if (roomSubL >= roomSubR) {
-        subLeft = true;
-        subMax = Math.max(120, roomSubL);
-      } else {
-        subMax = Math.max(120, roomSubR);
+    const trigger = ref.current;
+    if (!root || !primary || !trigger) return;
+    const update = () => {
+      const rect = trigger.getBoundingClientRect();
+      const sub = active ? subRef.current : null;
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      const edge = 8;
+      const gap = 4;
+      primary.style.maxWidth = "";
+      primary.style.maxHeight = "";
+      if (sub) {
+        sub.classList.remove("absolute", "right-full", "top-0", "mr-1");
+        sub.classList.add("ml-1");
+        sub.style.maxWidth = "";
+        sub.style.maxHeight = "";
       }
-    }
-    setCasc({ anchor, subLeft, subMax, primaryMax });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, active]);
+      let primaryWidth = primary.offsetWidth;
+      let left = rect.left;
+      const roomRight = viewportW - edge - rect.left;
+      const roomLeft = rect.right - edge;
+      if (primaryWidth > roomRight) {
+        left = rect.right - primaryWidth;
+        if (primaryWidth > roomLeft) {
+          primary.style.maxWidth = `${Math.max(120, roomLeft)}px`;
+          primaryWidth = primary.offsetWidth;
+          left = rect.right - primaryWidth;
+        }
+      }
+      left = Math.max(edge, Math.min(left, viewportW - primaryWidth - edge));
+      if (sub) {
+        const subWidth = sub.offsetWidth;
+        const roomSubRight = viewportW - edge - (left + primaryWidth + gap);
+        const roomSubLeft = left - gap - edge;
+        if (subWidth > roomSubRight) {
+          const useLeft = roomSubLeft >= roomSubRight;
+          const room = useLeft ? roomSubLeft : roomSubRight;
+          if (useLeft) {
+            sub.classList.remove("ml-1");
+            sub.classList.add("absolute", "right-full", "top-0", "mr-1");
+          }
+          if (subWidth > room) sub.style.maxWidth = `${Math.max(120, room)}px`;
+        }
+      }
+      const roomBelow = viewportH - edge - (rect.bottom + gap);
+      const roomAbove = rect.top - gap - edge;
+      const placeTop = root.offsetHeight > roomBelow && roomAbove > roomBelow;
+      const room = placeTop ? roomAbove : roomBelow;
+      const maxHeight = Math.max(0, Math.min(240, room));
+      primary.style.maxHeight = `${maxHeight}px`;
+      if (sub) sub.style.maxHeight = `${maxHeight}px`;
+      const height = root.offsetHeight;
+      let top = placeTop ? rect.top - height - gap : rect.bottom + gap;
+      top = Math.max(edge, Math.min(top, viewportH - height - edge));
+      root.style.top = `${top}px`;
+      root.style.left = `${left}px`;
+    };
+    update();
+    const raf = requestAnimationFrame(update);
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [open, cascade, active]);
 
   // 选中值完整显示「一级/末级」，与「对应奖励」的 奖励库/名称 保持同一种写法；
   // 二级面板内部只显示末级（分类已在上一级选过）
@@ -256,126 +273,124 @@ export function Dropdown({
     if (!p) return;
     clearTimeout(p.timer);
     if (!p.longPressed && Math.hypot(e.clientX - p.x, e.clientY - p.y) <= 6) {
-      setOpen((o) => !o);
+      toggleOpen();
     }
+  };
+
+  const showClipTip = (id: string, label: string, measure: Element | null) => {
+    setClipTip(measure && measure.scrollWidth > measure.clientWidth ? { id, label } : null);
   };
 
   return (
     <div ref={ref} className="relative min-w-0 flex-1">
-      <div
-        className={cn(
-          "flex h-9 w-full items-center justify-between gap-1 rounded-md border bg-white px-2 text-[13px]",
-          invalid && !disabled ? "border-red-400" : "border-border-subtle",
-          disabled
-            ? "cursor-not-allowed bg-neutral-50 text-neutral-400"
-            : "cursor-pointer text-content-default",
-        )}
-        // 闭合框截断时悬停看全文（键控选项显示的是 label 而非裸 id）；完整可见的短值全程无悬浮框
-        onPointerEnter={(e) => hoverClipTitle(e, text, valueTextRef.current)}
-        onPointerDown={startPress}
-        onPointerMove={movePress}
-        onPointerUp={endPress}
-        // 外层若是 <label>（如筛选器的「标签+下拉」），点框内非交互文字时浏览器会把激活
-        // 转发给 label 里第一个可交互后代（右侧箭头按钮），转发来的 click 与 pointerup 的
-        // 开合相抵（一开一关等于没开）——在冒泡处取消这次转发的默认行为
-        onClick={(e) => e.preventDefault()}
-      >
-        <span
-          ref={valueTextRef}
-          className={cn("min-w-0 truncate select-text", !text && "text-neutral-400")}
-        >
-          {text || placeholder}
-        </span>
-        <button
-          type="button"
-          disabled={disabled}
-          onPointerDown={(e) => e.stopPropagation()}
-          onPointerUp={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen((o) => !o);
-          }}
-          className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700"
-          tabIndex={-1}
-        >
-          <ChevronDown size={13} className={open ? "rotate-180 transition-transform" : "transition-transform"} />
-        </button>
-      </div>
-
-      {open && cascade ? (
+      <Tip label={clipTip?.id === "value" ? clipTip.label : null}>
         <div
           className={cn(
-            "absolute top-full z-50 mt-1 flex items-start",
-            casc.anchor === "right" ? "right-0" : "left-0",
+            "flex h-9 w-full items-center justify-between gap-1 rounded-md border bg-white px-2 text-[13px]",
+            invalid && !disabled ? "border-red-400" : "border-border-subtle",
+            disabled ? "cursor-not-allowed bg-neutral-50 text-neutral-400" : "cursor-pointer text-content-default",
           )}
+          // 闭合框截断时悬停看全文（键控选项显示的是 label 而非裸 id）；完整可见的短值全程无悬浮框
+          onPointerEnter={() => showClipTip("value", text, valueTextRef.current)}
+          onPointerDown={startPress}
+          onPointerMove={movePress}
+          onPointerUp={endPress}
+          // 外层若是 <label>（如筛选器的「标签+下拉」），点框内非交互文字时浏览器会把激活
+          // 转发给 label 里第一个可交互后代（右侧箭头按钮），转发来的 click 与 pointerup 的
+          // 开合相抵（一开一关等于没开）——在冒泡处取消这次转发的默认行为
+          onClick={(e) => e.preventDefault()}
+        >
+          <span ref={valueTextRef} className={cn("min-w-0 truncate select-text", !text && "text-neutral-400")}>
+            {text || placeholder}
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleOpen();
+            }}
+            className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700"
+            tabIndex={-1}
+          >
+            <ChevronDown size={13} className={open ? "rotate-180 transition-transform" : "transition-transform"} />
+          </button>
+        </div>
+      </Tip>
+
+      {open && cascade ? createPortal(
+        <div
+          ref={cascadeRootRef}
+          className="fixed z-[80] flex items-start"
         >
           <div
             ref={primaryRef}
-            style={casc.primaryMax !== null ? { maxWidth: casc.primaryMax } : undefined}
             className="max-h-60 w-max min-w-[168px] overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white py-1 shadow-lg"
           >
             {sections!.map((sec) => (
-              <button
-                key={sec.label}
-                type="button"
-                onPointerEnter={(e) => hoverClipTitle(e, sec.label, e.currentTarget.firstElementChild)}
-                onClick={() => setActive((a) => (a === sec.label ? null : sec.label))}
-                className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-4 px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-neutral-100",
-                  active === sec.label ? "bg-neutral-50 font-medium text-content-emphasis" : "text-content-default",
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">{sec.label}</span>
-                <ChevronRight
-                  size={12}
+              <Tip key={sec.label} label={clipTip?.id === `section:${sec.label}` ? clipTip.label : null}>
+                <button
+                  key={sec.label}
+                  type="button"
+                  onPointerEnter={(e) =>
+                    showClipTip(`section:${sec.label}`, sec.label, e.currentTarget.firstElementChild)
+                  }
+                  onClick={() => setActive((a) => (a === sec.label ? null : sec.label))}
                   className={cn(
-                    "shrink-0 text-neutral-400 transition-transform",
-                    active === sec.label && "translate-x-0.5 text-neutral-600",
+                    "flex w-full cursor-pointer items-center justify-between gap-4 px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-neutral-100",
+                    active === sec.label ? "bg-neutral-50 font-medium text-content-emphasis" : "text-content-default",
                   )}
-                />
-              </button>
+                >
+                  <span className="min-w-0 flex-1 truncate">{sec.label}</span>
+                  <ChevronRight
+                    size={12}
+                    className={cn(
+                      "shrink-0 text-neutral-400 transition-transform",
+                      active === sec.label && "translate-x-0.5 text-neutral-600",
+                    )}
+                  />
+                </button>
+              </Tip>
             ))}
           </div>
           {active ? (
             <div
               ref={subRef}
-              style={casc.subMax !== null ? { maxWidth: casc.subMax } : undefined}
-              className={cn(
-                "max-h-60 w-64 overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white py-1 shadow-lg",
-                casc.subLeft ? "absolute right-full top-0 mr-1" : "ml-1",
-              )}
+              className="ml-1 max-h-60 w-64 overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white py-1 shadow-lg"
             >
               {(sections!.find((s) => s.label === active)?.options ?? []).map((o) => (
-                <button
-                  key={o}
-                  type="button"
-                  onPointerEnter={(e) => hoverClipTitle(e, o)}
-                  data-selected={o === value}
-                  onClick={() => {
-                    onChange(o);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "block w-full cursor-pointer truncate px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-neutral-100",
-                    o === value ? "bg-blue-50 text-blue-700" : "text-content-default",
-                  )}
-                >
-                  {leafOf(o)}
-                </button>
+                <Tip key={o} label={clipTip?.id === `sub:${o}` ? clipTip.label : null}>
+                  <button
+                    key={o}
+                    type="button"
+                    onPointerEnter={(e) => showClipTip(`sub:${o}`, o, e.currentTarget)}
+                    data-selected={o === value}
+                    onClick={() => {
+                      onChange(o);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      "block w-full cursor-pointer truncate px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-neutral-100",
+                      o === value ? "bg-blue-50 text-blue-700" : "text-content-default",
+                    )}
+                  >
+                    {leafOf(o)}
+                  </button>
+                </Tip>
               ))}
             </div>
           ) : null}
-        </div>
-      ) : open ? (
+        </div>,
+        document.body,
+      ) : open ? createPortal(
         <div
           ref={panelRef}
           data-options-panel
-          style={fit.maxW !== null ? { maxWidth: fit.maxW } : undefined}
           className={cn(
-            // 内容比触发框宽时面板随之加宽（上限 440px）；越界方向与收窄按裁剪祖先量
-            // （见 fit 的 layout effect），min-w-full 保证短选项时面板仍占满触发框
-            "absolute top-full z-50 mt-1 max-h-60 w-max min-w-full max-w-[440px] overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white shadow-lg",
-            fit.flip ? "right-0" : "left-0",
+            // 内容比触发框宽时面板随之加宽（上限 440px）；最小宽度对齐触发框，越界按视口翻向与收窄
+            "fixed z-[80] max-h-60 w-max max-w-[440px] overflow-y-auto scroll-inset-y rounded-md border border-border-subtle bg-white shadow-lg",
             // 可搜索面板不留顶部内边距：sticky 元素被限制在容器内容区内，
             // 若有 padding-top，滚动时选项会从边框与搜索框之间的缝隙里露出来
             searchable ? "pb-1" : "py-1",
@@ -394,22 +409,28 @@ export function Dropdown({
           {opts
             .filter((o) => !query || o.label.toLowerCase().includes(query.toLowerCase()))
             .map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                onPointerEnter={(e) => hoverClipTitle(e, o.label)}
-                onClick={() => {
-                  onChange(o.value);
-                  setOpen(false);
-                }}
-                data-selected={o.value === value}
-                className={cn(
-                  "block w-full cursor-pointer truncate px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-neutral-100",
-                  o.value === value ? "bg-blue-50 text-blue-700" : o.value === "" ? "text-neutral-400" : "text-content-default",
-                )}
-              >
-                {o.label === "" ? labelOf("") : o.label}
-              </button>
+              <Tip key={o.value} label={clipTip?.id === `option:${o.value}` ? clipTip.label : null}>
+                <button
+                  key={o.value}
+                  type="button"
+                  onPointerEnter={(e) => showClipTip(`option:${o.value}`, o.label, e.currentTarget)}
+                  onClick={() => {
+                    onChange(o.value);
+                    setOpen(false);
+                  }}
+                  data-selected={o.value === value}
+                  className={cn(
+                    "block w-full cursor-pointer truncate px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-neutral-100",
+                    o.value === value
+                      ? "bg-blue-50 text-blue-700"
+                      : o.value === ""
+                        ? "text-neutral-400"
+                        : "text-content-default",
+                  )}
+                >
+                  {o.label === "" ? labelOf("") : o.label}
+                </button>
+              </Tip>
             ))}
           {allowCustom && query.trim() && !opts.some((o) => o.value === query.trim()) ? (
             <button
@@ -428,7 +449,8 @@ export function Dropdown({
           !opts.some((o) => !query || o.label.toLowerCase().includes(query.toLowerCase())) ? (
             <p className="px-2.5 py-1.5 text-[12px] text-neutral-400">没有匹配的选项</p>
           ) : null}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   );

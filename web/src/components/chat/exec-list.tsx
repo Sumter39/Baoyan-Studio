@@ -34,41 +34,47 @@ export function ExecList({ entries, live = false }: { entries: ExecEntry[]; live
       </button>
       {open ? (
         <div className="ml-2 flex flex-col gap-px border-l border-neutral-200 pb-1.5 pl-3">
-          {toolEntries.map((e, i) => (
-            <div key={i} className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] hover:bg-black/[0.03]">
-              {e.kind === "ask" ? (
-                <MessageCircleQuestion size={12} className="shrink-0 text-neutral-400" />
-              ) : isArtifactLabel(e.label) ? (
-                <PencilLine size={12} className="shrink-0 text-neutral-400" />
-              ) : (
-                <Search size={12} className="shrink-0 text-neutral-400" />
-              )}
-              {e.kind === "tool" ? <span className="w-14 shrink-0 text-neutral-700">{e.label}</span> : null}
-              {e.detail && !isArtifactLabel(e.label) ? (
-                <span className="min-w-0 truncate text-neutral-400">{e.kind === "ask" ? `「${e.detail}」` : e.detail}</span>
-              ) : null}
-              {e.out ? (
-                <span
-                  className={cn(
-                    "ml-auto flex-none",
-                    e.tone === "ok" && "text-emerald-600",
-                    e.tone === "fail" && "text-red-500",
-                    e.tone === "ask" && "text-blue-600",
-                    !e.tone && "text-neutral-400",
-                  )}
-                >
-                  {e.out}
-                </span>
-              ) : (
-                <span className="ml-auto flex-none text-neutral-300">进行中…</span>
-              )}
-              {e.at ? (
-                <span className="shrink-0 tabular-nums text-neutral-400/60">
-                  {new Date(e.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}
-                </span>
-              ) : null}
-            </div>
-          ))}
+          {toolEntries.map((e, i) => {
+            // 旧出题记录把结果存成了返回文案的字符数（如「7」），不是题量；历史消息按成功话术展示
+            const legacyQuizOut =
+              e.label === AI_TOOL_LABELS.generate_quiz_questions && /^\d+$/.test(e.out ?? "");
+            const out = legacyQuizOut ? "已生成" : e.out;
+            return (
+              <div key={i} className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] hover:bg-black/[0.03]">
+                {e.kind === "ask" ? (
+                  <MessageCircleQuestion size={12} className="shrink-0 text-neutral-400" />
+                ) : isArtifactLabel(e.label) ? (
+                  <PencilLine size={12} className="shrink-0 text-neutral-400" />
+                ) : (
+                  <Search size={12} className="shrink-0 text-neutral-400" />
+                )}
+                {e.kind === "tool" ? <span className="w-20 shrink-0 text-neutral-700">{e.label}</span> : null}
+                {e.detail && !isArtifactLabel(e.label) ? (
+                  <span className="min-w-0 truncate text-neutral-400">{e.kind === "ask" ? `「${e.detail}」` : e.detail}</span>
+                ) : null}
+                {out ? (
+                  <span
+                    className={cn(
+                      "ml-auto flex-none",
+                      e.tone === "ok" && "text-emerald-600",
+                      e.tone === "fail" && "text-red-500",
+                      e.tone === "ask" && "text-blue-600",
+                      !e.tone && "text-neutral-400",
+                    )}
+                  >
+                    {out}
+                  </span>
+                ) : (
+                  <span className="ml-auto flex-none text-neutral-300">进行中…</span>
+                )}
+                {e.at ? (
+                  <span className="shrink-0 tabular-nums text-neutral-400/60">
+                    {new Date(e.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </div>

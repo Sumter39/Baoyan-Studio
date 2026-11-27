@@ -15,9 +15,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 export type TipSide = "top" | "right" | "bottom" | "left";
 
-/** 浅色浮卡：和课程左栏同一套材质；group 供尖角按 data-side 自适应 */
-const lightTip =
-  "group relative max-w-[280px] rounded-lg border border-neutral-150 bg-white px-2.5 py-1.5 text-xs font-medium leading-5 text-[#404040] shadow-[0_4px_16px_rgba(0,0,0,0.08)]";
 /** 只保留淡入 + 缩放；横向/纵向滑入会在贴边场景压到分割线 */
 const lightTipStyle = {
   "--tw-enter-translate-x": "0px",
@@ -96,7 +93,7 @@ export function LightTipContent({
       side={side}
       sideOffset={sideOffset}
       showArrow={false}
-      className={cn(lightTip, className)}
+      className={className}
       style={maxWidth ? { ...lightTipStyle, maxWidth } : lightTipStyle}
       {...props}
     >
@@ -189,13 +186,7 @@ export function OverflowTip({
   return (
     <Tooltip>
       <TooltipTrigger render={trigger} />
-      <LightTipContent
-        side={side}
-        sideOffset={sideOffset}
-        caret={caret}
-        maxWidth={maxWidth}
-        className={className}
-      >
+      <LightTipContent side={side} sideOffset={sideOffset} caret={caret} maxWidth={maxWidth} className={className}>
         {label}
       </LightTipContent>
     </Tooltip>

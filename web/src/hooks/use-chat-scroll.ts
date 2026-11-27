@@ -48,8 +48,8 @@ export function useChatScroll({ scrollKey, active }: { scrollKey?: string | null
     progTopRef.current = el.scrollTop;
     lastStateRef.current = { scrollTop: el.scrollTop, wasPinnedToBottom: true };
   }, []);
-  // 挂载/换 key：每 key 恢复一次——无记忆或上次贴底 → 默认最下面；否则待内容渲染完恢复原位。
-  // 每渲染检查（无依赖数组）：scrollKey 与内容可能同批 commit，有依赖数组会漏掉恢复时机
+  // 挂载/换 key：每 key 恢复一次——无记忆或上次贴底 → 默认最下面；否则待内容激活后恢复原位。
+  // scrollKey 与内容可能同批 commit，active 随之从 false 变 true，布局阶段完成恢复。
   useLayoutEffect(() => {
     if (restoredKeyRef.current !== scrollKey) {
       restoredKeyRef.current = scrollKey;
@@ -70,7 +70,7 @@ export function useChatScroll({ scrollKey, active }: { scrollKey?: string | null
       followRef.current = false;
       setJumpable(true);
     }
-  });
+  }, [scrollKey, active, stickBottom]);
   // 内容尺寸变化（流式增量、折叠展开）：跟随中则贴底；脱离时不打扰（ZCode stick-to-bottom 的 resize 通道）
   useEffect(() => {
     const content = contentRef.current;

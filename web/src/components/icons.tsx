@@ -64,8 +64,13 @@ function useIconAnimation(
   const svgRef = useRef<SVGSVGElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const latest = useRef({ duration, frame, reset });
-  latest.current = { duration, frame, reset };
   const prevHovered = useRef(hovered);
+
+  // 动画回调经 ref 读取最新配置；提交后更新，避免 render 期间写 ref。
+  // 与 hovered 触发动效分开，调用方重渲染不会打断正在播放的动画。
+  useEffect(() => {
+    latest.current = { duration, frame, reset };
+  }, [duration, frame, reset]);
 
   useEffect(() => {
     const was = prevHovered.current;

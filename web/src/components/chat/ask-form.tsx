@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -57,7 +58,9 @@ export function AskPendingForm({
   const pick = (v: string) => {
     const cur = answersRef.current[curIdx];
     if (q.multiSelect) {
-      setAnswer(curIdx, { selected: cur.selected.includes(v) ? cur.selected.filter((x) => x !== v) : [...cur.selected, v] });
+      setAnswer(curIdx, {
+        selected: cur.selected.includes(v) ? cur.selected.filter((x) => x !== v) : [...cur.selected, v],
+      });
     } else {
       setAnswer(curIdx, { selected: [v] });
       if (!last) goto(curIdx + 1);
@@ -105,16 +108,17 @@ export function AskPendingForm({
             <span className="min-w-[3.5rem] text-center text-[13px] tabular-nums text-neutral-500">
               {curIdx + 1} / {questions.length}
             </span>
-            <button
-              type="button"
-              onClick={() => goto(curIdx + 1)}
-              disabled={last || !hasInput(curIdx)}
-              title={!hasInput(curIdx) ? "先作答当前题（选择或输入，空格也算）" : undefined}
-              aria-label="下一题"
-              className="flex size-6 cursor-pointer items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 disabled:pointer-events-none disabled:text-neutral-300"
-            >
-              <ChevronRight size={14} />
-            </button>
+            <Tip label={!hasInput(curIdx) ? "先作答当前题（选择或输入，空格也算）" : undefined}>
+              <button
+                type="button"
+                onClick={() => goto(curIdx + 1)}
+                disabled={last || !hasInput(curIdx)}
+                aria-label="下一题"
+                className="flex size-6 cursor-pointer items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 disabled:pointer-events-none disabled:text-neutral-300"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </Tip>
           </span>
         </div>
         {/* 编号选项行 + 编号自定义回答行 */}
@@ -149,7 +153,14 @@ export function AskPendingForm({
                 ) : (
                   <span className="w-5 shrink-0 text-[14px] font-medium text-neutral-400">{n + 1}.</span>
                 )}
-                <span className={cn("min-w-0 flex-1 font-medium leading-normal", selected ? "text-neutral-900" : "text-neutral-800")}>{o}</span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 font-medium leading-normal",
+                    selected ? "text-neutral-900" : "text-neutral-800",
+                  )}
+                >
+                  {o}
+                </span>
               </button>
             );
           })}
@@ -166,7 +177,9 @@ export function AskPendingForm({
             {q.multiSelect ? (
               <span className="w-5 shrink-0" />
             ) : (
-              <span className="mt-px w-5 shrink-0 text-[14px] font-medium leading-normal text-neutral-400">{q.options.length + 1}.</span>
+              <span className="mt-px w-5 shrink-0 text-[14px] font-medium leading-normal text-neutral-400">
+                {q.options.length + 1}.
+              </span>
             )}
             <textarea
               ref={(el) => {
@@ -193,15 +206,16 @@ export function AskPendingForm({
         </div>
         {/* 底部：提交 = 全部题作答后可点（不允许放弃挂起的询问） */}
         <div className="flex items-center justify-end border-t border-neutral-100 px-4 py-2.5">
-          <button
-            type="button"
-            onClick={submit}
-            disabled={!allAnswered}
-            title={!allAnswered ? "还有未作答的问题（每题需选择或输入，空格也算）" : undefined}
-            className="cursor-pointer rounded-lg bg-neutral-900 px-3.5 py-1.5 text-[13px] font-medium text-white transition-colors hover:bg-neutral-700 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-neutral-300"
-          >
-            提交
-          </button>
+          <Tip label={!allAnswered ? "还有未作答的问题（每题需选择或输入，空格也算）" : undefined}>
+            <button
+              type="button"
+              onClick={submit}
+              disabled={!allAnswered}
+              className="cursor-pointer rounded-lg bg-neutral-900 px-3.5 py-1.5 text-[13px] font-medium text-white transition-colors hover:bg-neutral-700 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-neutral-300"
+            >
+              提交
+            </button>
+          </Tip>
         </div>
       </div>
     </div>

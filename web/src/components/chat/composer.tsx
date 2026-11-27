@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { type ReactNode, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Loader2, Paperclip, Quote, Send, Square, X } from "lucide-react";
 import { AttDocCard, AttImageThumb } from "@/components/chat/att-cards";
@@ -22,9 +23,7 @@ export type ComposerHandle = {
 };
 
 /** 卡片解析指示：插入后由组件后台调 /api/ai/extract（只解析不落库），转完卡片才算加好 */
-export type CardExtract =
-  | { kind: "file"; file: File }
-  | { kind: "id"; source: "material" | "courseware"; id: number };
+export type CardExtract = { kind: "file"; file: File } | { kind: "id"; source: "material" | "courseware"; id: number };
 
 /** 指令卡：文件卡（材料库/课件/本地上传，带 id 进 attachments 载荷）与图片卡（chat-tmp 资产随请求带给模型） */
 export type ComposerCard = {
@@ -172,11 +171,22 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           body: JSON.stringify({ source: extract.source, id: extract.id }),
         });
       }
-      const data = (await res.json().catch(() => null)) as
-        | { ok?: boolean; text?: string; truncated?: boolean; empty?: boolean; key?: string; error?: string }
-        | null;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        text?: string;
+        truncated?: boolean;
+        empty?: boolean;
+        key?: string;
+        error?: string;
+      } | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "附件解析失败");
-      patchCard(uid, { parsing: false, failed: false, text: data.text ?? "", empty: data.empty === true, key: data.key });
+      patchCard(uid, {
+        parsing: false,
+        failed: false,
+        text: data.text ?? "",
+        empty: data.empty === true,
+        key: data.key,
+      });
       if (data.empty) toast.error(`「${name}」提取不到文字（可能是扫描件），将按文件名引用`);
     } catch (e) {
       patchCard(uid, { parsing: false, failed: true });
@@ -190,9 +200,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/ai/asset", { method: "POST", body: fd });
-      const data = (await res.json().catch(() => null)) as
-        | { ok?: boolean; path?: string; url?: string; key?: string; dataUrl?: string; error?: string }
-        | null;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        path?: string;
+        url?: string;
+        key?: string;
+        dataUrl?: string;
+        error?: string;
+      } | null;
       if (!res.ok || !data?.ok || !data.path || !data.key) throw new Error(data?.error ?? "图片上传失败");
       patchCard(uid, { parsing: false, failed: false, assetPath: data.path, key: data.key, dataUrl: data.dataUrl });
     } catch (e) {
@@ -270,7 +285,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
   /** 收下粘贴/拖入的图片：先传 /api/ai/asset 落 chat-tmp 压缩资产再进图卡（拒收格式 toast，同图去重） */
   const acceptImages = (list: File[]) => {
-    const imgs = list.filter((f) => f.type.startsWith("image/") || IMAGE_EXTS.has((f.name.split(".").pop() ?? "").toLowerCase()));
+    const imgs = list.filter(
+      (f) => f.type.startsWith("image/") || IMAGE_EXTS.has((f.name.split(".").pop() ?? "").toLowerCase()),
+    );
     if (!imgs.length) return;
     for (const f of imgs) {
       const ext = (f.name.split(".").pop() ?? "").toLowerCase();
@@ -378,6 +395,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     updateCards(() => []);
     el.innerHTML = "";
     setHasContent(false);
+    if (draftKey) {
+      window.clearTimeout(draftTimer.current);
+      void clearDraft(draftKey);
+    }
     el.focus();
   };
 
@@ -468,13 +489,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                   name={c.name}
                   ext={c.ext}
                   size={c.size}
-                  icon={c.parsing ? <Loader2 size={22} className="shrink-0 animate-spin text-neutral-400" /> : undefined}
+                  icon={
+                    c.parsing ? <Loader2 size={22} className="shrink-0 animate-spin text-neutral-400" /> : undefined
+                  }
                   meta={
-                    c.parsing
-                      ? "解析中…"
-                      : c.failed
-                        ? <span className="text-red-500">解析失败，移除后重新添加</span>
-                        : undefined
+                    c.parsing ? (
+                      "解析中…"
+                    ) : c.failed ? (
+                      <span className="text-red-500">解析失败，移除后重新添加</span>
+                    ) : undefined
                   }
                   onClick={() => void openCard(c)}
                   onRemove={() => removeCard(c)}
@@ -492,35 +515,38 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <span className="ml-auto shrink-0 tabular-nums text-blue-500/80">
                 {selections.reduce((n, s) => n + wordsOf(s.text), 0)} 字
               </span>
-              <button
-                onClick={() => onClearSelections()}
-                title="清空"
-                className="shrink-0 rounded p-0.5 text-blue-400 transition-colors hover:bg-blue-100 hover:text-blue-700"
-              >
-                <X size={12} />
-              </button>
+              <Tip label="清空">
+                <button
+                  onClick={() => onClearSelections()}
+                  className="shrink-0 rounded p-0.5 text-blue-400 transition-colors hover:bg-blue-100 hover:text-blue-700"
+                >
+                  <X size={12} />
+                </button>
+              </Tip>
             </div>
             <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
               {selections.map((s) => (
-                <div
-                  key={s.id}
-                  title={s.label}
-                  className="group/ref flex min-w-0 items-center gap-1.5 rounded-md bg-white/70 py-0.5 pl-1.5 pr-0.5"
-                >
-                  <span className="shrink-0 rounded bg-blue-100/80 px-1 text-[10px] leading-4 text-blue-600">
-                    {labelOf(s)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-blue-700/80">
-                    {s.text.replace(/\s+/g, " ")}
-                  </span>
-                  <button
-                    onClick={() => onRemoveSelection(s.id)}
-                    title="移除"
-                    className="shrink-0 rounded p-0.5 text-blue-400 opacity-0 transition-opacity hover:bg-blue-100 hover:text-blue-700 group-hover/ref:opacity-100"
+                <Tip key={s.id} label={s.label}>
+                  <div
+                    key={s.id}
+                    className="group/ref flex min-w-0 items-center gap-1.5 rounded-md bg-white/70 py-0.5 pl-1.5 pr-0.5"
                   >
-                    <X size={11} />
-                  </button>
-                </div>
+                    <span className="shrink-0 rounded bg-blue-100/80 px-1 text-[10px] leading-4 text-blue-600">
+                      {labelOf(s)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-blue-700/80">
+                      {s.text.replace(/\s+/g, " ")}
+                    </span>
+                    <Tip label="移除">
+                      <button
+                        onClick={() => onRemoveSelection(s.id)}
+                        className="shrink-0 rounded p-0.5 text-blue-400 opacity-0 transition-opacity hover:bg-blue-100 hover:text-blue-700 group-hover/ref:opacity-100"
+                      >
+                        <X size={11} />
+                      </button>
+                    </Tip>
+                  </div>
+                </Tip>
               ))}
             </div>
           </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Tip } from "@/components/ui/tooltip";
+import { useCallback, useEffect, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, RemoveFormatting, Underline } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -10,15 +11,13 @@ const FMT_STATE_CMDS = ["bold", "italic", "underline", "justifyCenter", "justify
 /**
  * 排版工具栏配套逻辑：亮灯状态跟随编辑器选区（selectionchange 驱动），
  * runCmd 执行 execCommand，无选区时先把光标落到编辑器末尾。
- * getEl 返回作用元素（contenteditable），经 ref 读取保证每次拿到最新节点。
+ * getEl 返回作用元素（contenteditable）；监听与命令执行都使用最新的 getEl。
  */
 export function useFormatToolbar(getEl: () => HTMLElement | null) {
-  const getElRef = useRef(getEl);
-  getElRef.current = getEl;
   const [fmt, setFmt] = useState<Record<string, boolean>>({});
 
-  const syncFmt = () => {
-    const el = getElRef.current();
+  const syncFmt = useCallback(() => {
+    const el = getEl();
     const sel = window.getSelection();
     if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) {
       setFmt((prev) => (Object.keys(prev).length ? {} : prev));
@@ -30,17 +29,16 @@ export function useFormatToolbar(getEl: () => HTMLElement | null) {
       for (const cmd of FMT_STATE_CMDS) if (prev[cmd] !== next[cmd]) return next;
       return prev;
     });
-  };
+  }, [getEl]);
 
   // 光标移动/输入/点选都会触发 selectionchange，亮灯始终跟着选区走
   useEffect(() => {
     document.addEventListener("selectionchange", syncFmt);
     return () => document.removeEventListener("selectionchange", syncFmt);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [syncFmt]);
 
   const runCmd = (cmd: string) => {
-    const el = getElRef.current();
+    const el = getEl();
     if (!el) return;
     const sel = window.getSelection();
     if (!el.contains(sel?.anchorNode ?? null)) {
@@ -83,23 +81,23 @@ export function RichToolbar({
   return (
     <div className={cn("flex items-center gap-0.5", className)}>
       {items.map(({ cmd, icon: Icon, title }) => (
-        <button
-          key={cmd}
-          type="button"
-          title={title}
-          aria-pressed={!!active[cmd]}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onCmd(cmd)}
-          className={cn(
-            "flex items-center justify-center rounded transition-colors",
-            size === "sm" ? "size-6" : "size-7",
-            active[cmd]
-              ? "bg-neutral-200 text-neutral-900"
-              : "text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800",
-          )}
-        >
-          <Icon size={size === "sm" ? 12 : 14} />
-        </button>
+        <Tip key={cmd} label={title}>
+          <button
+            type="button"
+            aria-pressed={!!active[cmd]}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onCmd(cmd)}
+            className={cn(
+              "flex items-center justify-center rounded transition-colors",
+              size === "sm" ? "size-6" : "size-7",
+              active[cmd]
+                ? "bg-neutral-200 text-neutral-900"
+                : "text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800",
+            )}
+          >
+            <Icon size={size === "sm" ? 12 : 14} />
+          </button>
+        </Tip>
       ))}
     </div>
   );

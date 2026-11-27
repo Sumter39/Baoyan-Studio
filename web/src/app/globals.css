@@ -339,7 +339,25 @@ body {
   initial-value: 0deg;
 }
 
+@keyframes bui-progress-sweep {
+  0% { translate: -100%; }
+  100% { translate: 250%; }
+}
+
 @layer base {
+  /* 进度条方案对比：只有粒子运动，水平实心条始终不变形。 */
+  @keyframes progress-preview-spark {
+    0% { transform: translate(0, 0) scale(1); opacity: 0; }
+    12% { opacity: 0.9; }
+    100% { transform: translate(var(--spark-x), var(--spark-y)) scale(0.25); opacity: 0; }
+  }
+
+  /* 流程阶段图标的常亮摇摆：颜色恒定不呼吸，靠小幅摆动表达进行中（与禁用态拉开区别） */
+  @keyframes stage-icon-wiggle {
+    0%, 100% { transform: rotate(-8deg) translateY(0); }
+    50% { transform: rotate(8deg) translateY(-1px); }
+  }
+
   /* 魔法棒生成中的摇摆动效 */
   @keyframes wand-wiggle {
     0%, 100% { transform: rotate(0deg) translateY(0); }
@@ -580,7 +598,7 @@ body {
     animation: month-in-prev 180ms ease-out both;
   }
 
-  /* 数据总览入场（描边优先）：环顺时针描出、柱从 0 生长，漏斗只淡入。
+  /* 数据总览入场：柱从 0 生长，漏斗只淡入（环走公共 donut-ring 动效）。
      只挂 is-played 一次，滚动回来不重播；延迟由组件内 animationDelay 设置 */
   @keyframes stat-bar-in {
     from {
@@ -592,11 +610,6 @@ body {
       opacity: 0;
     }
   }
-  @keyframes stat-arc-in {
-    from {
-      stroke-dasharray: 0 251.33;
-    }
-  }
   .stats-reveal.is-played .stat-bar {
     animation: stat-bar-in 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
     transform-origin: left center;
@@ -604,17 +617,13 @@ body {
   .stats-reveal.is-played .stat-band {
     animation: stat-band-in 360ms ease-out backwards;
   }
-  .stats-reveal.is-played .stat-arc {
-    animation: stat-arc-in 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  }
 
   @media (prefers-reduced-motion: reduce) {
     .calendar-hover-in,
     .month-in-next,
     .month-in-prev,
     .stats-reveal.is-played .stat-bar,
-    .stats-reveal.is-played .stat-band,
-    .stats-reveal.is-played .stat-arc {
+    .stats-reveal.is-played .stat-band {
       animation: none;
     }
   }
@@ -651,9 +660,6 @@ body {
   .chart-rise {
     animation: chart-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
-  .chart-donut-in {
-    animation: fade-in 0.6s ease-out backwards;
-  }
   /* 日历热力图格子：悬停一圈发光 + 微微放大（特效色由 --cell-ring/--cell-glow 逐格注入） */
   .heat-cell {
     transition:
@@ -673,11 +679,18 @@ body {
       transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
       opacity 0.18s ease;
   }
-  .donut-seg {
-    transition: stroke-width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  /* 环形图公共动效（课程练习题 / AI 统计共用）：整环从 -90° 转正放大、段依次淡入、中心说明滑入 */
+  @keyframes donut-ring-in {
+    from { opacity: 0; transform: rotate(-90deg) scale(0.88); }
+    to { opacity: 1; transform: rotate(0deg) scale(1); }
   }
-  .donut-seg:hover {
-    stroke-width: 19;
+  @keyframes donut-seg-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes donut-line-in {
+    from { opacity: 0; transform: translateY(100%); }
+    to { opacity: 1; transform: translateY(0); }
   }
 
   /* contenteditable 空态占位符（不支持 placeholder 属性）：指令输入框与富文本编辑器共用 */
@@ -719,6 +732,11 @@ body {
   list-style: none;
 }
 
+.md-prose p:has(+ ul),
+.md-prose p:has(+ ol) {
+  margin-bottom: 9.8px !important;
+}
+
 /* prose 默认给引用块加引号与斜体；VS Code 预览只有底色 + 左边线，这里关掉 */
 .md-prose blockquote {
   font-style: normal !important;
@@ -732,4 +750,38 @@ body {
 /* 超宽公式按容器宽度等比缩小（--md-math-scale 由 MarkdownView 量宽后写入），避免滚动条或裁切 */
 .md-prose .katex-display > .katex {
   font-size: calc(1.21em * var(--md-math-scale, 1)) !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-old(root) {
+  opacity: 0;
+}
+
+::view-transition-new(root) {
+  opacity: 1;
+}
+
+::view-transition-old(*) {
+  animation: none;
+  opacity: 0;
+}
+
+::view-transition-new(*) {
+  animation: none;
+  opacity: 1;
+}
+
+::view-transition-group(*) {
+  animation-duration: 480ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) {
+    animation-duration: 0.01ms;
+  }
 }
