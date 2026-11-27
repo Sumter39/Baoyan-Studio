@@ -401,7 +401,7 @@ model LearnCourseVersion {
   id          Int         @id @default(autoincrement())
   courseId    Int
   course      LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  /// init(初始种子) | generate(对话改写) | save(手动保存) | restore(恢复到此版)
+  /// upload(上传正文) | generate(对话改写) | save(手动保存) | restore(恢复到此版) | import(课件并入)；init 仅存量旧链兼容
   action      String
   /// full=整篇 md（种子/检查点）；patch=与父版的 unified diff（jsdiff hunks JSON）
   kind        String      @default("full")

@@ -3,8 +3,8 @@ import { applyPatch, structuredPatch } from "diff";
 import { figureRefs } from "@/features/courses/md";
 import { mdDiffCounts, mdWords } from "@/features/courses/md-diff";
 
-/** 版本动作：init(链种子) | generate(对话改写) | save(手动保存) | restore(恢复到此版) | import(课件生成/并入/摘除)——与 writer 版本链同枚举 */
-export type CourseVersionAction = "init" | "generate" | "save" | "restore" | "import";
+/** 版本动作：upload(上传正文) | generate(对话改写) | save(手动保存) | restore(恢复到此版) | import(课件生成/并入/摘除)；init 仅存量旧链兼容 */
+export type CourseVersionAction = "init" | "upload" | "generate" | "save" | "restore" | "import";
 
 /** 检查点策略（git pack 思路）：距上次全量满 CHECKPOINT_EVERY 版、或 patch 体积超过全量六成，改存全量 */
 const CHECKPOINT_EVERY = 20;
@@ -47,9 +47,28 @@ export function mdAt(chain: ChainRow[]): string {
   return md;
 }
 
+/** 上传正文建课即记首版（须在事务里调）：全量根节点，图谱直接显示「上传」 */
+export async function recordUploadedCourseVersion(
+  tx: Prisma.TransactionClient,
+  args: { courseId: number; md: string; chapterHint?: string | null },
+): Promise<{ id: number }> {
+  return tx.learnCourseVersion.create({
+    data: {
+      courseId: args.courseId,
+      action: "upload",
+      content: args.md,
+      chapterHint: args.chapterHint ?? null,
+      figureNames: JSON.stringify([...figureRefs(args.md)]),
+      words: mdWords(args.md),
+    },
+    select: { id: true },
+  });
+}
+
 /**
- * 记一版课程 MD（须在事务里调）：链为空时先把改动前内容记成 init 全量种子；
- * 之后默认存与父版的 unified diff，满足检查点策略改存全量。内容无变化不记。
+ * 记一版课程 MD（须在事务里调）：链为空时，若改动前已有正文则补一条 upload 全量根；
+ * 空正文不造种子，首个真实写入直接成为全量根。之后默认存与父版的 unified diff。
+ * 内容无变化不记。
  */
 export async function recordCourseVersion(
   tx: Prisma.TransactionClient,
@@ -57,7 +76,7 @@ export async function recordCourseVersion(
     courseId: number;
     prevMd: string;
     nextMd: string;
-    action: Exclude<CourseVersionAction, "init">;
+    action: Exclude<CourseVersionAction, "init" | "upload">;
     messageId?: number | null;
     /** generate/restore 的章标注（图谱行上展示） */
     chapterHint?: string | null;
@@ -74,23 +93,16 @@ export async function recordCourseVersion(
   if (head) {
     parentId = head.id;
     chain = await loadAncestors(tx, args.courseId, head.id);
-  } else {
-    const seed = await tx.learnCourseVersion.create({
-      data: {
-        courseId: args.courseId,
-        action: "init",
-        content: args.prevMd,
-        figureNames: JSON.stringify([...figureRefs(args.prevMd)]),
-        words: mdWords(args.prevMd),
-      },
-    });
+  } else if (mdWords(args.prevMd) > 0) {
+    const seed = await recordUploadedCourseVersion(tx, { courseId: args.courseId, md: args.prevMd });
     parentId = seed.id;
   }
   const baseMd = chain.length ? mdAt(chain) : args.prevMd;
   const counts = mdDiffCounts(baseMd, args.nextMd);
   const patchJson = JSON.stringify({ hunks: structuredPatch("md", "md", baseMd, args.nextMd, "", "", { context: 0 }).hunks });
-  // chain = [最近全量, patch×k]：k 满 20 时这一版改存全量（或 patch 已超过全量六成）
-  const asFull = chain.length >= CHECKPOINT_EVERY || patchJson.length > args.nextMd.length * PATCH_FULL_RATIO;
+  // 根节点必须全量；之后 chain = [最近全量, patch×k]，k 满 20 或 patch 超全量六成时改存全量
+  const asFull =
+    parentId === null || chain.length >= CHECKPOINT_EVERY || patchJson.length > args.nextMd.length * PATCH_FULL_RATIO;
   const row = await tx.learnCourseVersion.create({
     data: {
       courseId: args.courseId,

@@ -33,7 +33,7 @@ async function CourseWorkbench({ idPromise }: { idPromise: Promise<{ id: string 
       files: { orderBy: { id: "asc" }, select: { id: true, name: true, ext: true, kind: true, size: true, meta: true, createdAt: true, generatedAt: true } },
       messages: { orderBy: { id: "asc" }, select: { threadId: true, contextChapterId: true, id: true, role: true, content: true, meta: true, createdAt: true } },
       threads: { orderBy: { updatedAt: "desc" }, select: { id: true, title: true, updatedAt: true, _count: { select: { messages: { where: { role: "user" } } } }, messages: { orderBy: { id: "desc" }, take: 1, select: { contextChapterId: true } } } },
-      versions: { select: { id: true } },
+      versions: { select: { action: true, words: true } },
     },
   });
   if (!course) notFound();
@@ -85,8 +85,8 @@ async function CourseWorkbench({ idPromise }: { idPromise: Promise<{ id: string 
     };
   });
 
-  // 版本图谱入口的角标：课程版本数
-  const versionCount = course.versions.length;
+  // 版本图谱入口的角标：0 字旧种子不是用户动作，不显示也不计数
+  const versionCount = course.versions.filter((v) => v.action !== "init" || v.words > 0).length;
 
   return (
     <Workbench

@@ -8,6 +8,7 @@ import { COURSEWARE_EXTS, STRUCTURED_EXTS } from "@/lib/courseware/ingest";
 import { convertDocxToMarkdown } from "@/lib/courseware/docx";
 import { sanitizeDiskName, uniqueName } from "@/lib/files/unique-name";
 import { figureRefs, parseChapters, parseMdTitle } from "@/features/courses/md";
+import { recordUploadedCourseVersion } from "@/features/courses/versions";
 import { prisma } from "@/lib/prisma";
 
 const MAX_SIZE = 100 * 1024 * 1024;
@@ -75,13 +76,20 @@ export async function POST(request: Request) {
     const name = mainDoc
       ? (parseMdTitle(mdText) ?? mainDoc.name.replace(/\.[^.]+$/i, "")).slice(0, 80)
       : baseName(courseware[0]).replace(/\.[^.]+$/, "").trim().slice(0, 80) || "未命名课程";
-    const course = await prisma.learnCourse.create({ data: { name, md: mdText } });
+    const course = await prisma.$transaction(async (tx) => {
+      const created = await tx.learnCourse.create({ data: { name, md: mdText } });
+      if (chapters.length) {
+        await tx.learnChapter.createMany({
+          data: chapters.map((c, i) => ({ courseId: created.id, title: c.title.slice(0, 120), order: i, content: c.content })),
+        });
+      }
+      // 直接上传正文：建课即记上传首版；纯课件建课没有正文，等首次并入再成为版本 1
+      if (mainDoc) {
+        await recordUploadedCourseVersion(tx, { courseId: created.id, md: mdText, chapterHint: baseName(mainDoc) });
+      }
+      return created;
+    });
     courseId = course.id;
-    if (chapters.length) {
-      await prisma.learnChapter.createMany({
-        data: chapters.map((c, i) => ({ courseId: course.id, title: c.title.slice(0, 120), order: i, content: c.content })),
-      });
-    }
 
     dir = path.join(dataProfile.uploadRoot, "learn", String(course.id));
     await fs.mkdir(dir, { recursive: true });

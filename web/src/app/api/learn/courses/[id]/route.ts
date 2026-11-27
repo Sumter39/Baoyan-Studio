@@ -47,7 +47,7 @@ export async function PUT(request: Request, ctx: { params: Promise<{ id: string 
   try {
     diff = await prisma.$transaction(async (tx) => {
       await tx.learnCourse.update({ where: { id: courseId }, data: { name, md } });
-      // 整篇 MD 记一版（手动保存入版本链；链为空时以保存前内容作 init 种子）
+      // 整篇 MD 记一版（手动保存入版本链；链为空时，已有正文先补 upload 根，空正文则本次直接成为根）
       await recordCourseVersion(tx, { courseId, prevMd: course.md, nextMd: md, action: "save" });
       return syncChapters(tx, courseId, md);
     });

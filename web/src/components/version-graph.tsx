@@ -3,7 +3,7 @@
 import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CornerDownRight, FileInput, GitBranch, History, MessageSquare, Pencil, X } from "lucide-react";
+import { CornerDownRight, FileInput, GitBranch, History, MessageSquare, Pencil, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // —— 排版逆向自 VSCode 内置源代码管理「图表」（workbench.desktop.main.js 的 _wn/Ewn）：
@@ -346,6 +346,7 @@ export function VersionGraphDialog({
       if (prompt?.trim()) return { label: "对话指令", body: c.hint ? `${c.hint}\n${prompt.trim()}` : prompt.trim() };
       return null;
     }
+    if (c.action === "upload" && c.hint?.trim()) return { label: "上传文档", body: c.hint.trim() };
     if (c.action === "restore" && c.parentId != null) {
       const anchor = contentAnchor(c);
       if (!anchor) return null;
@@ -353,13 +354,15 @@ export function VersionGraphDialog({
     }
     return null;
   };
-  /** 非恢复动作的彩色标签：每种功能一个色系（对话=蓝 / 编辑=翠绿 / 恢复=琥珀；init 无标签） */
+  /** 非恢复动作的彩色标签：每种功能一个色系（上传=天蓝 / 对话=蓝 / 编辑=翠绿 / 恢复=琥珀；旧 init 无标签） */
   const actionPill = (action: string): { icon: typeof Pencil; label: string; cls: string } | null => {
     switch (action) {
       case "restore":
         return { icon: History, label: "恢复", cls: "border-amber-200 bg-amber-50 text-amber-700" };
       case "save":
         return { icon: Pencil, label: "编辑", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+      case "upload":
+        return { icon: Upload, label: "上传", cls: "border-sky-200 bg-sky-50 text-sky-700" };
       case "import":
         return { icon: FileInput, label: "课件", cls: "border-violet-200 bg-violet-50 text-violet-700" };
       case "init":
@@ -501,8 +504,8 @@ export function VersionGraphDialog({
                           onMouseLeave={() => setCard(null)}
                           className="inline-block max-w-full truncate align-middle text-[12.5px] text-neutral-800"
                         >
-                          {/* 编辑行右侧留空；课件行显示课件名；对话/初始行显示生成指令（取不到就留空，不兜底） */}
-                          {c.action === "save" ? "" : c.action === "import" ? (c.hint ?? "") : promptOf(c)}
+                          {/* 编辑行右侧留空；上传/课件行显示来源名；对话行显示生成指令（取不到就留空，不兜底） */}
+                          {c.action === "save" ? "" : c.action === "import" || c.action === "upload" ? (c.hint ?? "") : promptOf(c)}
                         </span>
                       </span>
                     )}

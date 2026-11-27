@@ -50,11 +50,13 @@ export async function GET(request: Request) {
   if (!Number.isInteger(courseId) || !courseId) {
     return NextResponse.json({ ok: false, error: "参数缺失" }, { status: 400 });
   }
-  const rows = await prisma.learnCourseVersion.findMany({
-    where: { courseId },
-    orderBy: { id: "asc" },
-    select: { id: true, parentId: true, action: true, chapterHint: true, words: true, additions: true, deletions: true, messageId: true, createdAt: true },
-  });
+  const rows = (
+    await prisma.learnCourseVersion.findMany({
+      where: { courseId },
+      orderBy: { id: "asc" },
+      select: { id: true, parentId: true, action: true, chapterHint: true, words: true, additions: true, deletions: true, messageId: true, createdAt: true },
+    })
+  ).filter((v) => v.action !== "init" || v.words > 0);
   // 指令解析：generate 版挂的助手消息 → 同线程里它前面的那条用户消息
   const assistantIds = rows.map((r) => r.messageId).filter((id): id is number => id != null);
   const assistantRows = assistantIds.length
