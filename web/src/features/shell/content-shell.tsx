@@ -19,20 +19,30 @@ export function isWideRoute(pathname: string) {
 export function ContentShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const wide = isWideRoute(pathname);
-  const workbench = pathname.startsWith("/statement") || pathname.startsWith("/learn");
+  // 课程主页（/learn 精确路由）：页面自带完整宽度的 64px 页头与内容容器，壳不给留白也不限宽；
+  // min-h-full（而非固定高度）让页内 sticky 页头在整个滚动范围内生效，内容超高时交外层 [data-scroll-root] 滚动
+  const courseHome = pathname === "/learn";
+  const workbench =
+    pathname.startsWith("/statement") ||
+    pathname.startsWith("/learn");
+
   const overview = pathname === "/targets";
   const materials = pathname.startsWith("/materials");
   return (
     <div
-      className={`@container/page mx-auto flex w-full flex-col gap-4 px-3 lg:px-6 ${
-        workbench
-          ? "min-h-0 flex-1 pb-3 pt-2.5 lg:pb-4 lg:pt-3"
-          : overview
-            ? "flex-1 pb-6 pt-3"
-            : materials
-              ? "flex-1 pb-10 pt-3"
-              : "flex-1 pb-10 pt-6"
-      } ${workbench ? "" : wide ? "max-w-[1600px]" : "max-w-screen-xl"}`}
+      className={`@container/page mx-auto flex w-full flex-col ${
+        courseHome
+          ? "min-h-full flex-none"
+          : `gap-4 px-3 lg:px-6 ${
+              workbench
+                ? "min-h-0 flex-1 pb-3 pt-2.5 lg:pb-4 lg:pt-3"
+                : overview
+                  ? "flex-1 pb-6 pt-3"
+                  : materials
+                    ? "flex-1 pb-10 pt-3"
+                    : "flex-1 pb-10 pt-6"
+            }`
+      } ${courseHome || workbench ? "" : wide ? "max-w-[1600px]" : "max-w-screen-xl"}`}
     >
       {children}
     </div>

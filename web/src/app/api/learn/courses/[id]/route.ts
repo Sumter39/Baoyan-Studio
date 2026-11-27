@@ -2,6 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { NextResponse } from "next/server";
+
+import { listRuns } from "@/lib/ai/agent/runs";
+import { purgeSessionAssets } from "@/lib/ai/session-attachments";
 import { resolveStored } from "@/lib/files/stored-path";
 import { prisma } from "@/lib/prisma";
 import { syncChapters, type ChapterDiff } from "@/features/courses/chapter-sync";
@@ -94,18 +97,88 @@ export async function PUT(request: Request, ctx: { params: Promise<{ id: string 
   });
 }
 
-/** 删课：级联清章节 / 文件登记 / 对话记录，磁盘文件一并移除 */
+/**
+ * 重命名与状态：置顶、存档只改标记位（整理动作显式保留原 updatedAt，内容时间不变，不改 MD、不动版本链）；
+ * 重命名同步课程名与 MD 一级标题（内容变更，updatedAt 自然前移）。允许 name 与状态同时提交。
+ */
+export async function PATCH(request: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { id } = await ctx.params;
+  const courseId = Number(id);
+  if (!Number.isInteger(courseId)) {
+    return NextResponse.json({ ok: false, error: "bad id" }, { status: 400 });
+  }
+  const body = (await request.json().catch(() => null)) as { name?: unknown; pinned?: unknown; archived?: unknown } | null;
+  if (!body) {
+    return NextResponse.json({ ok: false, error: "缺少参数" }, { status: 400 });
+  }
+  const hasName = typeof body.name === "string";
+  const hasPinned = typeof body.pinned === "boolean";
+  const hasArchived = typeof body.archived === "boolean";
+  if (!hasName && !hasPinned && !hasArchived) {
+    return NextResponse.json({ ok: false, error: "至少提供一个合法字段" }, { status: 400 });
+  }
+  const course = await prisma.learnCourse.findUnique({ where: { id: courseId } });
+  if (!course) {
+    return NextResponse.json({ ok: false, error: "课程不存在" }, { status: 404 });
+  }
+
+  const data: { name?: string; md?: string; pinned?: boolean; archivedAt?: Date | null; updatedAt?: Date } = {};
+  if (hasName) {
+    const name = (body.name as string).trim().slice(0, 80);
+    if (!name || /[\r\n]/.test(name)) {
+      return NextResponse.json({ ok: false, error: "请输入有效课程名" }, { status: 400 });
+    }
+    data.name = name;
+    if (course.md.trim()) {
+      data.md = /^#\s+/m.test(course.md) ? course.md.replace(/^#\s+.*$/m, `# ${name}`) : `# ${name}\n\n${course.md}`;
+    }
+  }
+  if (hasPinned) data.pinned = body.pinned as boolean;
+  if (hasArchived) data.archivedAt = (body.archived as boolean) ? new Date() : null;
+  if (!hasName) data.updatedAt = course.updatedAt;
+
+  const updated = await prisma.learnCourse.update({
+    where: { id: courseId },
+    data,
+    select: { name: true, pinned: true, archivedAt: true },
+  });
+  return NextResponse.json({ ok: true, name: updated.name, pinned: updated.pinned, archived: updated.archivedAt != null });
+}
+
+
+/** 删课：级联清章节 / 文件登记 / 对话记录，磁盘文件与会话附件一并移除 */
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const courseId = Number(id);
   if (!Number.isInteger(courseId)) {
     return NextResponse.json({ ok: false, error: "bad id" }, { status: 400 });
   }
-  const files = await prisma.learnFile.findMany({ where: { courseId } });
-  await prisma.learnCourse.delete({ where: { id: courseId } }).catch(() => null);
-  for (const f of files) {
-    const abs = resolveStored(f.storedPath);
-    if (abs) await fs.rm(path.join(abs), { force: true }).catch(() => null);
+  const course = await prisma.learnCourse.findUnique({
+    where: { id: courseId },
+    select: {
+      files: { select: { storedPath: true } },
+      chapters: { select: { id: true } },
+      threads: { select: { attachments: true } },
+    },
+  });
+  if (!course) return NextResponse.json({ ok: false, error: "课程不存在" }, { status: 404 });
+  const chapterIds = new Set(course.chapters.map((chapter) => chapter.id));
+  const running = listRuns().some((run) => {
+    if (run.phase !== "running") return false;
+    if (run.key === `course-review:${courseId}`) return true;
+    return run.key.startsWith("course:") && chapterIds.has(Number(run.key.slice("course:".length)));
+  });
+  if (running) {
+    return NextResponse.json({ ok: false, error: "课程正在生成或对话中，请先停止后再删除" }, { status: 409 });
   }
+
+  await prisma.learnCourse.delete({ where: { id: courseId } });
+  await Promise.all([
+    ...course.files.map(async (file) => {
+      const abs = resolveStored(file.storedPath);
+      if (abs) await fs.rm(path.join(abs), { force: true }).catch(() => null);
+    }),
+    ...course.threads.map((thread) => purgeSessionAssets(thread.attachments)),
+  ]);
   return NextResponse.json({ ok: true });
 }

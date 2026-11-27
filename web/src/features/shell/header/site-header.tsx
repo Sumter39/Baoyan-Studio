@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Lock } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { FOLDERS, FOLDER_ICONS } from "@/lib/files/folders";
 import { anim, ROUTE_ICONS, type IconComponent } from "@/features/shell/nav/icons";
@@ -59,9 +60,10 @@ export function SiteHeader() {
   // 档案页栏2已有「我的档案」大标题，AI 文书的场景名挪进左栏顶部（DeepSeek 式）——
   // 页头隐藏但不卸载：instant 导航的 ViewTransition 边界下条件返回 null 会触发 React 19.2 的静态标记内部报错
   const hidden =
-    pathname.startsWith("/profile") ||
-    pathname.startsWith("/statement") ||
-    // 课程工作台（/learn 子路径）同 AI 文书：页头隐藏不卸载，/learn 主页保留页头
+    pathname === '/learn' ||
+    pathname.startsWith('/profile') ||
+    pathname.startsWith('/statement') ||
+    // /learn 主页与子路径同 AI 文书：主页有自带 64px 页头（生产迁移），页头隐藏不卸载
     /^\/learn\/.+$/.test(pathname);
   // AI 文书顶栏跟随栏2场景（?scene=，与栏2选中态同源）
   const [sceneParam, setSceneParam] = useState("");
@@ -117,6 +119,12 @@ export function SiteHeader() {
               <Suspense fallback={<h1 className="min-w-0 text-[15px] font-semibold leading-none text-content-emphasis">{title}</h1>}>
                 <Title fallback={title} fixedIcon={icon} />
               </Suspense>
+              {pathname === "/ai/prompts" ? (
+                <span className="flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-1 text-[11px] font-medium leading-none text-neutral-600">
+                  <Lock size={11} strokeWidth={2.2} />
+                  只读
+                </span>
+              ) : null}
             </div>
           </div>
       </div>

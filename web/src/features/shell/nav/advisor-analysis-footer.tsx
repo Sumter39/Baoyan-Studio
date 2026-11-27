@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useState } from "react";
 import { ChevronRight, Loader2, MailPlus } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -30,14 +31,10 @@ function FooterAction({
       disabled={disabled}
       className={cn(
         "group flex h-9 w-full items-center gap-2 rounded-lg px-2 text-[13px] transition-colors",
-        active
-          ? "cursor-pointer text-neutral-700 hover:bg-neutral-100"
-          : "cursor-default text-neutral-400",
+        active ? "cursor-pointer text-neutral-700 hover:bg-neutral-100" : "cursor-default text-neutral-400",
       )}
     >
-      <span className={cn("font-medium", active && "group-hover:text-content-emphasis")}>
-        {label}
-      </span>
+      <span className={cn("font-medium", active && "group-hover:text-content-emphasis")}>{label}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1">
         {count > 0 ? (
           <span
@@ -55,9 +52,7 @@ function FooterAction({
           size={14}
           className={cn(
             "transition-transform duration-150",
-            active
-              ? "text-neutral-300 group-hover:translate-x-0.5 group-hover:text-neutral-500"
-              : "text-neutral-200",
+            active ? "text-neutral-300 group-hover:translate-x-0.5 group-hover:text-neutral-500" : "text-neutral-200",
           )}
         />
       </span>
@@ -77,13 +72,7 @@ function fmtDur(sec: number): string {
  * 导师抽屉底部固定块：AI 助手（来信分析入口）+ 绑定收件邮箱。
  * 统计与操作都通过 window 事件与 /advisors 页面主体联动（advisors:ai-* 事件）。
  */
-export function AdvisorDrawerFooter({
-  unanalyzed,
-  pending,
-}: {
-  unanalyzed: number;
-  pending: number;
-}) {
+export function AdvisorDrawerFooter({ unanalyzed, pending }: { unanalyzed: number; pending: number }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; etaSec: number | null } | null>(null);
   const [bindOpen, setBindOpen] = useState(false);
@@ -149,8 +138,7 @@ export function AdvisorDrawerFooter({
           if (evt.type === "progress") {
             // 动态剩余时间：用已观测吞吐（并发已隐含在内）× 剩余导师数
             const elapsed = (Date.now() - startedAt) / 1000;
-            const etaSec =
-              evt.done < evt.total ? Math.ceil((elapsed / evt.done) * (evt.total - evt.done)) : null;
+            const etaSec = evt.done < evt.total ? Math.ceil((elapsed / evt.done) * (evt.total - evt.done)) : null;
             setProgress({ done: evt.done, total: evt.total, etaSec });
           } else if (evt.type === "end") {
             created = evt.created;
@@ -226,54 +214,61 @@ export function AdvisorDrawerFooter({
       </div>
 
       {/* 绑定收件邮箱入口 */}
-      <button
-        onClick={() => setBindOpen(true)}
-        title="绑定"
-        className="mt-2 flex h-10 w-full cursor-pointer items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-[13px] font-medium text-neutral-700 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors hover:border-neutral-300 hover:bg-neutral-50"
-      >
-        <MailPlus size={15} className="text-neutral-500" />
-        绑定收件邮箱
-        <ChevronRight size={14} className="ml-auto text-neutral-300" />
-      </button>
+      <Tip label="绑定">
+        <button
+          onClick={() => setBindOpen(true)}
+          className="mt-2 flex h-10 w-full cursor-pointer items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 text-[13px] font-medium text-neutral-700 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors hover:border-neutral-300 hover:bg-neutral-50"
+        >
+          <MailPlus size={15} className="text-neutral-500" />
+          绑定收件邮箱
+          <ChevronRight size={14} className="ml-auto text-neutral-300" />
+        </button>
+      </Tip>
 
       <MailBind open={bindOpen} onClose={() => setBindOpen(false)} />
 
       {/* 分析确认弹窗：portal 到 body（侧栏容器 transform 会劫持 fixed 定位） */}
-      {confirmOpen ? createPortal(
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="absolute inset-0 bg-black/25" style={{ animation: "fade-in 160ms ease-out" }} onClick={() => setConfirmOpen(false)} />
-          <div
-            className="relative w-full max-w-[360px] rounded-xl bg-white p-5 shadow-[0_24px_64px_-24px_rgba(16,24,40,0.4)]"
-            style={{ animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)" }}
-          >
-            <div className="text-[14px] font-semibold text-content-emphasis">分析 {unanalyzed} 封未分析来信？</div>
-            <p className="mt-1.5 text-[12.5px] leading-5 text-neutral-600">
-              AI 将按导师提取职称、研究方向、招生情况与意向建议，生成待确认草稿；确认保存后才会写入导师库。
-            </p>
-            <p className="mt-1 text-[12.5px] leading-5 text-neutral-500">{etaText ?? "预计约 1–2 分钟。"}</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
+      {confirmOpen
+        ? createPortal(
+            <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+              <div
+                className="absolute inset-0 bg-black/25"
+                style={{ animation: "fade-in 160ms ease-out" }}
                 onClick={() => setConfirmOpen(false)}
-                className="h-8 rounded-md border border-border-subtle px-3 text-[12px] text-neutral-600 transition-colors hover:border-neutral-300"
+              />
+              <div
+                className="relative w-full max-w-[360px] rounded-xl bg-white p-5 shadow-[0_24px_64px_-24px_rgba(16,24,40,0.4)]"
+                style={{ animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)" }}
               >
-                取消
-              </button>
-              <button
-                onClick={() => {
-                  setConfirmOpen(false);
-                  void analyze();
-                }}
-                disabled={busy}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-neutral-900 px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:opacity-60"
-              >
-                {busy ? <Loader2 size={12} className="animate-spin" /> : null}
-                开始分析
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      ) : null}
+                <div className="text-[14px] font-semibold text-content-emphasis">分析 {unanalyzed} 封未分析来信？</div>
+                <p className="mt-1.5 text-[12.5px] leading-5 text-neutral-600">
+                  AI 将按导师提取职称、研究方向、招生情况与意向建议，生成待确认草稿；确认保存后才会写入导师库。
+                </p>
+                <p className="mt-1 text-[12.5px] leading-5 text-neutral-500">{etaText ?? "预计约 1–2 分钟。"}</p>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button
+                    onClick={() => setConfirmOpen(false)}
+                    className="h-8 rounded-md border border-border-subtle px-3 text-[12px] text-neutral-600 transition-colors hover:border-neutral-300"
+                  >
+                    取消
+                  </button>
+                  <button
+                    onClick={() => {
+                      setConfirmOpen(false);
+                      void analyze();
+                    }}
+                    disabled={busy}
+                    className="flex h-8 items-center gap-1.5 rounded-md bg-neutral-900 px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:opacity-60"
+                  >
+                    {busy ? <Loader2 size={12} className="animate-spin" /> : null}
+                    开始分析
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

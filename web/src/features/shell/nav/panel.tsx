@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { useLastTargetsRoute } from "@/lib/targets/last-route";
 import { scrollCurveTime, smoothScrollDuration } from "@/features/shell/nav/anchor-scroll";
@@ -10,6 +10,8 @@ import type { AreaKey } from "@/features/shell/nav/sidebar";
 import { AREAS, areaConfig, type LearnCourseNav, type PanelItem } from "@/features/shell/nav/areas";
 import { AdvisorDrawerFooter } from "@/features/shell/nav/advisor-analysis-footer";
 import { cn } from "@/lib/utils";
+
+const anchorSnapshotValues = new Map<symbol, string | null>();
 
 /** 单独包裹 useSearchParams，避免路由切换时让整个面板 Suspense 重挂载、丢失过渡动画 */
 function OpenParamWatcher({
@@ -37,16 +39,52 @@ export function NavPanel({
   currentArea,
   counts,
   learnCourses,
+  pathnameOverride,
+  recentCoursesHeader,
 }: {
   currentArea: AreaKey | null;
   /** 每个文件夹的文档组数 */
   counts: Record<string, number>;
   /** 课程清单（课程学习分区用） */
   learnCourses: LearnCourseNav[];
+  /** 预览路由复用真实面板时，仅覆盖高亮与同页导航判断 */
+  pathnameOverride?: string;
+  /** 课程左栏列表头的排序指示（该组无组名）；未传时组头留空 */
+  recentCoursesHeader?: ReactNode;
 }) {
-  const pathname = usePathname();
+  const routePathname = usePathname();
+  const pathname = pathnameOverride ?? routePathname;
   const lastTargetsRoute = useLastTargetsRoute(pathname);
-  const [anchor, setAnchor] = useState("");
+  // 档案锚点同时来自 URL、本地位置记忆和滚动事件，按外部 store 订阅；换分区时更换 store 即自然清空。
+  const anchorStore = useMemo(() => {
+    const key = Symbol("profile-anchor");
+    const listeners = new Set<() => void>();
+    const emit = () => listeners.forEach((listener) => listener());
+    return {
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+          anchorSnapshotValues.delete(key);
+        };
+      },
+      getSnapshot() {
+        if (currentArea !== "profile" || typeof window === "undefined") return "";
+        const value = anchorSnapshotValues.get(key);
+        if (value !== undefined && value !== null) return value;
+        return window.location.hash.slice(1) || localStorage.getItem("profile-anchor") || "";
+      },
+      set(next: string) {
+        anchorSnapshotValues.set(key, next);
+        emit();
+      },
+      resetFromLocation() {
+        anchorSnapshotValues.set(key, null);
+        emit();
+      },
+    };
+  }, [currentArea]);
+  const anchor = useSyncExternalStore(anchorStore.subscribe, anchorStore.getSnapshot, () => "");
   const [open, setOpen] = useState("");
   const [sceneKey, setSceneKey] = useState("");
   const [tabKey, setTabKey] = useState("card");
@@ -62,11 +100,6 @@ export function NavPanel({
     lastScroll: number;
     samples: { d: number; t: number }[];
   }>({ timers: [], until: 0, start: 0, lastScroll: 0, samples: [] });
-  // handler 里要读当前高亮（不重挂监听），用 ref 镜像 anchor
-  const anchorRef = useRef("");
-  useEffect(() => {
-    anchorRef.current = anchor;
-  }, [anchor]);
   // 位置记忆：所在分区落盘（离开档案区清空 state 时因非空判断不写盘）
   useEffect(() => {
     if (anchor) localStorage.setItem("profile-anchor", anchor);
@@ -74,18 +107,13 @@ export function NavPanel({
 
   useEffect(() => {
     if (currentArea !== "profile") {
-      setAnchor("");
       walkRef.current.timers.forEach(clearTimeout);
       walkRef.current = { timers: [], until: 0, start: 0, lastScroll: 0, samples: [] };
       return;
     }
-    // 带 hash 直达（刷新 / 跨页跳转）时从 URL 恢复高亮；否则恢复上次所在分区（位置记忆）
-    const h = window.location.hash.slice(1);
-    if (h) setAnchor(h);
-    else {
-      const last = localStorage.getItem("profile-anchor");
-      if (last) setAnchor(last);
-    }
+    const syncFromLocation = () => anchorStore.resetFromLocation();
+    window.addEventListener("hashchange", syncFromLocation);
+    window.addEventListener("popstate", syncFromLocation);
     const handler = (e: Event) => {
       const { id, source } = (e as CustomEvent<{ id: string; source: "click" | "spy" }>).detail;
       if (source === "click") {
@@ -96,11 +124,11 @@ export function NavPanel({
         const ids = Array.from(document.querySelectorAll('a[href^="/profile#"]'))
           .map((a) => a.getAttribute("href")?.split("#")[1] ?? "")
           .filter(Boolean);
-        const from = ids.indexOf(anchorRef.current);
+        const from = ids.indexOf(anchorStore.getSnapshot());
         const to = ids.indexOf(id);
         if (to < 0) return;
         if (from < 0 || from === to) {
-          setAnchor(id);
+          anchorStore.set(id);
           return;
         }
 
@@ -130,7 +158,7 @@ export function NavPanel({
           // 末档按视觉到位（97%）提前切换：长尾爬完最后 3% 路程要占 1/4 时长，肉眼早已停住
           const f = k === n ? 0.97 : k / n;
           const tK = duration * scrollCurveTime(f);
-          walkRef.current.timers.push(setTimeout(() => setAnchor(ids[from + step * k]), tK));
+          walkRef.current.timers.push(setTimeout(() => anchorStore.set(ids[from + step * k]), tK));
         }
 
         // 后台标定：复用 spy 收到的滚动事件回收真实时长，供下一次同量级点击预测
@@ -146,12 +174,16 @@ export function NavPanel({
       } else {
         // 行走期间也顺手记录最后一次真实滚动时刻（标定数据源，无额外监听）
         walkRef.current.lastScroll = performance.now();
-        if (performance.now() >= walkRef.current.until) setAnchor(id);
+        if (performance.now() >= walkRef.current.until) anchorStore.set(id);
       }
     };
     window.addEventListener("profile:section", handler);
-    return () => window.removeEventListener("profile:section", handler);
-  }, [currentArea]);
+    return () => {
+      window.removeEventListener("hashchange", syncFromLocation);
+      window.removeEventListener("popstate", syncFromLocation);
+      window.removeEventListener("profile:section", handler);
+    };
+  }, [currentArea, anchorStore]);
 
   return (
     <div className="flex h-full w-[calc(var(--sidebar-areas-width)-0.5rem)] flex-col rounded-xl bg-neutral-100">
@@ -175,10 +207,13 @@ export function NavPanel({
                     <div className="flex flex-col gap-6">
                       {config.groups.map((group, idx) => (
                         <div key={idx} className="flex flex-col gap-0.5">
-                          {group.name ? (
-                            <div className="mb-1.5 pl-2 text-[12px] leading-none text-neutral-400">
-                              {group.name}
+                          {group.sortIndicator && recentCoursesHeader ? (
+                            // 组头位只放排序指示（该组无组名）：左对齐、只读，改排序在课程主页工具栏
+                            <div data-course-sort-header className="mb-1.5 flex h-3 items-center pl-2">
+                              {recentCoursesHeader}
                             </div>
+                          ) : group.name ? (
+                            <div className="mb-1.5 pl-2 text-[12px] leading-none text-neutral-400">{group.name}</div>
                           ) : null}
                           {group.items.map((item) => (
                             <NavItem
@@ -255,10 +290,19 @@ function NavItem({
       onPointerEnter={() => {
         setHovered(true);
         // 悬停即预取，把 RSC 往返提前到 hover 阶段
-        router.prefetch(item.href);
+        if (item.scene === undefined || pathname !== "/statement") router.prefetch(item.href);
       }}
       onPointerLeave={() => setHovered(false)}
       onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        // 场景只换客户端上下文；整页导航会和自动载入会话的 URL 回写赛跑。
+        if (item.scene !== undefined && pathname === "/statement") {
+          e.preventDefault();
+          if (window.location.search !== item.href.slice(item.href.indexOf("?"))) {
+            window.history.pushState(null, "", item.href);
+          }
+          return;
+        }
         // 已在目标页时，锚点改为平滑滚动（主内容在嵌套滚动容器内）
         const hash = item.href.split("#")[1];
         if (hash && pathname.startsWith(item.href.split("#")[0])) {

@@ -28,6 +28,7 @@ import {
   fileLines,
   gaugeSwing,
   gearTurn,
+  IconBookFlip,
   IconFolderFile,
   IconResume,
   mailLift,
@@ -79,7 +80,8 @@ export type PanelItem = {
 export type PanelArea = {
   title: ReactNode;
   direction: "left" | "right";
-  groups: { name?: string; items: PanelItem[] }[];
+  /** sortIndicator：该组不显示组名，组头位渲染侧栏课程排序指示（node 由 NavPanel 的 recentCoursesHeader 传入） */
+  groups: { name?: string; sortIndicator?: boolean; items: PanelItem[] }[];
 };
 
 function plainTitle(text: string): ReactNode {
@@ -254,25 +256,27 @@ export function areaConfig(
         ],
       };
     case "courses": {
-      // 栏 2 = 课程主页 + 最近课程（数据库下发）；工作台内部导航在课程左栏里
+      // 栏 2 = 课程主页 + 课程列表（数据库下发，无组名）；工作台内部导航在课程左栏里
       return {
         title: plainTitle("课程学习"),
         direction: "left",
         groups: [
           {
             items: [
-              { name: "课程主页", href: "/learn", icon: IconFolderFile, count: learnCourses.length, exact: true },
+              { name: "课程主页", href: "/learn", icon: IconBookFlip, count: learnCourses.length, exact: true },
             ],
           },
           ...(learnCourses.length
             ? [
                 {
-                  name: "最近课程",
+                  // 无组名：组头位只放排序指示（侧栏列表顺序跟随课程主页的排序偏好）
+                  sortIndicator: true,
                   items: learnCourses.map((c) => ({
                     name: c.name,
                     href: `/learn/${c.id}`,
                     icon: IconBooks,
-                    activeOverride: false,
+                    // 精确匹配：课程详情页 URL 不带查询/哈希，前缀匹配会让 /learn/3 命中 /learn/39
+                    exact: true,
                   })),
                 },
               ]
