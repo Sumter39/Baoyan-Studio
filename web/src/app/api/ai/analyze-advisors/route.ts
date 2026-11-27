@@ -1,32 +1,11 @@
-import { generateText, tool } from "ai";
+import { generateText } from "ai";
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { modelForFeature } from "@/lib/ai";
 import { recordAiUsage } from "@/lib/ai/usage";
 import { AI_PROMPTS, renderPrompt } from "@/lib/ai/prompts";
 import { splitQuoted } from "@/lib/mail-quote";
 import { prisma } from "@/lib/prisma";
-
-const RECRUITING = ["明确招生", "名额未知", "名额已满", "不招生"] as const;
-const STAGES = ["待联系", "已发信", "待确认", "已接受", "已婉拒"] as const;
-
-/** 每个字段一个建议：to = 新值（无依据为 null），evidence = 来信原文依据 */
-const ChangeSchema = z.object({
-  to: z.string().nullable(),
-  evidence: z.string().default(""),
-});
-
-const ExtractSchema = z.object({
-  title: ChangeSchema.nullable(),
-  field: ChangeSchema.nullable(),
-  recruiting: z
-    .object({ to: z.enum(RECRUITING).nullable(), evidence: z.string().default("") })
-    .nullable(),
-  stage: z
-    .object({ to: z.enum(STAGES).nullable(), evidence: z.string().default("") })
-    .nullable(),
-  note: z.string().default(""),
-});
+import { createTool, type AdvisorExtractInput } from "@/lib/ai/tools";
 
 /** 单封正文截断长度，防超长附件邮件撑爆上下文 */
 const BODY_LIMIT = 1600;
@@ -76,7 +55,7 @@ const analyzeAdvisor = async (
     // 结构化抽取走 tool call（toolChoice 强制），可靠性经单测验证
     const result = await generateText({
       model,
-      tools: { submit: tool({ inputSchema: ExtractSchema }) },
+      tools: { submit: createTool("submit") },
       toolChoice: "required",
       // 提示词单一事实源在 lib/ai/prompts.ts（AI 中心只读展示）
       prompt: renderPrompt(
@@ -102,7 +81,7 @@ const analyzeAdvisor = async (
       meta: { advisorId, advisor: advisor.name, mails: picked.length },
     });
     const call = result.toolCalls.find((c) => c.toolName === "submit");
-    const object = call?.input as z.infer<typeof ExtractSchema> | undefined;
+    const object = call?.input as AdvisorExtractInput | undefined;
     if (!object) throw new Error("模型未返回结构化结果");
 
     // 组装字段改动：只保留有新值且与现状不同的字段

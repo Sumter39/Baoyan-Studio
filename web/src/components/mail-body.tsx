@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useMemo, useState } from "react";
 import { QUOTE_MARK, QUOTE_START, splitQuoted } from "@/lib/mail-quote";
 import { cn } from "@/lib/utils";
@@ -107,22 +108,23 @@ function Quote({
 
   if (target) {
     return (
-      <div
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpen?.(target);
-        }}
-        title="查看原信"
-        className={cn(
-          "mt-1.5 cursor-pointer rounded-md border-l-2 px-2.5 py-1.5 text-[11.5px] leading-[1.55] transition-colors",
-          out
-            ? "border-[#8ab6ee] bg-white/60 hover:bg-white/85"
-            : "border-neutral-300 bg-bg-subtle hover:bg-bg-emphasis",
-        )}
-      >
-        <span className="mr-1 font-medium text-content-muted">{name}</span>
-        <span className="line-clamp-2 break-words text-content-subtle">{snippet}</span>
-      </div>
+      <Tip label="查看原信">
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen?.(target);
+          }}
+          className={cn(
+            "mt-1.5 cursor-pointer rounded-md border-l-2 px-2.5 py-1.5 text-[11.5px] leading-[1.55] transition-colors",
+            out
+              ? "border-[#8ab6ee] bg-white/60 hover:bg-white/85"
+              : "border-neutral-300 bg-bg-subtle hover:bg-bg-emphasis",
+          )}
+        >
+          <span className="mr-1 font-medium text-content-muted">{name}</span>
+          <span className="line-clamp-2 break-words text-content-subtle">{snippet}</span>
+        </div>
+      </Tip>
     );
   }
 
@@ -148,15 +150,13 @@ function Quote({
       ) : snippet ? (
         // 折叠态与「查看原信」跳转条同一套摘要：头字段行/空标签值行整行丢，压平截 120 字
         <div className="line-clamp-2 break-words text-content-subtle">{snippet}</div>
+      ) : // 摘要过滤后一无所有（整段都是邮件头）才回退原文
+      html?.trim() ? (
+        <div className="line-clamp-2 break-words text-content-subtle [&_blockquote]:m-0 [&_div]:m-0 [&_p]:m-0">
+          <span dangerouslySetInnerHTML={{ __html: html }} />
+        </div>
       ) : (
-        // 摘要过滤后一无所有（整段都是邮件头）才回退原文
-        html?.trim() ? (
-          <div className="line-clamp-2 break-words text-content-subtle [&_blockquote]:m-0 [&_div]:m-0 [&_p]:m-0">
-            <span dangerouslySetInnerHTML={{ __html: html }} />
-          </div>
-        ) : (
-          <div className="line-clamp-2 whitespace-pre-wrap break-words text-content-subtle">{text}</div>
-        )
+        <div className="line-clamp-2 whitespace-pre-wrap break-words text-content-subtle">{text}</div>
       )}
     </div>
   );
@@ -253,9 +253,24 @@ function splitHtmlBlocks(html: string): { main: string; quote: string; tail: str
       else break;
     }
   }
-  const main = kept.slice(0, qi === -1 ? kept.length : qi).map((el) => el.outerHTML).join("");
-  const quote = qi === -1 ? "" : kept.slice(qi, qe).map((el) => el.outerHTML).join("");
-  const tail = qe < kept.length ? kept.slice(qe).map((el) => el.outerHTML).join("") : "";
+  const main = kept
+    .slice(0, qi === -1 ? kept.length : qi)
+    .map((el) => el.outerHTML)
+    .join("");
+  const quote =
+    qi === -1
+      ? ""
+      : kept
+          .slice(qi, qe)
+          .map((el) => el.outerHTML)
+          .join("");
+  const tail =
+    qe < kept.length
+      ? kept
+          .slice(qe)
+          .map((el) => el.outerHTML)
+          .join("")
+      : "";
   // 折叠字数只看正文，引用不算（引用已收进引用条，不该触发「展开全文」）
   const total = kept
     .slice(0, qi === -1 ? kept.length : qi)

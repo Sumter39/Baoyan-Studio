@@ -1,25 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Tip } from "@/components/ui/tooltip";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Save, Star, Trash2, X } from "lucide-react";
 import { addAdvisor, deleteAdvisor, patchAdvisor } from "@/app/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dropdown, LockedSlot } from "@/components/ui/dropdown";
 import { toast } from "@/lib/toast";
-import {
-  ADVISOR_STAGES,
-  RECRUITING,
-  stageBarClass,
-  stagePillClass,
-  type AdvisorRow,
-} from "@/lib/advisors";
+import { ADVISOR_STAGES, RECRUITING, stageBarClass, stagePillClass, type AdvisorRow } from "@/lib/advisors";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft-store";
 import { cn } from "@/lib/utils";
 
-export type EditorState =
-  | { mode: "new"; school: string; college: string }
-  | { mode: "edit"; row: AdvisorRow };
+export type EditorState = { mode: "new"; school: string; college: string } | { mode: "edit"; row: AdvisorRow };
 
 const INPUT =
   "h-9 w-full rounded-md border border-border-subtle bg-white px-2 text-[13px] text-content-default outline-none transition-colors hover:border-neutral-300 focus:border-neutral-400";
@@ -107,6 +100,7 @@ export function AdvisorEditor({
   const [restored, setRestored] = useState(false);
   useEffect(() => {
     let alive = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 新草稿键加载前重置恢复态
     setRestored(false);
     (async () => {
       const d = await loadDraft<Partial<AdvisorRow>>(draftKey);
@@ -117,7 +111,6 @@ export function AdvisorEditor({
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
 
   // 草稿写透（防抖 400ms）：偏离基线落草稿库，改回基线清草稿。
@@ -129,20 +122,20 @@ export function AdvisorEditor({
       else void clearDraft(draftKey);
     }, 400);
     return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v, dirty, restored, draftKey]);
 
   // 卸载补写：防抖窗口内直接跳走（切板块/关抽屉）时最后一笔立即落库；
   // 保存/删除/「不保存」成功路径会置 skip，避免刚清掉的草稿又被补写回来
   const latestRef = useRef({ key: draftKey, data: draftOf(v), dirty });
-  latestRef.current = { key: draftKey, data: draftOf(v), dirty };
+  useLayoutEffect(() => {
+    latestRef.current = { key: draftKey, data: draftOf(v), dirty };
+  });
   const skipFlushRef = useRef(false);
   useEffect(
     () => () => {
       const s = latestRef.current;
       if (!skipFlushRef.current && s.dirty) void saveDraft(s.key, s.data);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -161,10 +154,7 @@ export function AdvisorEditor({
   };
 
   // 学校选项 = 导师库已有的学校；自定义值只落在表单里（框上原样显示），不回填进清单
-  const schoolOptions = useMemo(
-    () => schools.map((s) => ({ value: s, label: s })),
-    [schools],
-  );
+  const schoolOptions = useMemo(() => schools.map((s) => ({ value: s, label: s })), [schools]);
   /** 所选学校下已有的学院清单（同样不回填当前值） */
   const collegesOf = (school: string) => colleges[school.trim()] ?? [];
 
@@ -175,10 +165,7 @@ export function AdvisorEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onClose, dirty, state.mode]);
 
-  const title = useMemo(
-    () => (state.mode === "edit" ? "编辑导师" : "新增导师"),
-    [state.mode],
-  );
+  const title = useMemo(() => (state.mode === "edit" ? "编辑导师" : "新增导师"), [state.mode]);
 
   const save = () => {
     const bad = {
@@ -256,173 +243,158 @@ export function AdvisorEditor({
             <div className="min-w-0 flex-1">
               <div className="text-[14px] font-semibold text-content-emphasis">{title}</div>
             </div>
-            <button
-              onClick={attemptClose}
-              title="关闭"
-              className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-            >
-              <X size={15} />
-            </button>
+            <Tip label="关闭">
+              <button
+                onClick={attemptClose}
+                className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+              >
+                <X size={15} />
+              </button>
+            </Tip>
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {/* 内容不足一屏时由备注框吸收余量：min-h-full 撑到容器高，flex-1 逐层传导到 textarea */}
             <div className="flex min-h-full flex-col">
-            <Group title="基本信息">
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="学校" required error={errors.school}>
-                  <Dropdown
-                    value={v.school}
-                    onChange={(x) => {
-                      set("school", x);
-                      // 级联：换学校后原学院不属于该校的，一并清掉
-                      if (v.college.trim() && !(colleges[x.trim()] ?? []).includes(v.college.trim())) {
-                        set("college", "");
-                      }
-                    }}
-                    options={schoolOptions}
-                    searchable
-                    allowCustom
-                    invalid={!!errors.school}
-                    placeholder=""
-                  />
-                </Field>
-                <Field label="学院" required error={errors.college}>
-                  {v.school.trim() ? (
+              <Group title="基本信息">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="学校" required error={errors.school}>
                     <Dropdown
-                      value={v.college}
-                      onChange={(x) => set("college", x)}
-                      options={collegesOf(v.school)}
+                      value={v.school}
+                      onChange={(x) => {
+                        set("school", x);
+                        // 级联：换学校后原学院不属于该校的，一并清掉
+                        if (v.college.trim() && !(colleges[x.trim()] ?? []).includes(v.college.trim())) {
+                          set("college", "");
+                        }
+                      }}
+                      options={schoolOptions}
                       searchable
                       allowCustom
-                      invalid={!!errors.college}
+                      invalid={!!errors.school}
                       placeholder=""
                     />
-                  ) : (
-                    <LockedSlot />
-                  )}
-                </Field>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="姓名" required error={errors.name}>
-                  <input
-                    className={cn(INPUT, errors.name && INPUT_INVALID)}
-                    value={v.name}
-                    autoFocus
-                    onChange={(e) => set("name", e.target.value)}
-                  />
-                </Field>
-                <Field label="职称">
-                  <input
-                    className={INPUT}
-                    value={v.title}
-                    onChange={(e) => set("title", e.target.value)}
-                  />
-                </Field>
-              </div>
-              <Field label="研究方向">
-                <input
-                  className={INPUT}
-                  value={v.field}
-                  onChange={(e) => set("field", e.target.value)}
-                />
-              </Field>
-            </Group>
-
-            <Group title="联系方式">
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="邮箱">
-                  <input
-                    className={INPUT}
-                    value={v.email}
-                    onChange={(e) => set("email", e.target.value)}
-                  />
-                </Field>
-                <Field label="个人主页">
-                  <input
-                    className={INPUT}
-                    value={v.homepage}
-                    onChange={(e) => set("homepage", e.target.value)}
-                  />
-                </Field>
-              </div>
-              <Field label="招生情况">
-                <Chips
-                  value={v.recruiting}
-                  options={RECRUITING.map((r) => r.key)}
-                  onChange={(x) => set("recruiting", x)}
-                />
-              </Field>
-            </Group>
-
-            <Group title="套磁进度">
-              <Field label="进度">
-                <Chips
-                  value={v.stage}
-                  options={ADVISOR_STAGES.map((s) => s.key)}
-                  dot={(x) => stageBarClass(x)}
-                  activeClass={stagePillClass}
-                  onChange={(x) => set("stage", x)}
-                />
-              </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="首次联系">
-                  <input
-                    type="date"
-                    className={INPUT}
-                    value={v.firstAt}
-                    onChange={(e) => set("firstAt", e.target.value)}
-                  />
-                </Field>
-                <Field label="最近跟进">
-                  <input
-                    type="date"
-                    className={INPUT}
-                    value={v.lastAt}
-                    onChange={(e) => set("lastAt", e.target.value)}
-                  />
-                </Field>
-              </div>
-              <Field label="意向度">
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      title={`${n} 星`}
-                      onClick={() => set("rating", v.rating === n ? 0 : n)}
-                      className="rounded p-0.5 transition-transform hover:scale-110"
-                    >
-                      <Star
-                        size={16}
-                        className={
-                          n <= v.rating
-                            ? "fill-amber-400 text-amber-400"
-                            : "text-neutral-300 hover:text-neutral-400"
-                        }
+                  </Field>
+                  <Field label="学院" required error={errors.college}>
+                    {v.school.trim() ? (
+                      <Dropdown
+                        value={v.college}
+                        onChange={(x) => set("college", x)}
+                        options={collegesOf(v.school)}
+                        searchable
+                        allowCustom
+                        invalid={!!errors.college}
+                        placeholder=""
                       />
-                    </button>
-                  ))}
-                  {v.rating > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => set("rating", 0)}
-                      className="ml-1 text-[11px] text-neutral-400 hover:text-neutral-600"
-                    >
-                      清除
-                    </button>
-                  ) : null}
+                    ) : (
+                      <LockedSlot />
+                    )}
+                  </Field>
                 </div>
-              </Field>
-            </Group>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="姓名" required error={errors.name}>
+                    <input
+                      className={cn(INPUT, errors.name && INPUT_INVALID)}
+                      value={v.name}
+                      autoFocus
+                      onChange={(e) => set("name", e.target.value)}
+                    />
+                  </Field>
+                  <Field label="职称">
+                    <input className={INPUT} value={v.title} onChange={(e) => set("title", e.target.value)} />
+                  </Field>
+                </div>
+                <Field label="研究方向">
+                  <input className={INPUT} value={v.field} onChange={(e) => set("field", e.target.value)} />
+                </Field>
+              </Group>
 
-            <Group title="备注" grow>
-              <textarea
-                className="min-h-[96px] w-full flex-1 resize-y rounded-md border border-border-subtle bg-white px-2 py-1.5 text-[13px] leading-5 text-content-default outline-none transition-colors hover:border-neutral-300 focus:border-neutral-400"
-                value={v.note}
-                onChange={(e) => set("note", e.target.value)}
-              />
-            </Group>
+              <Group title="联系方式">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="邮箱">
+                    <input className={INPUT} value={v.email} onChange={(e) => set("email", e.target.value)} />
+                  </Field>
+                  <Field label="个人主页">
+                    <input className={INPUT} value={v.homepage} onChange={(e) => set("homepage", e.target.value)} />
+                  </Field>
+                </div>
+                <Field label="招生情况">
+                  <Chips
+                    value={v.recruiting}
+                    options={RECRUITING.map((r) => r.key)}
+                    onChange={(x) => set("recruiting", x)}
+                  />
+                </Field>
+              </Group>
+
+              <Group title="套磁进度">
+                <Field label="进度">
+                  <Chips
+                    value={v.stage}
+                    options={ADVISOR_STAGES.map((s) => s.key)}
+                    dot={(x) => stageBarClass(x)}
+                    activeClass={stagePillClass}
+                    onChange={(x) => set("stage", x)}
+                  />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="首次联系">
+                    <input
+                      type="date"
+                      className={INPUT}
+                      value={v.firstAt}
+                      onChange={(e) => set("firstAt", e.target.value)}
+                    />
+                  </Field>
+                  <Field label="最近跟进">
+                    <input
+                      type="date"
+                      className={INPUT}
+                      value={v.lastAt}
+                      onChange={(e) => set("lastAt", e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <Field label="意向度">
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <Tip key={n} label={`${n} 星`}>
+                        <button
+                          type="button"
+                          onClick={() => set("rating", v.rating === n ? 0 : n)}
+                          className="rounded p-0.5 transition-transform hover:scale-110"
+                        >
+                          <Star
+                            size={16}
+                            className={
+                              n <= v.rating
+                                ? "fill-amber-400 text-amber-400"
+                                : "text-neutral-300 hover:text-neutral-400"
+                            }
+                          />
+                        </button>
+                      </Tip>
+                    ))}
+                    {v.rating > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => set("rating", 0)}
+                        className="ml-1 text-[11px] text-neutral-400 hover:text-neutral-600"
+                      >
+                        清除
+                      </button>
+                    ) : null}
+                  </div>
+                </Field>
+              </Group>
+
+              <Group title="备注" grow>
+                <textarea
+                  className="min-h-[96px] w-full flex-1 resize-y rounded-md border border-border-subtle bg-white px-2 py-1.5 text-[13px] leading-5 text-content-default outline-none transition-colors hover:border-neutral-300 focus:border-neutral-400"
+                  value={v.note}
+                  onChange={(e) => set("note", e.target.value)}
+                />
+              </Group>
             </div>
           </div>
 
@@ -437,13 +409,14 @@ export function AdvisorEditor({
             ) : null}
             <div className="ml-auto flex items-center gap-2">
               {state.mode === "new" ? (
-                <button
-                  onClick={reset}
-                  title="清空"
-                  className="h-9 rounded-md bg-red-600 px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-red-700"
-                >
-                  重置
-                </button>
+                <Tip label="清空">
+                  <button
+                    onClick={reset}
+                    className="h-9 rounded-md bg-red-600 px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-red-700"
+                  >
+                    重置
+                  </button>
+                </Tip>
               ) : (
                 <button
                   onClick={attemptClose}
@@ -575,14 +548,7 @@ function Chips({
                 : "border-border-subtle text-neutral-600 hover:border-neutral-300 hover:bg-neutral-50",
             )}
           >
-            {dot ? (
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  active && !tone ? "bg-white/80" : dot(o),
-                )}
-              />
-            ) : null}
+            {dot ? <span className={cn("size-1.5 rounded-full", active && !tone ? "bg-white/80" : dot(o))} /> : null}
             {o}
           </button>
         );

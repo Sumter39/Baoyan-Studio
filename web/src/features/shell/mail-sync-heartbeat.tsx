@@ -21,20 +21,24 @@ export function MailSyncHeartbeat() {
       if (Date.now() - Number(localStorage.getItem("mail-sync-at") ?? 0) < 4 * 60 * 1000) return;
       syncing.current = true;
       try {
-        const res = await fetch("/api/mail/sync", { method: "POST" }).then((r) => r.json());
-        if (res.ok) {
+        const res = await fetch("/api/mail/sync", { method: "POST" });
+        const data = await res.json().catch(() => null);
+        if (!data) return;
+        if (data.ok) {
           localStorage.setItem("mail-sync-at", String(Date.now()));
-          const added = res.results.reduce((n: number, r: { added: number }) => n + r.added, 0);
+          const added = data.results.reduce((n: number, r: { added: number }) => n + r.added, 0);
           if (added > 0) {
             toast.success(`同步到 ${added} 封新邮件`);
             window.dispatchEvent(new CustomEvent("mail:synced", { detail: { added } }));
             router.refresh();
           }
-        } else if (res.error === "尚未绑定邮箱") {
+        } else if (data.error === "尚未绑定邮箱") {
           bound = false;
         } else {
-          console.warn("[mail-sync]", res.error ?? res.results?.[0]?.error);
+          console.warn("[mail-sync]", data.error ?? data.results?.[0]?.error);
         }
+      } catch {
+        // 心跳失败不阻断页面，下一轮再试
       } finally {
         syncing.current = false;
       }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, Loader2, MailCheck, Plus, Trash2, X } from "lucide-react";
@@ -28,11 +29,7 @@ function providerGuide(email: string) {
       name: "网易邮箱",
       link: "https://mail.163.com/",
       linkText: "打开网易邮箱",
-      steps: [
-        "设置 → POP3/SMTP/IMAP",
-        "开启 IMAP/SMTP 服务",
-        "按提示新增授权码并复制",
-      ],
+      steps: ["设置 → POP3/SMTP/IMAP", "开启 IMAP/SMTP 服务", "按提示新增授权码并复制"],
     };
   }
   return {
@@ -47,17 +44,19 @@ function providerGuide(email: string) {
   };
 }
 
-/** 绑定收件邮箱的向导：账号列表 → 选邮箱 → 拿授权码 → 粘贴验证 */
-export function MailBind({
-  open,
-  onClose,
-  onChanged,
-}: {
-  open: boolean;
+type MailBindProps = {
   onClose: () => void;
   /** 绑定/解绑后通知父级（列表会随之刷新） */
   onChanged?: () => void;
-}) {
+};
+
+/** 绑定收件邮箱的向导：账号列表 → 选邮箱 → 拿授权码 → 粘贴验证 */
+export function MailBind({ open, ...props }: MailBindProps & { open: boolean }) {
+  // 每次打开都是全新向导，关闭即丢弃步骤与输入，不需要在 effect 中回写初始 state。
+  return open ? <MailBindDialog {...props} /> : null;
+}
+
+function MailBindDialog({ onClose, onChanged }: MailBindProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [email, setEmail] = useState("");
@@ -66,21 +65,17 @@ export function MailBind({
   /** 待确认解绑的账号（弹窗确认，防误触；解绑只停同步，已同步邮件保留） */
   const [confirming, setConfirming] = useState<Account | null>(null);
 
-  const load = async () => {
-    const res = await fetch("/api/mail/account").then((r) => r.json());
-    if (res.ok) setAccounts(res.accounts);
-  };
-
   useEffect(() => {
-    if (open) {
-      setStep(0);
-      setEmail("");
-      setCode("");
-      void load();
-    }
-  }, [open]);
-
-  if (!open) return null;
+    let alive = true;
+    void fetch("/api/mail/account")
+      .then((r) => r.json())
+      .then((res) => {
+        if (alive && res.ok) setAccounts(res.accounts);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const guide = providerGuide(email);
 
@@ -140,13 +135,14 @@ export function MailBind({
                 {a.mailCount ? (
                   <span className="text-[11px] tabular-nums text-neutral-400">{a.mailCount} 封</span>
                 ) : null}
-                <button
-                  onClick={() => setConfirming(a)}
-                  title="解绑"
-                  className="flex size-6 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-red-50 hover:text-red-500"
-                >
-                  <Trash2 size={12} />
-                </button>
+                <Tip label="解绑">
+                  <button
+                    onClick={() => setConfirming(a)}
+                    className="flex size-6 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-red-50 hover:text-red-500"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </Tip>
               </div>
             ))}
           </div>
@@ -234,7 +230,9 @@ export function MailBind({
         {step === 0 && accounts.length > 0 ? (
           <button
             onClick={onClose}
-            className={cn("mt-3 h-8 w-full rounded-md border border-border-subtle text-[12px] text-neutral-500 transition-colors hover:border-neutral-300")}
+            className={cn(
+              "mt-3 h-8 w-full rounded-md border border-border-subtle text-[12px] text-neutral-500 transition-colors hover:border-neutral-300",
+            )}
           >
             完成
           </button>
@@ -242,8 +240,14 @@ export function MailBind({
 
         {/* 解绑确认弹窗：只停止同步，已同步的往来邮件保留 */}
         {confirming ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-black/30 p-5" style={{ animation: "fade-in 160ms ease-out" }}>
-            <div className="w-full max-w-[320px] rounded-xl bg-white p-4 shadow-[0_24px_64px_-24px_rgba(16,24,40,0.4)]" style={{ animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)" }}>
+          <div
+            className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-black/30 p-5"
+            style={{ animation: "fade-in 160ms ease-out" }}
+          >
+            <div
+              className="w-full max-w-[320px] rounded-xl bg-white p-4 shadow-[0_24px_64px_-24px_rgba(16,24,40,0.4)]"
+              style={{ animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)" }}
+            >
               <div className="text-[13.5px] font-semibold text-content-emphasis">解绑 {confirming.email}？</div>
               <p className="mt-1.5 text-[12px] leading-5 text-neutral-600">
                 {confirming.mailCount

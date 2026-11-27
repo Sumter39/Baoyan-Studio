@@ -23,7 +23,7 @@ export async function GET(req: Request) {
   if (last?.subject) {
     return Response.json({ ok: true, subject: replySubject(last.subject) });
   }
-  const advisor = await prisma.advisor.findUnique({ where: { id: advisorId } });
+  await prisma.advisor.findUnique({ where: { id: advisorId } });
   const profile = await prisma.profile.findFirst();
   return Response.json({
     ok: true,

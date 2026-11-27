@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Tip } from "@/components/ui/tooltip";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, MailPlus, Pencil, RefreshCw, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { MailBind } from "@/components/mail-bind";
@@ -28,30 +29,57 @@ export function MailPanel({
   initialDraft?: { advisorId: number; subject: string; body: string; html?: string } | null;
 }) {
   const [mails, setMails] = useState<MailMsg[] | null>(null);
+  const advisorIdRef = useRef<number | null>(advisor.id);
+  const loadSeqRef = useRef(0);
   const [hasAccount, setHasAccount] = useState<boolean | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [bindOpen, setBindOpen] = useState(false);
-  const [previewAtt, setPreviewAtt] = useState<
-    { mailId: number; index: number; name: string; ext: string; size: number } | null
-  >(null);
+  const [previewAtt, setPreviewAtt] = useState<{
+    mailId: number;
+    index: number;
+    name: string;
+    ext: string;
+    size: number;
+  } | null>(null);
 
   const load = async () => {
-    const res = await fetch(`/api/mail/messages?advisorId=${advisor.id}`).then((r) => r.json());
-    if (res.ok) setMails(res.mails);
+    const id = advisor.id;
+    if (advisorIdRef.current !== id) return;
+    const seq = ++loadSeqRef.current;
+    try {
+      const res = await fetch(`/api/mail/messages?advisorId=${id}`);
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      if (advisorIdRef.current !== id || loadSeqRef.current !== seq) return;
+      setMails(data?.ok ? data.mails : []);
+    } catch {
+      if (advisorIdRef.current === id && loadSeqRef.current === seq) setMails([]);
+    }
   };
 
   useEffect(() => {
+    advisorIdRef.current = advisor.id;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 切换导师时清空旧对话
     setMails(null);
     void load();
+    return () => {
+      advisorIdRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [advisor.id]);
 
   useEffect(() => {
+    let alive = true;
     void fetch("/api/mail/account")
-      .then((r) => r.json())
+      .then(async (r) => (r.ok ? r.json().catch(() => null) : null))
       .then((res) => {
-        setHasAccount(res.ok && res.accounts.length > 0);
+        if (alive) setHasAccount(Boolean(res?.ok && res.accounts.length > 0));
+      })
+      .catch(() => {
+        if (alive) setHasAccount(false);
       });
+    return () => {
+      alive = false;
+    };
   }, [bindOpen]);
 
   const sync = async () => {
@@ -98,35 +126,40 @@ export function MailPanel({
           <div className="min-w-0 flex-1">
             <div className="truncate text-[14px] font-semibold text-content-emphasis">
               {advisor.name}
-              {advisor.title ? <span className="ml-1.5 text-[11.5px] font-normal text-neutral-400">{advisor.title}</span> : null}
+              {advisor.title ? (
+                <span className="ml-1.5 text-[11.5px] font-normal text-neutral-400">{advisor.title}</span>
+              ) : null}
             </div>
             <div className="truncate text-[11px] text-neutral-400">
               {[advisor.school, advisor.college].filter(Boolean).join(" · ")}
               {advisor.field ? <span className="text-neutral-300">｜{advisor.field}</span> : null}
             </div>
           </div>
-          <button
-            onClick={() => void sync()}
-            disabled={syncing || !hasAccount}
-            title={hasAccount ? "检查新邮件" : "先绑定邮箱"}
-            className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-40"
-          >
-            {syncing ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-          </button>
-          <button
-            onClick={onEdit}
-            title="编辑资料"
-            className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-          >
-            <Pencil size={13} />
-          </button>
-          <button
-            onClick={onClose}
-            title="关闭"
-            className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-          >
-            <X size={15} />
-          </button>
+          <Tip label={hasAccount ? "检查新邮件" : "先绑定邮箱"}>
+            <button
+              onClick={() => void sync()}
+              disabled={syncing || !hasAccount}
+              className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-40"
+            >
+              {syncing ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+            </button>
+          </Tip>
+          <Tip label="编辑资料">
+            <button
+              onClick={onEdit}
+              className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+            >
+              <Pencil size={13} />
+            </button>
+          </Tip>
+          <Tip label="关闭">
+            <button
+              onClick={onClose}
+              className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+            >
+              <X size={15} />
+            </button>
+          </Tip>
         </header>
 
         {/* 同步行 */}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Tip } from "@/components/ui/tooltip";
+import { useEffect, useState } from "react";
 import { ChevronDown, Loader2, X } from "lucide-react";
 import { ADVISOR_STAGES, RECRUITING } from "@/lib/advisors";
 import { toast } from "@/lib/toast";
@@ -96,6 +97,7 @@ export function AiDraftSheet({
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 打开抽屉时立即显示加载态
     if (open) void load();
   }, [open]);
 
@@ -187,12 +189,7 @@ export function AiDraftSheet({
         {/* 全选行 */}
         {drafts.length > 0 ? (
           <label className="flex cursor-pointer items-center gap-2 border-b border-neutral-200 bg-white px-4 py-2 text-[12px] text-neutral-600">
-            <input
-              type="checkbox"
-              checked={allPicked}
-              onChange={toggleAll}
-              className="size-3.5 accent-neutral-900"
-            />
+            <input type="checkbox" checked={allPicked} onChange={toggleAll} className="size-3.5 accent-neutral-900" />
             全选
             <span className="ml-auto tabular-nums text-neutral-400">
               已选 {picked.size}/{drafts.length}
@@ -207,9 +204,7 @@ export function AiDraftSheet({
               <Loader2 size={14} className="animate-spin" /> 加载草稿…
             </div>
           ) : drafts.length === 0 ? (
-            <div className="py-16 text-center text-[12.5px] text-neutral-400">
-              没有待确认的草稿
-            </div>
+            <div className="py-16 text-center text-[12.5px] text-neutral-400">没有待确认的草稿</div>
           ) : (
             <div className="flex flex-col gap-2">
               {drafts.map((d) => {
@@ -239,9 +234,7 @@ export function AiDraftSheet({
                         onChange={() => toggle(d.id)}
                         className="size-3.5 accent-neutral-900"
                       />
-                      <span className="truncate text-[13px] font-medium text-content-emphasis">
-                        {d.name}
-                      </span>
+                      <span className="truncate text-[13px] font-medium text-content-emphasis">{d.name}</span>
                       <span className="shrink-0 truncate text-[11px] text-neutral-400">
                         {d.school || "未填学校"}
                         {d.college ? ` · ${d.college}` : ""} · {d.mailCount} 封来信
@@ -259,13 +252,9 @@ export function AiDraftSheet({
                           const evOpen = openEvidence.has(evKey);
                           return (
                             <div key={key} className="flex items-center gap-2 text-[12px]">
-                              <span className="w-[56px] shrink-0 text-neutral-400">
-                                {FIELD_LABELS[key]}
-                              </span>
+                              <span className="w-[56px] shrink-0 text-neutral-400">{FIELD_LABELS[key]}</span>
                               {c.from ? (
-                                <span className="shrink-0 text-neutral-400 line-through">
-                                  {c.from}
-                                </span>
+                                <span className="shrink-0 text-neutral-400 line-through">{c.from}</span>
                               ) : (
                                 <span className="shrink-0 text-[10.5px] text-emerald-600">新增</span>
                               )}
@@ -280,7 +269,10 @@ export function AiDraftSheet({
                                   }
                                   className="h-6 min-w-0 flex-1 rounded border border-border-subtle bg-white px-1 text-[12px] outline-none focus:border-neutral-400"
                                 >
-                                  {(key === "recruiting" ? RECRUITING.map((r) => r.key) : ADVISOR_STAGES.map((s) => s.key)).map((o) => (
+                                  {(key === "recruiting"
+                                    ? RECRUITING.map((r) => r.key)
+                                    : ADVISOR_STAGES.map((s) => s.key)
+                                  ).map((o) => (
                                     <option key={o} value={o}>
                                       {o}
                                     </option>
@@ -298,16 +290,17 @@ export function AiDraftSheet({
                                 />
                               )}
                               {c.evidence ? (
-                                <button
-                                  onClick={() => toggleEvidence(evKey)}
-                                  title="来信依据"
-                                  className="flex size-5 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-neutral-100 hover:text-neutral-600"
-                                >
-                                  <ChevronDown
-                                    size={12}
-                                    className={cn("transition-transform duration-200", evOpen && "rotate-180")}
-                                  />
-                                </button>
+                                <Tip label="来信依据">
+                                  <button
+                                    onClick={() => toggleEvidence(evKey)}
+                                    className="flex size-5 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-neutral-100 hover:text-neutral-600"
+                                  >
+                                    <ChevronDown
+                                      size={12}
+                                      className={cn("transition-transform duration-200", evOpen && "rotate-180")}
+                                    />
+                                  </button>
+                                </Tip>
                               ) : null}
                             </div>
                           );

@@ -1,20 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import {
-  Folder,
-  Loader2,
-  Paperclip,
-  PenLine,
-  Send,
-  X,
-} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Folder, Loader2, Paperclip, PenLine, Send, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover } from "@/components/ui/popover";
 import { FileTypeIcon } from "@/components/file-type-icon";
 import { MaterialPicker } from "@/components/material-picker";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Tip, TooltipProvider } from "@/components/ui/tooltip";
 import { OverflowTip } from "@/components/ui/overflow-tip";
 import { RichText } from "@/components/richtext";
 import { RichToolbar, useFormatToolbar } from "@/components/richtext/toolbar";
@@ -69,7 +62,9 @@ export function MailCompose({
       .catch(() => {});
   }, []);
 
-  const addFiles = (incoming: { name: string; size: number; origin: "local" | "library"; file?: File; materialId?: number }[]) => {
+  const addFiles = (
+    incoming: { name: string; size: number; origin: "local" | "library"; file?: File; materialId?: number }[],
+  ) => {
     if (!incoming.length) return;
     let total = pendingAtt.filter((a) => !a.error).reduce((n, a) => n + a.size, 0);
     const next = incoming.map((f) => {
@@ -90,9 +85,11 @@ export function MailCompose({
   //     切对话/跳板块/刷新回来都自动恢复进撰写框；只有发送成功才清 ——
   const draftKey = (id: number) => `mail-${id}`;
   const draftRef = useRef({ id: advisor.id, subject, html: draftHtml });
-  draftRef.current = { id: advisor.id, subject, html: draftHtml };
   const attsRef = useRef(pendingAtt);
-  attsRef.current = pendingAtt;
+  useLayoutEffect(() => {
+    draftRef.current = { id: advisor.id, subject, html: draftHtml };
+    attsRef.current = pendingAtt;
+  });
   const prevAdvisorIdRef = useRef(advisor.id);
   const writeDraftNow = () => {
     void saveDraft(
@@ -114,6 +111,7 @@ export function MailCompose({
     let alive = true;
     if (prevAdvisorIdRef.current !== advisor.id) writeDraftNow(); // refs 里还是旧对话的草稿
     prevAdvisorIdRef.current = advisor.id;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 切换导师时清空旧附件
     setPendingAtt([]);
     if (initialDraft && initialDraft.advisorId === advisor.id) {
       setSubject(initialDraft.subject);
@@ -121,7 +119,11 @@ export function MailCompose({
       return;
     }
     (async () => {
-      const d = await loadDraft<{ subject?: string; html?: string; libraryAtts?: { materialId: number; name: string; size: number }[] }>(draftKey(advisor.id));
+      const d = await loadDraft<{
+        subject?: string;
+        html?: string;
+        libraryAtts?: { materialId: number; name: string; size: number }[];
+      }>(draftKey(advisor.id));
       if (!alive) return;
       const data = d?.data ?? {};
       const restored = !!((data.html ?? "").trim() || (data.subject ?? "").trim());
@@ -136,15 +138,20 @@ export function MailCompose({
           file: f,
         }));
         for (const la of data.libraryAtts ?? [])
-          rebuilt.push({ key: `a${++attSeq.current}`, name: la.name, size: la.size, origin: "library", materialId: la.materialId });
+          rebuilt.push({
+            key: `a${++attSeq.current}`,
+            name: la.name,
+            size: la.size,
+            origin: "library",
+            materialId: la.materialId,
+          });
         setPendingAtt(rebuilt);
       }
       if (restored || !advisor.email) return;
-      let reqAlive = true;
       fetch(`/api/mail/send?advisorId=${advisor.id}`)
         .then((r) => r.json())
         .then((j) => {
-          if (reqAlive && j.ok) setSubject((cur) => (cur.trim() ? cur : j.subject));
+          if (alive && j.ok) setSubject((cur) => (cur.trim() ? cur : j.subject));
         })
         .catch(() => {});
     })();
@@ -164,6 +171,7 @@ export function MailCompose({
   // AI 文书带来的草稿：优先于主题预填注入撰写栏（正文带格式注入）
   useEffect(() => {
     if (initialDraft && initialDraft.advisorId === advisor.id) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 跨页草稿晚于当前导师到达时注入
       setSubject(initialDraft.subject);
       setDraftHtml(initialDraft.html?.trim() ? initialDraft.html : plainToDocHtml(initialDraft.body));
     }
@@ -222,7 +230,10 @@ export function MailCompose({
         <div className="rounded-lg border border-border-subtle bg-white transition-[border-color,box-shadow] duration-200 focus-within:border-neutral-400 focus-within:shadow-[0_1px_6px_rgba(0,0,0,0.06)]">
           {/* 主题：铅笔常显 + hover 浅底，让「可改」一眼可辨；圆角跟随卡片内弧，浅底直角会盖住弧线 */}
           <label className="group flex h-8 cursor-text items-center rounded-t-[7px] border-b border-neutral-100 transition-colors hover:bg-neutral-50/70 focus-within:bg-neutral-50">
-            <PenLine size={11} className="ml-2.5 shrink-0 text-neutral-300 transition-colors group-hover:text-neutral-500 group-focus-within:text-neutral-600" />
+            <PenLine
+              size={11}
+              className="ml-2.5 shrink-0 text-neutral-300 transition-colors group-hover:text-neutral-500 group-focus-within:text-neutral-600"
+            />
             <input
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
@@ -254,23 +265,38 @@ export function MailCompose({
                 >
                   {(ref) => (
                     <span
-                      style={{ animation: a.error ? "att-shake 240ms ease-out, att-in 160ms ease-out" : "att-in 160ms ease-out" }}
+                      style={{
+                        animation: a.error
+                          ? "att-shake 240ms ease-out, att-in 160ms ease-out"
+                          : "att-in 160ms ease-out",
+                      }}
                       className={cn(
                         "flex max-w-[240px] cursor-default items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
-                        a.error ? "border-red-200 bg-red-50 text-red-600" : "border-border-subtle bg-neutral-50 text-content-default",
+                        a.error
+                          ? "border-red-200 bg-red-50 text-red-600"
+                          : "border-border-subtle bg-neutral-50 text-content-default",
                       )}
                     >
-                      <FileTypeIcon ext={a.name.includes(".") ? a.name.split(".").pop()! : ""} size={13} className="shrink-0" />
-                      <span ref={ref} className="truncate">{a.name}</span>
-                      <span className={cn("shrink-0", a.error ? "text-red-400" : "text-neutral-400")}>{fmtSize(a.size)}</span>
+                      <FileTypeIcon
+                        ext={a.name.includes(".") ? a.name.split(".").pop()! : ""}
+                        size={13}
+                        className="shrink-0"
+                      />
+                      <span ref={ref} className="truncate">
+                        {a.name}
+                      </span>
+                      <span className={cn("shrink-0", a.error ? "text-red-400" : "text-neutral-400")}>
+                        {fmtSize(a.size)}
+                      </span>
                       {a.error ? <span className="shrink-0 text-red-500">{a.error}</span> : null}
-                      <button
-                        onClick={() => setPendingAtt(pendingAtt.filter((x) => x.key !== a.key))}
-                        title="移除"
-                        className="shrink-0 rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-700"
-                      >
-                        <X size={10} />
-                      </button>
+                      <Tip label="移除">
+                        <button
+                          onClick={() => setPendingAtt(pendingAtt.filter((x) => x.key !== a.key))}
+                          className="shrink-0 rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-700"
+                        >
+                          <X size={10} />
+                        </button>
+                      </Tip>
                     </span>
                   )}
                 </OverflowTip>
@@ -287,19 +313,25 @@ export function MailCompose({
               className="hidden"
               onChange={(e) => {
                 addFiles(
-                  Array.from(e.target.files ?? []).map((f) => ({ name: f.name, size: f.size, origin: "local" as const, file: f })),
+                  Array.from(e.target.files ?? []).map((f) => ({
+                    name: f.name,
+                    size: f.size,
+                    origin: "local" as const,
+                    file: f,
+                  })),
                 );
                 e.target.value = "";
               }}
             />
-            <button
-              onClick={() => attInputRef.current?.click()}
-              title="添加"
-              className="flex h-7 items-center gap-1 rounded-md border border-border-subtle px-2 text-[11.5px] text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-50"
-            >
-              <Paperclip size={11} />
-              附件
-            </button>
+            <Tip label="添加">
+              <button
+                onClick={() => attInputRef.current?.click()}
+                className="flex h-7 items-center gap-1 rounded-md border border-border-subtle px-2 text-[11.5px] text-neutral-600 transition-colors hover:border-neutral-300 hover:bg-neutral-50"
+              >
+                <Paperclip size={11} />
+                附件
+              </button>
+            </Tip>
             {libFiles && libFiles.length ? (
               <Popover
                 summary={
@@ -324,7 +356,12 @@ export function MailCompose({
                           if (!res.ok) throw new Error();
                           const blob = await res.blob();
                           addFiles([
-                            { name: f.name, size: blob.size, origin: "library", file: new File([blob], f.name, { type: blob.type }) },
+                            {
+                              name: f.name,
+                              size: blob.size,
+                              origin: "library",
+                              file: new File([blob], f.name, { type: blob.type }),
+                            },
                           ]);
                           close();
                         } catch {
@@ -339,19 +376,16 @@ export function MailCompose({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[10.5px] tabular-nums text-neutral-300">{docWords(draftHtml)} 字</span>
-            <button
-              onClick={() => setConfirmOpen(true)}
-              disabled={sending || !docPlain(draftHtml).trim() || pendingAtt.some((a) => a.error)}
-              title={
-                pendingAtt.some((a) => a.error)
-                  ? "有超限失败的附件，请先移除"
-                  : "发送真实邮件"
-              }
-              className="flex h-7 items-center gap-1 rounded-md bg-neutral-900 px-3 text-[11.5px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-default disabled:bg-neutral-200 disabled:text-neutral-400"
-            >
-              {sending ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
-              {sending ? "发送中…" : "发送邮件"}
-            </button>
+            <Tip label={pendingAtt.some((a) => a.error) ? "有超限失败的附件，请先移除" : "发送真实邮件"}>
+              <button
+                onClick={() => setConfirmOpen(true)}
+                disabled={sending || !docPlain(draftHtml).trim() || pendingAtt.some((a) => a.error)}
+                className="flex h-7 items-center gap-1 rounded-md bg-neutral-900 px-3 text-[11.5px] font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-default disabled:bg-neutral-200 disabled:text-neutral-400"
+              >
+                {sending ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
+                {sending ? "发送中…" : "发送邮件"}
+              </button>
+            </Tip>
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { FileTypeIcon } from "@/components/file-type-icon";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Tip, TooltipProvider } from "@/components/ui/tooltip";
 import { OverflowTip } from "@/components/ui/overflow-tip";
 import { Avatar, Body, TIME_GAP_MIN, type Att, type MailMsg } from "@/components/mail-body";
 import type { AdvisorRow } from "@/lib/advisors";
@@ -36,9 +36,11 @@ export function MailThread({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !mails) return;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight;
-    }));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight;
+      }),
+    );
   }, [mails]);
 
   // messageId → 本地 id，用于 Re: 引用条定位原信
@@ -115,7 +117,7 @@ export function MailThread({
         </div>
       ) : (
         <div className="flex flex-col gap-7">
-          {grouped.map((g, gi) => (
+          {grouped.map((g) => (
             <div key={g.date} className="flex flex-col gap-5">
               {g.items.map((m, mi) => {
                 const atts: Att[] = JSON.parse(m.attachments || "[]");
@@ -148,9 +150,7 @@ export function MailThread({
                     <div className={cn("flex items-start gap-2.5", out ? "flex-row-reverse" : "flex-row")}>
                       <Avatar name={advisor.name} self={out} />
                       <div className={cn("flex max-w-[560px] flex-col", out ? "items-end" : "items-start")}>
-                        {out ? null : (
-                          <span className="mb-0.5 text-[10.5px] text-neutral-400">{advisor.name}</span>
-                        )}
+                        {out ? null : <span className="mb-0.5 text-[10.5px] text-neutral-400">{advisor.name}</span>}
                         <div
                           className={cn(
                             "rounded-lg px-3 py-2",
@@ -189,25 +189,34 @@ export function MailThread({
                                         <button
                                           onClick={(e) => {
                                             e.stopPropagation();
-                                            onPreviewAtt({ mailId: m.id, index: i, name: a.name, ext: a.ext, size: a.size });
+                                            onPreviewAtt({
+                                              mailId: m.id,
+                                              index: i,
+                                              name: a.name,
+                                              ext: a.ext,
+                                              size: a.size,
+                                            });
                                           }}
                                           aria-label="预览"
                                           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04]"
                                         >
                                           <FileTypeIcon ext={a.ext} size={13} className="shrink-0" />
-                                          <span ref={ref} className="max-w-[220px] truncate text-content-default">{a.name}</span>
+                                          <span ref={ref} className="max-w-[220px] truncate text-content-default">
+                                            {a.name}
+                                          </span>
                                           <span className="shrink-0 text-[10px] text-content-muted">
                                             {Math.max(1, Math.round(a.size / 1024))} KB
                                           </span>
                                         </button>
-                                        <a
-                                          href={`/api/mail/attachment?id=${m.id}&i=${i}&dl=1`}
-                                          onClick={(e) => e.stopPropagation()}
-                                          title="下载"
-                                          className="flex size-6 shrink-0 items-center justify-center rounded text-content-subtle transition-colors hover:bg-black/[0.06] hover:text-content-emphasis"
-                                        >
-                                          <Download size={11} />
-                                        </a>
+                                        <Tip label="下载">
+                                          <a
+                                            href={`/api/mail/attachment?id=${m.id}&i=${i}&dl=1`}
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="flex size-6 shrink-0 items-center justify-center rounded text-content-subtle transition-colors hover:bg-black/[0.06] hover:text-content-emphasis"
+                                          >
+                                            <Download size={11} />
+                                          </a>
+                                        </Tip>
                                       </div>
                                     )}
                                   </OverflowTip>
