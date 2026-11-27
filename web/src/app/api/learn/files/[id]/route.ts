@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { NextResponse } from "next/server";
+import { getRun } from "@/lib/ai/agent/runs";
 import { resolveStored } from "@/lib/files/stored-path";
 import { prisma } from "@/lib/prisma";
 
@@ -12,7 +13,7 @@ const TYPES: Record<string, string> = {
   ppsx: "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
   ppsm: "application/vnd.ms-powerpoint.slideshow.macroEnabled.12",
   potx: "application/vnd.openxmlformats-officedocument.presentationml.template",
-  potm: "application/vnd.ms-powerpoint.template.macroEnabled.12",
+  potm: "application/vnd.ms-powerpoint.presentationml.template.macroEnabled.12",
   ppt: "application/vnd.ms-powerpoint",
   pot: "application/vnd.ms-powerpoint",
   pps: "application/vnd.ms-powerpoint",
@@ -47,11 +48,20 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   }
 }
 
-/** 删除单个课件 / 插图登记与磁盘文件 */
+/**
+ * 删除课件 / 插图登记与磁盘文件：只删这一行和它的源文件——已生成的正文、章节、版本和被正文引用的插图都保留。
+ * 数据库删除成功即视为已移除；磁盘删除失败只留下可清理的孤儿文件，不把已消失的行误报为删除失败。
+ * 课件批量生成进行中返回 409。
+ */
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const row = await prisma.learnFile.findUnique({ where: { id: Number(id) } }).catch(() => null);
   if (!row) return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
+  const active = getRun(`course-review:${row.courseId}`);
+  if (active?.phase === "running") {
+    return NextResponse.json({ ok: false, error: "该课件正在生成中，请先停止后再删除" }, { status: 409 });
+  }
+
   await prisma.learnFile.delete({ where: { id: row.id } });
   const abs = resolveStored(row.storedPath);
   if (abs) await fs.rm(path.join(abs), { force: true }).catch(() => null);

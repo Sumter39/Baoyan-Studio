@@ -1,0 +1,10 @@
+/* 进度亮头与粒子喷流：读取 / 撰写进度条与方案对比页共用，颜色由 --green 控制。
+   关键帧 progress-preview-spark 定义在 globals.css。 */
+.progress-option-front { position: absolute; top: 50%; width: 0; height: 0; color: var(--green, #10b981); pointer-events: none; }
+.progress-option-tail { position: absolute; right: 0; top: -3px; width: 80px; height: 6px; background: linear-gradient(to right, transparent, var(--green, #10b981)); border-radius: 999px; filter: drop-shadow(0 0 4px var(--green, #10b981)); }
+.progress-option-halo { position: absolute; right: 3px; top: -5px; width: 40px; height: 10px; border-radius: 999px; background: linear-gradient(to right, transparent, var(--green, #10b981)); opacity: 0.32; filter: blur(4px); }
+.progress-option-spray { position: absolute; left: -86px; top: -30px; width: 118px; height: 60px; overflow: visible; }
+.progress-option-spark { fill: currentColor; opacity: 0; filter: drop-shadow(0 0 1px var(--green, #10b981)); animation: progress-preview-spark 800ms ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .progress-option-spark { display: none; }
+}

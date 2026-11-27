@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { NextResponse } from "next/server";
 import { dataProfile } from "@/lib/data-profile";
+import { uniqueName } from "@/lib/files/unique-name";
 import { prisma } from "@/lib/prisma";
 
 const MAX_SIZE = 10 * 1024 * 1024;
@@ -40,24 +41,14 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const buf = Buffer.from(await file.arrayBuffer());
     const dir = path.join(dataProfile.uploadRoot, "learn", String(courseId));
     await fs.mkdir(dir, { recursive: true });
-    // 同名插图会让预览串图、保存清理也没法精确：编辑器上传的重名图自动改成 image-2.png
-    const taken = new Set(
-      (
-        await prisma.learnFile.findMany({
-          where: { courseId, kind: "figure" },
-          select: { name: true },
-        })
-      ).map((r) => r.name.toLowerCase()),
-    );
-    let name = file.name.split(/[\\/]/).pop() ?? file.name;
-    if (taken.has(name.toLowerCase())) {
-      const dot = name.lastIndexOf(".");
-      const base = dot > 0 ? name.slice(0, dot) : name;
-      const extPart = dot > 0 ? name.slice(dot) : "";
-      let n = 2;
-      while (taken.has(`${base}-${n}${extPart}`.toLowerCase())) n++;
-      name = `${base}-${n}${extPart}`;
-    }
+    // 同名插图会让预览串图、保存清理也没法精确：重名图按统一规则改成 image (2).png
+    const taken = (
+      await prisma.learnFile.findMany({
+        where: { courseId, kind: "figure" },
+        select: { name: true },
+      })
+    ).map((r) => r.name);
+    const name = uniqueName(file.name.split(/[\\/]/).pop() ?? file.name, taken);
     const diskName = `${Date.now()}_${sanitizeDiskName(name)}`;
     await fs.writeFile(path.join(dir, diskName), buf);
     const row = await prisma.learnFile.create({

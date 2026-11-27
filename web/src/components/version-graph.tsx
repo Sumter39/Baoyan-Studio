@@ -1,8 +1,9 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CornerDownRight, GitBranch, History, MessageSquare, Pencil, X } from "lucide-react";
+import { CornerDownRight, FileInput, GitBranch, History, MessageSquare, Pencil, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // —— 排版逆向自 VSCode 内置源代码管理「图表」（workbench.desktop.main.js 的 _wn/Ewn）：
@@ -109,7 +110,7 @@ function buildGraph(commits: GraphCommit[]): GraphRow[] {
     const hi = lineHi[li];
     const first = lines[li][0];
     const anchor = displayParent(first.id);
-    const parentCol = anchor !== null && lineOf.has(anchor) ? colOfLine.get(lineOf.get(anchor)!) ?? 0 : 0;
+    const parentCol = anchor !== null && lineOf.has(anchor) ? (colOfLine.get(lineOf.get(anchor)!) ?? 0) : 0;
     const cands: number[] = [];
     for (let col = 0; col < columns.length; col++) {
       if (columns[col].every((iv) => iv.hi < lo || iv.lo > hi)) cands.push(col);
@@ -132,7 +133,10 @@ function buildGraph(commits: GraphCommit[]): GraphRow[] {
     };
     const col = cands
       .map((c) => ({ c, n: cross(c) }))
-      .sort((a, b) => a.n - b.n || (span >= LONG_SPAN_ROWS ? b.c - a.c : Math.abs(a.c - parentCol) - Math.abs(b.c - parentCol)))[0].c;
+      .sort(
+        (a, b) =>
+          a.n - b.n || (span >= LONG_SPAN_ROWS ? b.c - a.c : Math.abs(a.c - parentCol) - Math.abs(b.c - parentCol)),
+      )[0].c;
     colOfLine.set(li, col);
     columns[col].push({ lo, hi });
   }
@@ -241,25 +245,31 @@ export function VersionGraphDialog({
     const idx = commits.findIndex((c) => c.id === selectedId);
     if (idx < 0) return null;
     return detailFor(commits[idx], idx > 0 ? commits[idx - 1] : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, selectedId, commits]);
-  // 详情面板正文（异步）：课程 diff 链按节点向后端取；换节点先清空再等新详情
-  const [asyncDetail, setAsyncDetail] = useState<{ id: number; blocks: GraphDetailBlock[] } | null>(null);
+  }, [open, selectedId, commits, detailFor]);
+  // 详情面板正文（异步）：课程 diff 链按节点向后端取；请求身份随输入变化，旧详情自然失效
+  const detailRequest = useMemo(
+    () => ({ open, selectedId, commits, detailLoader }),
+    [open, selectedId, commits, detailLoader],
+  );
+  const [asyncDetail, setAsyncDetail] = useState<{
+    request: typeof detailRequest;
+    blocks: GraphDetailBlock[];
+  } | null>(null);
   useEffect(() => {
-    setAsyncDetail(null);
-    if (!detailLoader || !open || selectedId == null) return;
-    const idx = commits.findIndex((c) => c.id === selectedId);
+    const { open: isOpen, selectedId: id, commits: nodes, detailLoader: load } = detailRequest;
+    if (!load || !isOpen || id == null) return;
+    const idx = nodes.findIndex((c) => c.id === id);
     if (idx < 0) return;
     let alive = true;
-    void detailLoader(commits[idx], idx > 0 ? commits[idx - 1] : null).then((blocks) => {
-      if (alive) setAsyncDetail({ id: selectedId, blocks });
+    void load(nodes[idx], idx > 0 ? nodes[idx - 1] : null).then((blocks) => {
+      if (alive) setAsyncDetail({ request: detailRequest, blocks });
     });
     return () => {
       alive = false;
     };
-  }, [open, selectedId, commits, detailLoader]);
+  }, [detailRequest]);
   const detail = detailLoader
-    ? asyncDetail && asyncDetail.id === selectedId
+    ? asyncDetail?.request === detailRequest
       ? asyncDetail.blocks
       : null
     : syncDetail;
@@ -279,15 +289,18 @@ export function VersionGraphDialog({
     <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-neutral-50/40 px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <GitBranch size={14} className="shrink-0 text-neutral-700" />
-        <h2 className="truncate text-[13.5px] font-medium text-content-emphasis">{title}（{rows?.length ?? 0}）</h2>
+        <h2 className="truncate text-[13.5px] font-medium text-content-emphasis">
+          {title}（{rows?.length ?? 0}）
+        </h2>
       </div>
-      <button
-        onClick={onClose}
-        title="关闭"
-        className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-      >
-        <X size={15} />
-      </button>
+      <Tip label="关闭">
+        <button
+          onClick={onClose}
+          className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+        >
+          <X size={15} />
+        </button>
+      </Tip>
     </div>
   );
 
@@ -314,15 +327,15 @@ export function VersionGraphDialog({
   }
 
   const byId = new Map(commits.map((c) => [c.id, c]));
-  const selected = selectedId != null ? byId.get(selectedId) ?? null : null;
+  const selected = selectedId != null ? (byId.get(selectedId) ?? null) : null;
   // 泳道区固定宽：按全表最大泳道数算，各行文本同一起点（严格左对齐）
   const graphW = LANE_W * (Math.max(...rows.map((r) => r.lanes)) + 1);
 
   /** 恢复链的内容源头：目标若是恢复节点则继续上溯，取最早的非恢复节点（同链恢复节点共用它的内容身份） */
   const contentAnchor = (c: GraphCommit): GraphCommit | null => {
-    let cur = c.parentId != null ? byId.get(c.parentId) ?? null : null;
+    let cur = c.parentId != null ? (byId.get(c.parentId) ?? null) : null;
     while (cur?.action === "restore") {
-      cur = cur.parentId != null ? byId.get(cur.parentId) ?? null : null;
+      cur = cur.parentId != null ? (byId.get(cur.parentId) ?? null) : null;
     }
     return cur;
   };
@@ -347,6 +360,8 @@ export function VersionGraphDialog({
         return { icon: History, label: "恢复", cls: "border-amber-200 bg-amber-50 text-amber-700" };
       case "save":
         return { icon: Pencil, label: "编辑", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+      case "import":
+        return { icon: FileInput, label: "课件", cls: "border-violet-200 bg-violet-50 text-violet-700" };
       case "init":
         return null;
       default:
@@ -384,21 +399,27 @@ export function VersionGraphDialog({
       />
       <div
         className="relative flex h-[min(76vh,640px)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl transition-[width] duration-300 ease-out"
-        style={{ width: selected ? "min(94vw, 1010px)" : "min(92vw, 672px)", animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)" }}
+        style={{
+          width: selected ? "min(94vw, 1010px)" : "min(92vw, 672px)",
+          animation: "modal-in 220ms cubic-bezier(0.16, 1, 0.3, 1)",
+        }}
       >
         {/* 头部：标题 + 关闭 */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-neutral-50/40 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <GitBranch size={14} className="shrink-0 text-neutral-700" />
-            <h2 className="truncate text-[13.5px] font-medium text-content-emphasis">{title}（{rows?.length ?? 0}）</h2>
+            <h2 className="truncate text-[13.5px] font-medium text-content-emphasis">
+              {title}（{rows?.length ?? 0}）
+            </h2>
           </div>
-          <button
-            onClick={onClose}
-            title="关闭"
-            className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-          >
-            <X size={15} />
-          </button>
+          <Tip label="关闭">
+            <button
+              onClick={onClose}
+              className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+            >
+              <X size={15} />
+            </button>
+          </Tip>
         </div>
 
         {/* 中区：泳道列表 + 节点详情面板（宽度过渡，从左长到右） */}
@@ -408,13 +429,33 @@ export function VersionGraphDialog({
               const c = row.commit;
               const isSelected = c.id === selectedId;
               return (
-                <div key={c.id} className={cn("flex h-7 items-center gap-2 pl-2 pr-3", isSelected ? "bg-blue-50" : "hover:bg-neutral-50")}>
-                  <svg width={graphW} height={ROW_HEIGHT} viewBox={`0 0 ${graphW} ${ROW_HEIGHT}`} className="shrink-0" aria-hidden>
+                <div
+                  key={c.id}
+                  className={cn(
+                    "flex h-7 items-center gap-2 pl-2 pr-3",
+                    isSelected ? "bg-blue-50" : "hover:bg-neutral-50",
+                  )}
+                >
+                  <svg
+                    width={graphW}
+                    height={ROW_HEIGHT}
+                    viewBox={`0 0 ${graphW} ${ROW_HEIGHT}`}
+                    className="shrink-0"
+                    aria-hidden
+                  >
                     {row.segs.map((s, i) => (
                       <path key={i} d={s.d} fill="none" stroke={s.color} strokeWidth={2} strokeLinecap="round" />
                     ))}
                     {row.dots.map((d, i) => (
-                      <circle key={i} cx={d.x} cy={ROW_HEIGHT / 2} r={d.r} fill={d.color} stroke="#fff" strokeWidth={2} />
+                      <circle
+                        key={i}
+                        cx={d.x}
+                        cy={ROW_HEIGHT / 2}
+                        r={d.r}
+                        fill={d.color}
+                        stroke="#fff"
+                        strokeWidth={2}
+                      />
                     ))}
                   </svg>
                   <button
@@ -427,7 +468,12 @@ export function VersionGraphDialog({
                       return (
                         <span className="inline-flex w-[58px] shrink-0 items-center">
                           {pill ? (
-                            <span className={cn("inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[11px] font-medium", pill.cls)}>
+                            <span
+                              className={cn(
+                                "inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[11px] font-medium",
+                                pill.cls,
+                              )}
+                            >
                               <pill.icon size={10} className="shrink-0" />
                               {pill.label}
                             </span>
@@ -455,8 +501,8 @@ export function VersionGraphDialog({
                           onMouseLeave={() => setCard(null)}
                           className="inline-block max-w-full truncate align-middle text-[12.5px] text-neutral-800"
                         >
-                          {/* 编辑行右侧留空；对话/初始行显示生成指令（取不到就留空，不兜底） */}
-                          {c.action === "save" ? "" : promptOf(c)}
+                          {/* 编辑行右侧留空；课件行显示课件名；对话/初始行显示生成指令（取不到就留空，不兜底） */}
+                          {c.action === "save" ? "" : c.action === "import" ? (c.hint ?? "") : promptOf(c)}
                         </span>
                       </span>
                     )}
@@ -487,7 +533,10 @@ export function VersionGraphDialog({
           </div>
 
           {/* 节点详情面板：宽度过渡（从左长到右）；正文由调用方渲染，相对上一版的新增/删除块高亮 */}
-          <div className="shrink-0 overflow-hidden transition-[width] duration-300 ease-out" style={{ width: selected ? 408 : 0 }}>
+          <div
+            className="shrink-0 overflow-hidden transition-[width] duration-300 ease-out"
+            style={{ width: selected ? 408 : 0 }}
+          >
             {selected ? (
               <div className="flex h-full w-[408px] flex-col border-l border-border-subtle bg-neutral-50/40">
                 {/* 面板头：动作标签 + 字数 */}
@@ -495,21 +544,29 @@ export function VersionGraphDialog({
                   {(() => {
                     const pill = actionPill(selected.action);
                     return pill ? (
-                      <span className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium", pill.cls)}>
+                      <span
+                        className={cn(
+                          "inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium",
+                          pill.cls,
+                        )}
+                      >
                         <pill.icon size={10} className="shrink-0" />
                         {pill.label}
                       </span>
                     ) : null;
                   })()}
-                  {selected.hint ? <span className="min-w-0 truncate text-[11px] text-neutral-400">{selected.hint}</span> : null}
+                  {selected.hint ? (
+                    <span className="min-w-0 truncate text-[11px] text-neutral-400">{selected.hint}</span>
+                  ) : null}
                   <span className="shrink-0 text-[10.5px] tabular-nums text-neutral-400">{selected.words} 字</span>
-                  <button
-                    onClick={() => setSelectedId(null)}
-                    title="收起详情"
-                    className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-                  >
-                    <X size={13} />
-                  </button>
+                  <Tip label="收起详情">
+                    <button
+                      onClick={() => setSelectedId(null)}
+                      className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+                    >
+                      <X size={13} />
+                    </button>
+                  </Tip>
                 </div>
                 {/* 正文：与上一版的块级 diff（绿=这步新增，红=这步删除）；异步详情未到时显示载入中 */}
                 <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
@@ -538,16 +595,16 @@ export function VersionGraphDialog({
                 </div>
                 {/* 唯一动作：恢复到此版（内容宽居中，两侧留白） */}
                 <div className="flex shrink-0 items-center justify-center border-t border-neutral-200 bg-white/60 px-3 py-2.5">
-                  <button
-                    onClick={() => onRestoreRequest(selected)}
-                    disabled={selected.id === headId}
-                    title={selected.id === headId ? "这就是当前正文" : restoreHint}
-                    data-tt-side="bottom"
-                    className="inline-flex h-8 w-[260px] items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-white text-[12.5px] text-neutral-700 transition-colors hover:border-neutral-300 hover:bg-neutral-50 disabled:cursor-default disabled:bg-neutral-50 disabled:text-neutral-300"
-                  >
-                    <History size={12} />
-                    {selected.id === headId ? "当前版本" : "恢复到此版"}
-                  </button>
+                  <Tip label={selected.id === headId ? "这就是当前正文" : restoreHint} side="bottom">
+                    <button
+                      onClick={() => onRestoreRequest(selected)}
+                      disabled={selected.id === headId}
+                      className="inline-flex h-8 w-[260px] items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-white text-[12.5px] text-neutral-700 transition-colors hover:border-neutral-300 hover:bg-neutral-50 disabled:cursor-default disabled:bg-neutral-50 disabled:text-neutral-300"
+                    >
+                      <History size={12} />
+                      {selected.id === headId ? "当前版本" : "恢复到此版"}
+                    </button>
+                  </Tip>
                 </div>
               </div>
             ) : null}
