@@ -233,7 +233,7 @@ export async function addMajor(targetId: number) {
     data: {
       targetId,
       sortOrder: (last?.sortOrder ?? 0) + 1,
-      status: "意向",
+      status: "正在报名中",
     },
   });
   revalidatePath(`/targets/${targetId}`);
