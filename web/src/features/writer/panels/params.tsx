@@ -64,7 +64,6 @@ export function WriterParams({
   pickSchool,
   pickCollege,
   pickAdvisor,
-  targetMajors,
   curMajorSchool,
   curMajorCollege,
   majorSchoolOptions,

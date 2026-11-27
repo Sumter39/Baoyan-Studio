@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Body } from "@/components/mail-body";
@@ -12,11 +13,7 @@ const mailTime = (sentAt: string) =>
 
 /** 未勾选提示行（三卡共用口径：告诉用户当前素材范围对生成的影响） */
 function CardHint({ text }: { text: string }) {
-  return (
-    <p className="shrink-0 px-1.5 pb-1 pt-1 text-[10.5px] leading-relaxed text-neutral-400">
-      {text}
-    </p>
-  );
+  return <p className="shrink-0 px-1.5 pb-1 pt-1 text-[10.5px] leading-relaxed text-neutral-400">{text}</p>;
 }
 
 /** 勾选核对卡：往来邮件 / 经历素材 / 荣誉奖项三卡同款交互：点行向下展开详情（再点同行收起；行点击与勾选框互不干扰） */
@@ -100,7 +97,9 @@ export function CheckCard({
                         ) : null}
                       </div>
                       {open ? (
-                        <div className="mx-1.5 mb-1 max-h-44 overflow-y-auto rounded-md bg-neutral-50 px-2 py-1">{r.detail}</div>
+                        <div className="mx-1.5 mb-1 max-h-44 overflow-y-auto rounded-md bg-neutral-50 px-2 py-1">
+                          {r.detail}
+                        </div>
                       ) : null}
                     </div>
                   );
@@ -134,27 +133,35 @@ export function MailCheckCard({
   const [shownId, setShownId] = useState<number | null>(null);
   const [revealed, setRevealed] = useState(false);
   const closeTimer = useRef(0);
-  useEffect(() => {
+  const revealFrames = useRef<[number, number]>([0, 0]);
+  const cancelReveal = () => {
+    cancelAnimationFrame(revealFrames.current[0]);
+    cancelAnimationFrame(revealFrames.current[1]);
+    revealFrames.current = [0, 0];
+  };
+  const reveal = (id: number) => {
     window.clearTimeout(closeTimer.current);
-    if (openId != null) {
-      setShownId(openId);
-      // 双 rAF：先让 flex-0/opacity-0 的首帧真正上屏再翻 revealed——单 rAF 会在首帧绘制前就到终态，transition 被跳过
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setRevealed(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
-    }
-    if (shownId !== null) {
-      setRevealed(false);
-      closeTimer.current = window.setTimeout(() => setShownId(null), 220);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openId]);
-  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+    cancelReveal();
+    setOpenId(id);
+    setShownId(id);
+    setRevealed(false);
+    // 双 rAF：先让 flex-0/opacity-0 的首帧真正上屏再翻 revealed——单 rAF 会在首帧绘制前就到终态，transition 被跳过
+    revealFrames.current[0] = requestAnimationFrame(() => {
+      revealFrames.current[1] = requestAnimationFrame(() => setRevealed(true));
+    });
+  };
+  const close = () => {
+    cancelReveal();
+    setOpenId(null);
+    setRevealed(false);
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setShownId(null), 220);
+  };
+  useEffect(() => () => {
+    window.clearTimeout(closeTimer.current);
+    cancelAnimationFrame(revealFrames.current[0]);
+    cancelAnimationFrame(revealFrames.current[1]);
+  }, []);
   const shown = mails.find((m) => m.id === shownId) ?? null;
   const out = shown?.direction !== "in";
   const peer = advisorName ?? "老师";
@@ -182,7 +189,7 @@ export function MailCheckCard({
                     return (
                       <div
                         key={m.id}
-                        onClick={() => setOpenId(open ? null : m.id)}
+                        onClick={() => (open ? close() : reveal(m.id))}
                         className={cn(
                           "flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1.5 text-[12px] text-content-default transition-colors",
                           open ? "bg-blue-50 hover:bg-blue-100" : "hover:bg-neutral-50",
@@ -198,16 +205,17 @@ export function MailCheckCard({
                         <span
                           className={cn(
                             "shrink-0 rounded px-1 py-px text-[10px] font-medium",
-                            m.direction === "in" ? (open ? "bg-white text-blue-600" : "bg-blue-50 text-blue-600") : "bg-neutral-200/70 text-neutral-600",
+                            m.direction === "in"
+                              ? open
+                                ? "bg-white text-blue-600"
+                                : "bg-blue-50 text-blue-600"
+                              : "bg-neutral-200/70 text-neutral-600",
                           )}
                         >
                           {m.direction === "in" ? (advisorName ? advisorName.slice(0, 1) : "老师") : "我"}
                         </span>
                         <span
-                          className={cn(
-                            "min-w-0 flex-1 truncate leading-snug",
-                            open && "font-medium text-blue-700",
-                          )}
+                          className={cn("min-w-0 flex-1 truncate leading-snug", open && "font-medium text-blue-700")}
                         >
                           {m.subject || "（无主题）"}
                         </span>
@@ -234,14 +242,15 @@ export function MailCheckCard({
                     revealed ? "opacity-100" : "opacity-0",
                   )}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setOpenId(null)}
-                    title="收起"
-                    className="absolute right-1.5 top-1.5 z-10 flex size-5 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-black/5 hover:text-neutral-700"
-                  >
-                    <X size={12} />
-                  </button>
+                  <Tip label="收起">
+                    <button
+                      type="button"
+                      onClick={close}
+                      className="absolute right-1.5 top-1.5 z-10 flex size-5 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-black/5 hover:text-neutral-700"
+                    >
+                      <X size={12} />
+                    </button>
+                  </Tip>
                   {/* 邮件内容格式：主题 + Body 双管线（正文排版/引用条/展开全文与导师往来信同源） */}
                   {shown.subject ? (
                     <div className="mb-1 pr-7 text-[11px] font-medium leading-snug text-content-muted">

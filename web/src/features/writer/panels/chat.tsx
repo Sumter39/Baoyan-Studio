@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { type Ref, useMemo, useState } from "react";
 import { ArrowDown, Check, Copy, Download, Pencil } from "lucide-react";
 import { BorderBeam } from "border-beam";
@@ -13,7 +14,13 @@ import { toast } from "@/lib/toast";
 import { copyRichDoc, toDocHtml } from "@/lib/doc-html";
 import { downloadHtmlAsDocx } from "@/features/writer/docx-export";
 import { type Attachment, type CommitRow } from "@/lib/writer";
-import { type ChatMsg, type ExecEntry, type ParkedState, type QuoteSelection, type ThoughtSeg } from "@/lib/ai/agent/types";
+import {
+  type ChatMsg,
+  type ExecEntry,
+  type ParkedState,
+  type QuoteSelection,
+  type ThoughtSeg,
+} from "@/lib/ai/agent/types";
 import type { MaterialFile } from "@/lib/materials";
 import { formatChatTime } from "@/lib/utils";
 import { AskPendingForm } from "@/components/chat/ask-form";
@@ -26,7 +33,8 @@ import { ResultDiff } from "@/features/writer/editor/diff";
 
 /** 思考块秒数：与 ZCode 秒表口径一致（秒级向上取整，最少 1） */
 /** 思考分段：新数据 thoughtSegs；旧数据 thought 单字段折算成单段（ZCode：思考按消息内出现顺序渲染成独立块） */
-const thoughtSegsOf = (m: ChatMsg): ThoughtSeg[] => m.thoughtSegs ?? (m.thought ? [{ text: m.thought, ms: m.thoughtMs }] : []);
+const thoughtSegsOf = (m: ChatMsg): ThoughtSeg[] =>
+  m.thoughtSegs ?? (m.thought ? [{ text: m.thought, ms: m.thoughtMs }] : []);
 const segSecs = (s: ThoughtSeg) => (s.ms ? Math.max(1, Math.ceil(s.ms / 1000)) : null);
 
 /** 对话区纯文本说明的渲染：连续换行（\n\n+）合并为分段、段间固定 8px——模型的空行分段习惯不影响视觉节奏；
@@ -37,7 +45,10 @@ function NoteText({ text }: { text: string }) {
     .split(/\n{2,}/)
     .filter((p) => p.trim());
   return (
-    <div data-quote-source="note" className="min-w-0 space-y-2 text-justify text-[14px] leading-[1.625] text-neutral-800">
+    <div
+      data-quote-source="note"
+      className="min-w-0 space-y-2 text-justify text-[14px] leading-[1.625] text-neutral-800"
+    >
       {paras.map((p, i) => (
         <div key={i} className="whitespace-pre-wrap break-words">
           {p}
@@ -156,8 +167,12 @@ export function ChatPanel({
         const node = commits[idx];
         const prevNode =
           node.action === "restore"
-            ? idx > 0 ? commits[idx - 1] : null
-            : node.parentId != null ? byId.get(node.parentId) : null;
+            ? idx > 0
+              ? commits[idx - 1]
+              : null
+            : node.parentId != null
+              ? byId.get(node.parentId)
+              : null;
         map.set(i, { prev: prevNode ? prevNode.content : null, content: node.content });
       }
     });
@@ -198,248 +213,252 @@ export function ChatPanel({
         className="mt-5 min-h-0 flex-1 overflow-y-auto pr-1 [scrollbar-gutter:stable] [overflow-anchor:none]"
       >
         <div ref={contentRef} className="mx-auto flex w-full max-w-[768px] flex-col gap-5 px-3 pb-4">
-        {messages.map((m, i) => {
-          const sides = diffSides.get(i);
-          const segs = thoughtSegsOf(m);
-          return m.role === "system" ? (
-            /* 系统事件行（ZCode 式）：编辑翠绿/恢复琥珀与版本图谱标签同族；中止 = 中性灰（文案「对话已中止」） */
-            <div key={i} data-mi={i} className="flex min-w-0 flex-col">
-              <EventLine
-                text={m.content}
-                tone={m.content === "邮件已恢复" ? "restore" : m.content === "对话已中止" ? "stop" : "edit"}
-              />
-              {sides ? (
-                <div className="mt-2">
-                  <ResultDiff
-                    open={openDiffIdx === i}
-                    onToggle={() => setOpenDiffIdx((cur) => (cur === i ? null : i))}
-                    prev={sides.prev}
-                    content={sides.content}
-                  />
-                </div>
-              ) : null}
-            </div>
-          ) : m.role === "user" ? (
-            <div key={i} data-mi={i} className="group/user-row relative flex flex-col items-end">
-              {editingIdx === i ? (
-                <div className="w-[85%] rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] p-3">
-                  <textarea
-                    autoFocus
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setEditingIdx(null);
-                    }}
-                    rows={Math.max(2, draft.split("\n").length)}
-                    className="w-full resize-none bg-transparent text-[14px] leading-[1.625] text-[#0c274a] outline-none"
-                  />
-                  <div className="mt-1.5 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-neutral-400">保存将剔除这轮对话并按新指令重新生成</span>
-                    <div className="flex gap-1.5">
-                      <button
-                        onClick={() => setEditingIdx(null)}
-                        className="rounded-full border border-neutral-200 bg-white px-3 py-1 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50"
-                      >
-                        取消
-                      </button>
-                      <button
-                        onClick={() => {
-                          const text = draft.trim();
-                          setEditingIdx(null);
-                          if (text && text !== m.content) onEditRerun(i, text);
-                        }}
-                        className="rounded-full bg-neutral-900 px-3 py-1 text-[12px] text-white transition-colors hover:bg-neutral-700"
-                      >
-                        保存并重发
-                      </button>
-                    </div>
+          {messages.map((m, i) => {
+            const sides = diffSides.get(i);
+            const segs = thoughtSegsOf(m);
+            return m.role === "system" ? (
+              /* 系统事件行（ZCode 式）：编辑翠绿/恢复琥珀与版本图谱标签同族；中止 = 中性灰（文案「对话已中止」） */
+              <div key={i} data-mi={i} className="flex min-w-0 flex-col">
+                <EventLine
+                  text={m.content}
+                  tone={m.content === "邮件已恢复" ? "restore" : m.content === "对话已中止" ? "stop" : "edit"}
+                />
+                {sides ? (
+                  <div className="mt-2">
+                    <ResultDiff
+                      open={openDiffIdx === i}
+                      onToggle={() => setOpenDiffIdx((cur) => (cur === i ? null : i))}
+                      prev={sides.prev}
+                      content={sides.content}
+                    />
                   </div>
-                </div>
-              ) : (
-                <>
-                  {/* 本轮带的附件（官网口径：图片缩略图与文档宽卡不进消息气泡，独立排在气泡上方右对齐，间距 10px 同官网） */}
-                  {m.images?.length || m.aKeys?.some((k) => !k.image) ? (
-                    <div className="mb-1.5 flex max-w-[min(36rem,85%)] flex-wrap items-start justify-end gap-2.5">
-                      {m.images?.map((src, k) => (
-                        <AttImageThumb
-                          key={k}
-                          src={src}
-                          alt="贴图"
-                          onClick={() => setBubbleImg({ kind: "image", name: "贴图", src })}
-                        />
-                      ))}
-                      {m.aKeys
-                        ?.filter((k) => !k.image)
-                        .map((k) => (
-                          <AttDocCard
-                            key={k.key}
-                            name={k.name}
-                            ext={k.ext}
-                            size={k.size}
-                            onClick={() =>
-                              void openBubbleAtt({
-                                key: k.key,
-                                name: k.name,
-                                ext: k.ext,
-                                kind: "doc",
-                                ...(k.id != null ? { sourceId: k.id } : {}),
-                              })
-                            }
-                          />
-                        ))}
-                    </div>
-                  ) : null}
-                  {/* 气泡随内容伸缩，上限封顶留出左侧空隙：长文本在帽内换行，不顶满整行；纯附件轮次无正文不渲染空帽 */}
-                  {m.content.trim() ? (
-                    <div className="max-w-[min(36rem,85%)] whitespace-pre-wrap break-words rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] px-4 py-2 text-[14px] leading-[1.625] text-[#0c274a]">
-                      {m.content}
-                    </div>
-                  ) : null}
-                  {!streaming && !parked ? (
-                    // 动作条常驻可命中（不切 pointer-events）：悬停它=悬停容器（:hover 传播到祖先），移过去不会消失；
-                    // 编辑只给最后一条用户消息（ZCode 语义：剔除该轮重发）
-                    <div className="absolute right-0 top-full z-10 mt-0.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user-row:opacity-100">
-                      <button
-                        onClick={() => {
-                          void navigator.clipboard.writeText(m.content);
-                          setCopiedIdx(i);
-                          window.setTimeout(() => setCopiedIdx((cur) => (cur === i ? null : cur)), 1200);
-                        }}
-                          title="复制"
-                          data-tt-side="bottom"
-                          className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
-                      >
-                        {copiedIdx === i ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                      </button>
-                      {i === lastUserIdx ? (
+                ) : null}
+              </div>
+            ) : m.role === "user" ? (
+              <div key={i} data-mi={i} className="group/user-row relative flex flex-col items-end">
+                {editingIdx === i ? (
+                  <div className="w-[85%] rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] p-3">
+                    <textarea
+                      autoFocus
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setEditingIdx(null);
+                      }}
+                      rows={Math.max(2, draft.split("\n").length)}
+                      className="w-full resize-none bg-transparent text-[14px] leading-[1.625] text-[#0c274a] outline-none"
+                    />
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-neutral-400">保存将剔除这轮对话并按新指令重新生成</span>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => setEditingIdx(null)}
+                          className="rounded-full border border-neutral-200 bg-white px-3 py-1 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50"
+                        >
+                          取消
+                        </button>
                         <button
                           onClick={() => {
-                            setEditingIdx(i);
-                            setDraft(m.content);
+                            const text = draft.trim();
+                            setEditingIdx(null);
+                            if (text && text !== m.content) onEditRerun(i, text);
                           }}
-                            title="编辑并重发"
-                            data-tt-side="bottom"
-                            className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
+                          className="rounded-full bg-neutral-900 px-3 py-1 text-[12px] text-white transition-colors hover:bg-neutral-700"
                         >
-                          <Pencil size={14} />
+                          保存并重发
                         </button>
-                      ) : null}
+                      </div>
                     </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* 本轮带的附件（官网口径：图片缩略图与文档宽卡不进消息气泡，独立排在气泡上方右对齐，间距 10px 同官网） */}
+                    {m.images?.length || m.aKeys?.some((k) => !k.image) ? (
+                      <div className="mb-1.5 flex max-w-[min(36rem,85%)] flex-wrap items-start justify-end gap-2.5">
+                        {m.images?.map((src, k) => (
+                          <AttImageThumb
+                            key={k}
+                            src={src}
+                            alt="贴图"
+                            onClick={() => setBubbleImg({ kind: "image", name: "贴图", src })}
+                          />
+                        ))}
+                        {m.aKeys
+                          ?.filter((k) => !k.image)
+                          .map((k) => (
+                            <AttDocCard
+                              key={k.key}
+                              name={k.name}
+                              ext={k.ext}
+                              size={k.size}
+                              onClick={() =>
+                                void openBubbleAtt({
+                                  key: k.key,
+                                  name: k.name,
+                                  ext: k.ext,
+                                  kind: "doc",
+                                  ...(k.id != null ? { sourceId: k.id } : {}),
+                                })
+                              }
+                            />
+                          ))}
+                      </div>
+                    ) : null}
+                    {/* 气泡随内容伸缩，上限封顶留出左侧空隙：长文本在帽内换行，不顶满整行；纯附件轮次无正文不渲染空帽 */}
+                    {m.content.trim() ? (
+                      <div className="max-w-[min(36rem,85%)] whitespace-pre-wrap break-words rounded-xl rounded-tr-xs border border-neutral-200/70 bg-[#e8f3fe] px-4 py-2 text-[14px] leading-[1.625] text-[#0c274a]">
+                        {m.content}
+                      </div>
+                    ) : null}
+                    {!streaming && !parked ? (
+                      // 动作条常驻可命中（不切 pointer-events）：悬停它=悬停容器（:hover 传播到祖先），移过去不会消失；
+                      // 编辑只给最后一条用户消息（ZCode 语义：剔除该轮重发）
+                      <div className="absolute right-0 top-full z-10 mt-0.5 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user-row:opacity-100">
+                        <Tip label="复制" side="bottom">
+                          <button
+                            onClick={() => {
+                              void navigator.clipboard.writeText(m.content);
+                              setCopiedIdx(i);
+                              window.setTimeout(() => setCopiedIdx((cur) => (cur === i ? null : cur)), 1200);
+                            }}
+                            className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
+                          >
+                            {copiedIdx === i ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                          </button>
+                        </Tip>
+                        {i === lastUserIdx ? (
+                          <Tip label="编辑并重发" side="bottom">
+                            <button
+                              onClick={() => {
+                                setEditingIdx(i);
+                                setDraft(m.content);
+                              }}
+                              className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
+                            >
+                              <Pencil size={14} />
+                            </button>
+                          </Tip>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : (
+              <div key={i} data-mi={i} className="group flex min-w-0 flex-col">
+                {m.exec?.length ? <ExecList entries={m.exec} /> : null}
+                {/* ZCode 消息内顺序：思考①（询问前）→ 问答记录 → 思考②…（作答续跑的独立块）→ 正文说明 */}
+                {segs[0] ? <ThoughtBlock thought={segs[0].text} seconds={segSecs(segs[0])} /> : null}
+                {m.exec?.some((e) => e.kind === "ask") ? (
+                  <div className="mt-1.5">
+                    <AskRecord entries={m.exec} />
+                  </div>
+                ) : null}
+                {segs.slice(1).map((s, si) => (
+                  <div key={si} className="mt-1.5">
+                    <ThoughtBlock thought={s.text} seconds={segSecs(s)} />
+                  </div>
+                ))}
+                {m.note?.trim() ? (
+                  <div className="mt-2.5 min-w-0">
+                    <NoteText text={m.note} />
+                  </div>
+                ) : null}
+                {sides ? (
+                  <div className="mt-1.5">
+                    <ResultDiff
+                      open={openDiffIdx === i}
+                      onToggle={() => setOpenDiffIdx((cur) => (cur === i ? null : i))}
+                      prev={sides.prev}
+                      content={sides.content}
+                    />
+                  </div>
+                ) : null}
+                {/* 元信息 + 工具行：ZCode 助手动作行同款——悬停行才浮现；按钮全墨（ghost text-foreground），
+                  时间才是 foreground-subtlest 配方（neutral-700 40% 透明墨）；恢复只走版本图库，无载入钮。
+                  复制/下载只在「该轮真的改了邮件」时出现（sides = 该轮的版本节点），目标是该轮产出的那版 */}
+                <div className="flex items-center gap-1 py-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                  {sides ? (
+                    <>
+                      <Tip label="复制邮件" side="bottom">
+                        <button
+                          onClick={() => {
+                            void copyRichDoc(sides.content).then((ok) => {
+                              if (!ok) {
+                                toast.error("复制失败，请手动选中正文复制");
+                                return;
+                              }
+                              setCopiedIdx(i);
+                              window.setTimeout(() => setCopiedIdx((cur) => (cur === i ? null : cur)), 1200);
+                            });
+                          }}
+                          className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
+                        >
+                          {copiedIdx === i ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                        </button>
+                      </Tip>
+                      <Tip label="下载邮件" side="bottom">
+                        <button
+                          onClick={() =>
+                            void downloadHtmlAsDocx(toDocHtml(sides.content), `${docTitle || "邮件"}.docx`)
+                          }
+                          className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
+                        >
+                          <Download size={14} />
+                        </button>
+                      </Tip>
+                    </>
                   ) : null}
-                </>
-              )}
-            </div>
-          ) : (
-            <div key={i} data-mi={i} className="group flex min-w-0 flex-col">
-              {m.exec?.length ? (
-                <ExecList entries={m.exec} />
-              ) : null}
-              {/* ZCode 消息内顺序：思考①（询问前）→ 问答记录 → 思考②…（作答续跑的独立块）→ 正文说明 */}
-              {segs[0] ? <ThoughtBlock thought={segs[0].text} seconds={segSecs(segs[0])} /> : null}
-              {m.exec?.some((e) => e.kind === "ask") ? (
-                <div className="mt-1.5">
-                  <AskRecord entries={m.exec} />
+                  <span className="ml-auto select-none text-[12px] tabular-nums text-neutral-700/40">
+                    {formatChatTime(m.at)}
+                  </span>
                 </div>
-              ) : null}
-              {segs.slice(1).map((s, si) => (
-                <div key={si} className="mt-1.5">
+              </div>
+            );
+          })}
+          {streaming ? (
+            <div className="min-w-0">
+              {liveExec.length ? <ExecList entries={liveExec} live /> : null}
+              {liveThoughtSegs.map((s, si) => (
+                <div key={si} className={si ? "mt-1.5" : undefined}>
                   <ThoughtBlock thought={s.text} seconds={segSecs(s)} />
                 </div>
               ))}
-              {m.note?.trim() ? (
-                <div className="mt-2.5 min-w-0">
-                  <NoteText text={m.note} />
-                </div>
-              ) : null}
-              {sides ? (
+              {liveExec.some((e) => e.kind === "ask") ? (
                 <div className="mt-1.5">
-                  <ResultDiff
-                    open={openDiffIdx === i}
-                    onToggle={() => setOpenDiffIdx((cur) => (cur === i ? null : i))}
-                    prev={sides.prev}
-                    content={sides.content}
-                  />
+                  <AskRecord entries={liveExec} />
                 </div>
               ) : null}
-              {/* 元信息 + 工具行：ZCode 助手动作行同款——悬停行才浮现；按钮全墨（ghost text-foreground），
-                  时间才是 foreground-subtlest 配方（neutral-700 40% 透明墨）；恢复只走版本图库，无载入钮。
-                  复制/下载只在「该轮真的改了邮件」时出现（sides = 该轮的版本节点），目标是该轮产出的那版 */}
-              <div className="flex items-center gap-1 py-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                {sides ? (
-                  <>
-                    <button
-                      onClick={() => {
-                        void copyRichDoc(sides.content).then((ok) => {
-                          if (!ok) {
-                            toast.error("复制失败，请手动选中正文复制");
-                            return;
-                          }
-                          setCopiedIdx(i);
-                          window.setTimeout(() => setCopiedIdx((cur) => (cur === i ? null : cur)), 1200);
-                        });
-                      }}
-                      title="复制邮件"
-                      data-tt-side="bottom"
-                      className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
-                    >
-                      {copiedIdx === i ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                    </button>
-                    <button
-                      onClick={() => void downloadHtmlAsDocx(toDocHtml(sides.content), `${docTitle || "邮件"}.docx`)}
-                      title="下载邮件"
-                      data-tt-side="bottom"
-                      className="flex size-6 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5"
-                    >
-                      <Download size={14} />
-                    </button>
-                  </>
-                ) : null}
-                <span className="ml-auto select-none text-[12px] tabular-nums text-neutral-700/40">{formatChatTime(m.at)}</span>
-              </div>
+              {liveThought ? (
+                <div
+                  className={liveThoughtSegs.length || liveExec.some((e) => e.kind === "ask") ? "mt-1.5" : undefined}
+                >
+                  <ThoughtBlock thought={liveThought} live={streamPhase === "thinking"} />
+                </div>
+              ) : null}
+              {liveText ? (
+                <div className="mt-2.5 min-w-0">
+                  <NoteText text={liveText} />
+                </div>
+              ) : null}
+              {!liveExec.length && !liveThoughtSegs.length && !liveThought && !liveText ? (
+                <div className="flex items-center gap-1.5 text-[12px] text-neutral-400">
+                  <ThinkingOrb state="working" size={20} theme="light" className="shrink-0" aria-hidden="true" />
+                  <span className="font-medium">{pendingAction}中 · 邮件在右侧同步写入…</span>
+                </div>
+              ) : null}
             </div>
-          );
-        })}
-        {streaming ? (
-          <div className="min-w-0">
-            {liveExec.length ? <ExecList entries={liveExec} live /> : null}
-            {liveThoughtSegs.map((s, si) => (
-              <div key={si} className={si ? "mt-1.5" : undefined}>
-                <ThoughtBlock thought={s.text} seconds={segSecs(s)} />
-              </div>
-            ))}
-            {liveExec.some((e) => e.kind === "ask") ? (
-              <div className="mt-1.5">
-                <AskRecord entries={liveExec} />
-              </div>
-            ) : null}
-            {liveThought ? (
-              <div className={liveThoughtSegs.length || liveExec.some((e) => e.kind === "ask") ? "mt-1.5" : undefined}>
-                <ThoughtBlock thought={liveThought} live={streamPhase === "thinking"} />
-              </div>
-            ) : null}
-            {liveText ? (
-              <div className="mt-2.5 min-w-0">
-                <NoteText text={liveText} />
-              </div>
-            ) : null}
-            {!liveExec.length && !liveThoughtSegs.length && !liveThought && !liveText ? (
-              <div className="flex items-center gap-1.5 text-[12px] text-neutral-400">
-                <ThinkingOrb state="working" size={20} theme="light" className="shrink-0" aria-hidden="true" />
-                <span className="font-medium">{pendingAction}中 · 邮件在右侧同步写入…</span>
-              </div>
-            ) : null}
-          </div>
-        ) : parked ? (
-          // 挂起轮在消息流里只显示执行记录与思考（ZCode 同款：表单占用输入框槽位，不在流内）
-          <div className="min-w-0">
-            {parked.exec.length ? <ExecList entries={parked.exec} /> : null}
-            {parked.thoughtSegs.map((s, si) => (
-              <div key={si} className={si ? "mt-1.5" : undefined}>
-                <ThoughtBlock thought={s.text} seconds={segSecs(s)} />
-              </div>
-            ))}
-          </div>
-        ) : null}
+          ) : parked ? (
+            // 挂起轮在消息流里只显示执行记录与思考（ZCode 同款：表单占用输入框槽位，不在流内）
+            <div className="min-w-0">
+              {parked.exec.length ? <ExecList entries={parked.exec} /> : null}
+              {parked.thoughtSegs.map((s, si) => (
+                <div key={si} className={si ? "mt-1.5" : undefined}>
+                  <ThoughtBlock thought={s.text} seconds={segSecs(s)} />
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -447,15 +466,17 @@ export function ChatPanel({
       <div className="relative mx-auto mt-2 w-full max-w-[768px] shrink-0 px-1 pb-2">
         {jumpable ? (
           /* 回到底部按钮（ZCode EOn/Button size:icon 同款=size-7 内 16px 图标）：圆形描边卡底，锚在输入框 dock 上缘居中，上滑脱离时浮现 */
-          <button
-            type="button"
-            aria-label="滚动到底部"
-            title="滚动到底部"
-            onClick={jumpToBottom}
-            className="absolute bottom-full left-1/2 z-30 mb-2 flex size-7 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-neutral-200/70 bg-white text-neutral-700 shadow-sm transition-colors hover:bg-neutral-100 hover:text-neutral-900"
-          >
-            <ArrowDown size={16} />
-          </button>
+          /* 回到底部按钮（ZCode EOn/Button size:icon 同款=size-7 内 16px 图标）：圆形描边卡底，锚在输入框 dock 上缘居中，上滑脱离时浮现 */
+          <Tip label="滚动到底部">
+            <button
+              type="button"
+              aria-label="滚动到底部"
+              onClick={jumpToBottom}
+              className="absolute bottom-full left-1/2 z-30 mb-2 flex size-7 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-neutral-200/70 bg-white text-neutral-700 shadow-sm transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+            >
+              <ArrowDown size={16} />
+            </button>
+          </Tip>
         ) : null}
         {parked ? (
           // ZCode 同款：挂起的询问直接占用输入框的位置（composer 不渲染），提交后输入框回来

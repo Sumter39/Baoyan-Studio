@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { ModelMessage, UserModelMessage } from "ai";
 
-import { AI_PROMPTS, buildSystemPrompt, buildToolSection } from "@/lib/ai/prompts";
+import { AI_PROMPTS, STATEMENT_ATTACHMENT_RULES, buildSystemPrompt, buildToolSection } from "@/lib/ai/prompts";
 import { modelForFeature } from "@/lib/ai";
 import { agentRunConflict, runAgentStream } from "@/lib/ai/agent/stream";
 import { extractText, isImageExt, readStoredFile, toImagePart, EXTRACT_MAX_CHARS } from "@/lib/ai/extract";
@@ -25,11 +25,9 @@ import {
   type SessionAttachment,
 } from "@/lib/ai/session-attachments";
 import { buildWriterContext, factsJson, persistRound, type PersistMsg } from "@/features/writer/server/persist";
-import { resolveTools } from "@/lib/ai/tools";
+import { createTool, resolveTools } from "@/lib/ai/tools";
 import { sceneMeta } from "@/lib/writer";
 import { prisma } from "@/lib/prisma";
-import { tool } from "ai";
-import { z } from "zod";
 
 export const maxDuration = 120;
 
@@ -42,15 +40,6 @@ type ImagePayload = { name?: string; ext?: string; assetPath?: string; key?: str
 /** 对话历史注入上限：最近 10 条（assistant 为完整正文，量可控） */
 const HISTORY_MAX = 10;
 const HISTORY_MSG_MAX = 6_000;
-
-/** 附件使用规则（静态，进 system 不破前缀缓存）：清单与正文每轮会变，按缓存铁律只放请求末尾 */
-const ATTACHMENT_RULES = [
-  "",
-  "会话附件规则：",
-  "- 本会话可用附件以请求末尾的清单为准；涉及附件内容前必须先调用 read_attachment 获取正文，不得凭文件名猜测或杜撰内容。",
-  "- 图片不通过工具获取：清单里标「已随消息提供」的图片已经作为图片随历史消息给出，直接看图即可。",
-  "- 清单里标「已清除」或「文件已过期」的附件当前不在会话中，需要时请用户重新提供，不要编造其内容。",
-].join("\n");
 
 /** 文书生成（流式）：标准 messages 架构——system 位 = AI 中心场景模板 + 对话规则 + 输出格式/排版约束，
  *  历史按原生 user/assistant 轮次传递（存活图片按 turnAnchor 锚定注入原轮），最后一条 user =
@@ -320,10 +309,12 @@ export async function POST(req: Request) {
   const enabledTools = await resolveTools(meta.id);
   // 会话内无文档附件时不挂 read_attachment；批量入参（一次调用返回多份正文，N 份附件 N 步变 1 步）
   if (docEntries.length) {
-    enabledTools.read_attachment = buildReadAttachmentTool(docEntries);
+    enabledTools.read_attachment = createTool("read_attachment", {
+      attachment: { entries: docEntries, source: "material", readStored: readStoredFile, extractText, maxChars: EXTRACT_MAX_CHARS },
+    });
   }
   const toolBlock = buildToolSection([...Object.keys(enabledTools), "ask_user", "write_doc"]);
-  const system = buildSystemPrompt(meta.template, ctx.vars, ctx.scene, { toolBlock }) + (docEntries.length ? ATTACHMENT_RULES : "");
+  const system = buildSystemPrompt(meta.template, ctx.vars, ctx.scene, { toolBlock }) + (docEntries.length ? STATEMENT_ATTACHMENT_RULES : "");
 
   return runAgentStream({
     feature: "writer-doc",
@@ -429,58 +420,4 @@ async function imagePartFromLibrary(
   const file = await readStoredFile(source, id);
   if (!file) return null;
   return toImagePart(file.buf, file.ext || ext);
-}
-
-/** 动态 read_attachment 工具（execute 闭包持有会话附件条目）：
- *  批量按名取正文（一次调用返回多块 <附件>）；未命中返回现存清单让模型自我纠正；
- *  图片名明确答「不走工具」；无正文的库内件按 id 读盘兜底重提（快照语义：重提结果只回本轮不入库） */
-function buildReadAttachmentTool(docEntries: SessionAttachment[]) {
-  return tool({
-    description:
-      "获取本会话附件的正文内容（文档类）。names 传附件名（清单里的名字），一次可传多个（批量返回）。图片不走本工具——清单里标「已随消息提供」的图片已随历史消息给出。",
-    inputSchema: z.object({
-      names: z.array(z.string().min(1)).min(1).max(8).describe("要获取正文的附件名（1~8 个，可批量）"),
-    }),
-    execute: async ({ names }) => {
-      const blocks: string[] = [];
-      const misses: string[] = [];
-      for (const raw of names.slice(0, 8)) {
-        const name = raw.trim().slice(0, 120);
-        if (!name) continue;
-        const matches = docEntries.filter((e) => e.name === name && !e.cleared);
-        const imageMatches = docEntries.filter((e) => e.name === name && e.kind === "image");
-        if (imageMatches.length) {
-          blocks.push(`<附件 name="${name}">（图片不走工具：已随消息提供，直接看历史消息里的图）</附件>`);
-          continue;
-        }
-        if (!matches.length) {
-          misses.push(name);
-          continue;
-        }
-        for (const e of matches) {
-          let text = e.text ?? "";
-          if (!text && e.sourceId != null) {
-            const file = await readStoredFile("material", e.sourceId).catch(() => null);
-            if (file) {
-              try {
-                text = (await extractText(file.buf, file.ext)).text;
-              } catch {
-                text = "";
-              }
-            }
-          }
-          const label = matches.length > 1 ? `${name}（${e.key}）` : name;
-          blocks.push(
-            text
-              ? `<附件 name="${label}">\n${text.slice(0, EXTRACT_MAX_CHARS)}\n</附件>`
-              : `<附件 name="${label}">（本附件没有可用正文：提取不到文字且原件不在库内）</附件>`,
-          );
-        }
-      }
-      const missNote = misses.length
-        ? `\n\n以下附件未找到：${misses.join("、")}。${docEntries.filter((e) => e.kind === "doc" && !e.cleared).length ? `现存可用附件：${docEntries.filter((e) => e.kind === "doc" && !e.cleared).map((e) => e.name).join("、")}` : "会话里目前没有文档附件（可能已被清除或过期）。"}请核对名称后重试，不要杜撰内容。`
-        : "";
-      return (blocks.length ? blocks.join("\n\n") : "（没有取到任何附件正文）") + missNote;
-    },
-  });
 }

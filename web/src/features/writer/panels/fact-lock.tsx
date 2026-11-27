@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 /**
  * 事实锁：普通界面的溯源提示行 + 管理弹窗。
  * 提示行=内容簇可点（hover 盾牌动效）；弹窗=未确认/手动确认双栏 + 右侧全文卡；确认/撤销只在弹窗内生效。
@@ -69,31 +70,31 @@ function NumRow({
     >
       <span className="font-mono text-[12.5px] tabular-nums text-content-emphasis">{num}</span>
       {ex.hit ? (
-        <span
-          data-excerpt={num}
-          onClick={onOpen}
-          title="查看全文"
-          data-tt-side="bottom"
-          className="min-w-0 cursor-pointer text-[11px] leading-[1.45] text-neutral-400 line-clamp-2 transition-colors duration-300 ease-out hover:text-neutral-600"
-        >
-          {ex.before}
-          <span className={cn("font-medium", pending ? "text-red-600" : "text-emerald-600")}>{num}</span>
-          {ex.after}
-        </span>
+        <Tip label="查看全文" side="bottom">
+          <span
+            data-excerpt={num}
+            onClick={onOpen}
+            className="min-w-0 cursor-pointer text-[11px] leading-[1.45] text-neutral-400 line-clamp-2 transition-colors duration-300 ease-out hover:text-neutral-600"
+          >
+            {ex.before}
+            <span className={cn("font-medium", pending ? "text-red-600" : "text-emerald-600")}>{num}</span>
+            {ex.after}
+          </span>
+        </Tip>
       ) : (
         <span className="min-w-0 text-[11px] leading-[1.45] text-neutral-300 line-clamp-2">不在当前正文中</span>
       )}
-      <button
-        onClick={onAction}
-        title={pending ? "认可" : "撤销"}
-        data-tt-side="bottom"
-        className={cn(
-          "flex size-6 items-center justify-center rounded-md transition-colors duration-300 ease-out",
-          pending ? "text-emerald-600 hover:bg-emerald-50" : "text-red-600 hover:bg-red-50",
-        )}
-      >
-        {pending ? <Check size={14} /> : <Undo2 size={14} />}
-      </button>
+      <Tip label={pending ? "认可" : "撤销"} side="bottom">
+        <button
+          onClick={onAction}
+          className={cn(
+            "flex size-6 items-center justify-center rounded-md transition-colors duration-300 ease-out",
+            pending ? "text-emerald-600 hover:bg-emerald-50" : "text-red-600 hover:bg-red-50",
+          )}
+        >
+          {pending ? <Check size={14} /> : <Undo2 size={14} />}
+        </button>
+      </Tip>
     </div>
   );
 }
@@ -148,90 +149,95 @@ export function FactLock({
     <>
       {/* 提示行：点击区=内容簇实际边界；hover 盾牌 pop+重绘、宽高定格放大 */}
       <div className="mx-auto mt-2 w-full max-w-[880px]">
-        <div
-          role="button"
-          onClick={() => setOpen(true)}
-          onMouseEnter={() => setStripHover(true)}
-          onMouseLeave={() => setStripHover(false)}
-          title="打开事实锁管理"
-          className="group flex w-fit min-h-[30px] cursor-pointer flex-wrap items-center gap-1.5 py-2 text-[11px]"
-        >
-          {/* 整颗 svg 的 CSS 缩放会被合成器栅格化发虚；放大走宽高、动效走 SVG 路径级，都是矢量重绘 */}
-          <span className="grid size-[15px] shrink-0 place-items-center">
-            <PulseIcon
-              icon={pending.length ? ShieldX : ShieldCheck}
-              data-hovered={stripHover}
-              className={cn(
-                "size-3 transition-[width,height] duration-300 ease-out group-hover:size-[15px]",
-                pending.length ? "text-red-500" : "text-emerald-600",
-              )}
-              animate={(svg) => {
-                const paths = svg.querySelectorAll("path");
-                const shield = paths[0];
-                if (!shield) return [];
-                shield.style.setProperty("transform-box", "fill-box");
-                shield.style.setProperty("transform-origin", "center");
-                const pop = shield.animate(
-                  [
-                    { transform: "scale(1)" },
-                    { transform: "scale(1.22)", offset: 0.4 },
-                    { transform: "scale(1)" },
-                  ],
-                  { duration: 400, easing: "ease-out" },
-                );
-                const anims: Animation[] = [pop];
-                if (paths[1] && paths[2]) {
-                  // 红色 ×：两笔交叉线先后画出
-                  [paths[1], paths[2]].forEach((stroke, i) => {
-                    const L = stroke.getTotalLength();
-                    stroke.style.strokeDasharray = `${L} ${L}`;
-                    const draw = stroke.animate(
-                      [{ strokeDashoffset: L }, { strokeDashoffset: 0 }],
-                      { duration: 160, delay: 40 + i * 60, easing: "ease-out", fill: "backwards" },
-                    );
+        <Tip label="打开事实锁管理">
+          <div
+            role="button"
+            onClick={() => setOpen(true)}
+            onMouseEnter={() => setStripHover(true)}
+            onMouseLeave={() => setStripHover(false)}
+            className="group flex w-fit min-h-[30px] cursor-pointer flex-wrap items-center gap-1.5 py-2 text-[11px]"
+          >
+            {/* 整颗 svg 的 CSS 缩放会被合成器栅格化发虚；放大走宽高、动效走 SVG 路径级，都是矢量重绘 */}
+            <span className="grid size-[15px] shrink-0 place-items-center">
+              <PulseIcon
+                icon={pending.length ? ShieldX : ShieldCheck}
+                data-hovered={stripHover}
+                className={cn(
+                  "size-3 transition-[width,height] duration-300 ease-out group-hover:size-[15px]",
+                  pending.length ? "text-red-500" : "text-emerald-600",
+                )}
+                animate={(svg) => {
+                  const paths = svg.querySelectorAll("path");
+                  const shield = paths[0];
+                  if (!shield) return [];
+                  shield.style.setProperty("transform-box", "fill-box");
+                  shield.style.setProperty("transform-origin", "center");
+                  const pop = shield.animate(
+                    [{ transform: "scale(1)" }, { transform: "scale(1.22)", offset: 0.4 }, { transform: "scale(1)" }],
+                    { duration: 400, easing: "ease-out" },
+                  );
+                  const anims: Animation[] = [pop];
+                  if (paths[1] && paths[2]) {
+                    // 红色 ×：两笔交叉线先后画出
+                    [paths[1], paths[2]].forEach((stroke, i) => {
+                      const L = stroke.getTotalLength();
+                      stroke.style.strokeDasharray = `${L} ${L}`;
+                      const draw = stroke.animate([{ strokeDashoffset: L }, { strokeDashoffset: 0 }], {
+                        duration: 160,
+                        delay: 40 + i * 60,
+                        easing: "ease-out",
+                        fill: "backwards",
+                      });
+                      draw.onfinish = () => {
+                        stroke.style.strokeDasharray = "";
+                      };
+                      anims.push(draw);
+                    });
+                  } else if (paths[1]) {
+                    // 绿色对勾：快速重绘
+                    const check = paths[1];
+                    const L = check.getTotalLength();
+                    check.style.strokeDasharray = `${L} ${L}`;
+                    const draw = check.animate([{ strokeDashoffset: L }, { strokeDashoffset: 0 }], {
+                      duration: 160,
+                      delay: 40,
+                      easing: "ease-out",
+                      fill: "backwards",
+                    });
                     draw.onfinish = () => {
-                      stroke.style.strokeDasharray = "";
+                      check.style.strokeDasharray = "";
                     };
                     anims.push(draw);
-                  });
-                } else if (paths[1]) {
-                  // 绿色对勾：快速重绘
-                  const check = paths[1];
-                  const L = check.getTotalLength();
-                  check.style.strokeDasharray = `${L} ${L}`;
-                  const draw = check.animate(
-                    [{ strokeDashoffset: L }, { strokeDashoffset: 0 }],
-                    { duration: 160, delay: 40, easing: "ease-out", fill: "backwards" },
-                  );
-                  draw.onfinish = () => {
-                    check.style.strokeDasharray = "";
-                  };
-                  anims.push(draw);
-                }
-                return anims;
-              }}
-            />
-          </span>
-          {pending.length ? (
-            <>
-              <span className="font-medium text-red-600">事实锁 · {pending.length} 个未溯源数字：</span>
-              {pending.map((n) => (
-                <span key={n} className="rounded border border-red-200 bg-red-50 px-1.5 text-red-600">
-                  {n}
-                </span>
-              ))}
-            </>
-          ) : (
-            <span className="text-emerald-700">事实锁 · 正文中的数字均已溯源</span>
-          )}
-        </div>
+                  }
+                  return anims;
+                }}
+              />
+            </span>
+            {pending.length ? (
+              <>
+                <span className="font-medium text-red-600">事实锁 · {pending.length} 个未溯源数字：</span>
+                {pending.map((n) => (
+                  <span key={n} className="rounded border border-red-200 bg-red-50 px-1.5 text-red-600">
+                    {n}
+                  </span>
+                ))}
+              </>
+            ) : (
+              <span className="text-emerald-700">事实锁 · 正文中的数字均已溯源</span>
+            )}
+          </div>
+        </Tip>
       </div>
 
       {/* 管理弹窗：三列全定宽（278/278/364=976），开合任何时刻零重排 */}
       {open
         ? createPortal(
             <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" role="dialog" aria-modal="true">
-              <div className="absolute inset-0 bg-black/25" onClick={() => setOpen(false)} style={{ animation: "fade-in 160ms ease-out" }} />
+              <div
+                className="absolute inset-0 bg-black/25"
+                onClick={() => setOpen(false)}
+                style={{ animation: "fade-in 160ms ease-out" }}
+              />
               <div
                 className={cn(
                   "relative flex h-[400px] max-h-[80dvh] w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_24px_64px_-24px_rgba(16,24,40,0.4)] transition-[max-width] duration-300 ease-out",
@@ -243,7 +249,10 @@ export function FactLock({
                 <header className="flex items-center gap-2 border-b border-border-subtle px-4 pb-3 pt-4">
                   <span className="shrink-0 text-[14px] font-semibold text-content-emphasis">事实锁</span>
                   <div className="relative ml-1 min-w-0 flex-1">
-                    <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-300" />
+                    <Search
+                      size={13}
+                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-300"
+                    />
                     <input
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
@@ -259,7 +268,12 @@ export function FactLock({
                   </button>
                 </header>
 
-                <div className={cn("grid min-h-0 flex-1 gap-3 bg-neutral-50 px-4 py-3", viewNum ? "grid-cols-[278px_278px_364px]" : "grid-cols-[278px_278px]")}>
+                <div
+                  className={cn(
+                    "grid min-h-0 flex-1 gap-3 bg-neutral-50 px-4 py-3",
+                    viewNum ? "grid-cols-[278px_278px_364px]" : "grid-cols-[278px_278px]",
+                  )}
+                >
                   {/* 左栏：未确认（只列自动检出的未溯源数字） */}
                   <section className="flex min-h-0 flex-col rounded-xl border border-border-subtle bg-white p-2">
                     <div className="flex items-center gap-1.5 px-1 pb-1.5">
@@ -316,7 +330,9 @@ export function FactLock({
                           />
                         ))
                       ) : (
-                        <div className="flex flex-1 items-center justify-center text-[12px] text-neutral-400">{q ? "无匹配" : "暂无"}</div>
+                        <div className="flex flex-1 items-center justify-center text-[12px] text-neutral-400">
+                          {q ? "无匹配" : "暂无"}
+                        </div>
                       )}
                     </div>
                   </section>
@@ -327,14 +343,14 @@ export function FactLock({
                       className="relative flex min-h-0 min-w-0 flex-col rounded-xl border border-border-subtle bg-white p-2"
                       style={{ animation: "fade-in 160ms ease-out" }}
                     >
-                      <button
-                        onClick={() => setViewNum(null)}
-                        title="收起"
-                        data-tt-side="bottom"
-                        className="absolute right-1.5 top-1.5 z-10 flex size-6 items-center justify-center rounded-md bg-white/90 text-neutral-400 transition-colors duration-300 ease-out hover:bg-neutral-100 hover:text-neutral-800"
-                      >
-                        <X size={13} />
-                      </button>
+                      <Tip label="收起" side="bottom">
+                        <button
+                          onClick={() => setViewNum(null)}
+                          className="absolute right-1.5 top-1.5 z-10 flex size-6 items-center justify-center rounded-md bg-white/90 text-neutral-400 transition-colors duration-300 ease-out hover:bg-neutral-100 hover:text-neutral-800"
+                        >
+                          <X size={13} />
+                        </button>
+                      </Tip>
                       <div
                         ref={paneRef}
                         className="min-h-0 flex-1 overflow-y-auto px-2 py-1 text-[13px] leading-[1.8] tracking-[0.02em] whitespace-pre-wrap text-content-default"
@@ -349,7 +365,9 @@ export function FactLock({
                               data-hl
                               className={cn(
                                 "rounded-sm px-0.5 font-medium",
-                                approved.includes(viewNum) ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600",
+                                approved.includes(viewNum)
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-red-100 text-red-600",
                               )}
                             >
                               {p.num}

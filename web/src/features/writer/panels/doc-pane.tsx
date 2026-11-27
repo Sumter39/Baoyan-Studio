@@ -1,8 +1,9 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, Copy, Download, Pencil, Save, Send } from "lucide-react";
+import { Check, Copy, Download, Pencil, Save, Send } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FactLock } from "@/features/writer/panels/fact-lock";
@@ -15,10 +16,9 @@ import { AwardDetail, CheckCard, ExpDetail, MailCheckCard } from "@/features/wri
 import { CalibrationCard, InterviewSettingsCard } from "@/features/writer/editor/interview-cards";
 import { cn } from "@/lib/utils";
 
-
 /**
  * 右栏成稿区：操作行 + 参数插槽 + 富文本卡 + 事实锁 + 素材区。
- * docEditing / editBaseRef 状态在编辑器持有（会话切换要联动清编辑态、暂存草稿），这里只渲染与交互。
+ * docEditing / editBase 状态在编辑器持有（会话切换要联动清编辑态、暂存草稿），这里只渲染与交互。
  */
 
 export function DocPane({
@@ -28,7 +28,8 @@ export function DocPane({
   docEditing,
   setDocEditing,
   docDirty,
-  editBaseRef,
+  editBase,
+  setEditBase,
   save,
   onDiscard,
   title,
@@ -65,7 +66,8 @@ export function DocPane({
   docEditing: boolean;
   setDocEditing: (v: boolean) => void;
   docDirty: boolean;
-  editBaseRef: { current: string };
+  editBase: string;
+  setEditBase: (v: string) => void;
   save: () => Promise<boolean>;
   /** 「不保存」丢弃编辑时清掉该会话的编辑草稿（否则下次进会话被丢弃内容会复活） */
   onDiscard: () => void;
@@ -160,82 +162,87 @@ export function DocPane({
       {/* 成稿操作行：与中栏标题行同高，右对齐（ZCode 工具条规范：纯图标 ghost 钮 + tooltip） */}
       <div className="mx-auto flex h-10 w-full max-w-[880px] shrink-0 items-center justify-end gap-1">
         {isReply && advisorId && content.trim() ? (
-          <button
-            onClick={pushToMail}
-            title="转入邮件"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
-          >
-            <Send size={14} />
-          </button>
+          <Tip label="转入邮件">
+            <button
+              onClick={pushToMail}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800"
+            >
+              <Send size={14} />
+            </button>
+          </Tip>
         ) : null}
         {/* Word 式：默认只读；点编辑进入，有改动保存键才可用，保存后回到只读。
             按钮全部素图标（浅色基调），状态只靠图标深浅表达，不用常驻底色/深色块 */}
         {docEditing ? (
+          <Tip label="保存">
+            <button
+              onClick={() => {
+                void (async () => {
+                  if (await save()) {
+                    setDocEditing(false);
+                    setEditBase(content);
+                  }
+                })();
+              }}
+              disabled={!docDirty}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-neutral-300"
+            >
+              <Save size={18} />
+            </button>
+          </Tip>
+        ) : null}
+        <Tip label={docEditing ? "完成" : "编辑"}>
           <button
             onClick={() => {
-              void (async () => {
-                if (await save()) {
+              if (docEditing) {
+                // 再点编辑 = 退出：有未保存改动先询问（保存/不保存/继续编辑），干净则直接退出
+                if (docDirty) setConfirmExit(true);
+                else {
                   setDocEditing(false);
-                  editBaseRef.current = content;
+                  setEditBase(content);
                 }
-              })();
+              } else {
+                setEditBase(content);
+                setDocEditing(true);
+                // 首次进入编辑提示退出方式：同一枚铅笔兼任退出
+                if (!localStorage.getItem("statement-edit-hint")) {
+                  toast("再点一次铅笔可退出编辑", { duration: 3000 });
+                  localStorage.setItem("statement-edit-hint", "1");
+                }
+              }
             }}
-            disabled={!docDirty}
-            title="保存"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-700 transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-neutral-300"
+            disabled={streaming || (!docEditing && !content.trim())}
+            className={cn(
+              "flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-neutral-300",
+              docEditing ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-800",
+            )}
           >
-            <Save size={18} />
+            <Pencil
+              key={docEditing ? 1 : 0}
+              size={docEditing ? 18 : 14}
+              strokeWidth={docEditing ? 2.4 : 2}
+              className="pencil-pop"
+            />
           </button>
-        ) : null}
-        <button
-          onClick={() => {
-            if (docEditing) {
-              // 再点编辑 = 退出：有未保存改动先询问（保存/不保存/继续编辑），干净则直接退出
-              if (docDirty) setConfirmExit(true);
-              else {
-                setDocEditing(false);
-                editBaseRef.current = content;
-              }
-            } else {
-              editBaseRef.current = content;
-              setDocEditing(true);
-              // 首次进入编辑提示退出方式：同一枚铅笔兼任退出
-              if (!localStorage.getItem("statement-edit-hint")) {
-                toast("再点一次铅笔可退出编辑", { duration: 3000 });
-                localStorage.setItem("statement-edit-hint", "1");
-              }
-            }
-          }}
-          disabled={streaming || (!docEditing && !content.trim())}
-          title={docEditing ? "完成" : "编辑"}
-          className={cn(
-            "flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-neutral-300",
-            docEditing ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-800",
-          )}
-        >
-          <Pencil
-            key={docEditing ? 1 : 0}
-            size={docEditing ? 18 : 14}
-            strokeWidth={docEditing ? 2.4 : 2}
-            className="pencil-pop"
-          />
-        </button>
+        </Tip>
+        <Tip label="复制">
           <button
             onClick={() => void copyContent()}
             disabled={!content.trim()}
-            title="复制"
             className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800 disabled:cursor-default disabled:text-neutral-300"
           >
             {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
           </button>
-        <button
-          onClick={downloadDoc}
-          disabled={!content.trim()}
-          title="下载"
-          className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800 disabled:cursor-default disabled:text-neutral-300"
-        >
-          <Download size={14} />
-        </button>
+        </Tip>
+        <Tip label="下载">
+          <button
+            onClick={downloadDoc}
+            disabled={!content.trim()}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800 disabled:cursor-default disabled:text-neutral-300"
+          >
+            <Download size={14} />
+          </button>
+        </Tip>
       </div>
 
       {/* 参数行：随场景变化 */}
@@ -285,7 +292,13 @@ export function DocPane({
 
       {/* 事实锁：提示行 + 管理弹窗（确认/撤销只在弹窗内生效） */}
       {content.trim() ? (
-        <FactLock body={docPlain(content)} factsText={factsText} approved={approved} onApprove={approveNum} onUndo={undoNum} />
+        <FactLock
+          body={docPlain(content)}
+          factsText={factsText}
+          approved={approved}
+          onApprove={approveNum}
+          onUndo={undoNum}
+        />
       ) : null}
 
       {/* 下区：随场景分流的素材区（回复=往来邮件，面试=经历+讲稿设置，其余=经历/荣誉勾选）。
@@ -301,9 +314,7 @@ export function DocPane({
               label="经历素材"
               countText={`${expIds.length}/${experiences.length}`}
               emptyText="档案里暂无经历素材"
-              onToggle={(id) =>
-                setExpIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
-              }
+              onToggle={(id) => setExpIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
               rows={experiences.map((e) => ({
                 id: e.id,
                 checked: expIds.includes(e.id),
@@ -316,7 +327,10 @@ export function DocPane({
                 <CalibrationCard
                   language={language}
                   onExit={() => setCalibOn(false)}
-                  onAdopt={(v) => { pickSpeed(language as "中文" | "英文", v); setCalibOn(false); }}
+                  onAdopt={(v) => {
+                    pickSpeed(language as "中文" | "英文", v);
+                    setCalibOn(false);
+                  }}
                 />
               ) : (
                 <InterviewSettingsCard
@@ -334,9 +348,7 @@ export function DocPane({
                 label="荣誉奖项"
                 countText={`${awdIds.length}/${awards.length}`}
                 emptyText="档案里暂无荣誉奖项"
-                onToggle={(id) =>
-                  setAwdIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
-                }
+                onToggle={(id) => setAwdIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
                 rows={awards.map((a) => ({
                   id: a.id,
                   checked: awdIds.includes(a.id),
@@ -364,7 +376,7 @@ export function DocPane({
         secondaryTone="danger"
         onCancel={() => setConfirmExit(false)}
         onSecondary={() => {
-          setContent(editBaseRef.current);
+          setContent(editBase);
           setDocEditing(false);
           onDiscard();
           toast.error("邮件草稿已丢弃", { duration: 3000 });
@@ -374,7 +386,7 @@ export function DocPane({
           void (async () => {
             if (await save()) {
               setDocEditing(false);
-              editBaseRef.current = content;
+              setEditBase(content);
             }
             setConfirmExit(false);
           })();

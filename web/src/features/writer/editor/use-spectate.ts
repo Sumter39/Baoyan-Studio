@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import {
   AI_TOOL_LABELS,
   execFromFrames,
@@ -54,16 +54,24 @@ export function useSpectate(deps: SpectateDeps) {
     setToolFacts,
   } = deps;
 
+  // loadCommits 由调用方每次渲染重建；用 ref 保持退出观战回调稳定，避免 SSE 随渲染重连。
+  const loadCommitsRef = useRef(loadCommits);
+  useEffect(() => {
+    loadCommitsRef.current = loadCommits;
+  }, [loadCommits]);
+
   // —— 跨窗口直播（观战）——
   /** 触发：本会话出现在服务端活跃运行清单（且不是本窗口自己在生成）→ 进入观战态 */
   useEffect(() => {
     if (spectateId !== null || streaming) return;
+    let alive = true;
     const t = window.setInterval(() => {
       const id = savedIdRef.current;
       if (!id || abortRef.current) return;
       fetch("/api/ai/runs")
         .then((r) => r.json())
         .then((j: { runs?: { key: string; phase: string }[] }) => {
+          if (!alive || savedIdRef.current !== id || abortRef.current) return;
           if ((j.runs ?? []).some((x) => x.key === `writer:${id}` && x.phase === "running")) {
             // streaming 置 true：live 块（思考/执行记录/正文流）只在流式态渲染，观感与发起方一致
             setStreaming(true);
@@ -73,11 +81,14 @@ export function useSpectate(deps: SpectateDeps) {
         })
         .catch(() => {});
     }, 2500);
-    return () => window.clearInterval(t);
-  }, [spectateId, streaming]);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [abortRef, savedIdRef, setPendingAction, setSpectateId, setStreaming, spectateId, streaming]);
 
   /** 退出观战并回到服务端落库后的正常模式（终态/parked/条目消失共用） */
-  const exitSpectate = (id: number) => {
+  const exitSpectate = useCallback((id: number) => {
     setSpectateId(null);
     setStreaming(false);
     setPendingAction("");
@@ -91,7 +102,7 @@ export function useSpectate(deps: SpectateDeps) {
         const list = await fetchDocs();
         setDocs(list);
         const d = list.find((x) => x.id === id);
-        if (!d) return;
+        if (!d || savedIdRef.current !== id) return;
         const msgs = JSON.parse(d.messages || "[]");
         setMessages(
           Array.isArray(msgs)
@@ -101,10 +112,24 @@ export function useSpectate(deps: SpectateDeps) {
         setContent(d.content);
         const f = JSON.parse(d.facts || "{}");
         setToolFacts(typeof f.toolFacts === "string" ? f.toolFacts : "");
-        void loadCommits(id);
+        void loadCommitsRef.current(id);
       } catch {}
     })();
-  };
+  }, [
+    savedIdRef,
+    setSpectateId,
+    setStreaming,
+    setPendingAction,
+    setStreamPhase,
+    setLiveThought,
+    setLiveThoughtSegs,
+    setLiveText,
+    setLiveExec,
+    setDocs,
+    setMessages,
+    setContent,
+    setToolFacts,
+  ]);
 
   /** 观战直播（仿 ZCode session/subscribe）：SSE 订阅生成帧——先收 catchup（当前累积进度），
    *  再逐字接续与发起方相同的帧流；终态/parked/gone 即退出观战并拉落库结果 */
@@ -119,9 +144,22 @@ export function useSpectate(deps: SpectateDeps) {
     setPendingAction("对话");
     let artifactRaw = "";
     let alive = true;
+    // artifact-delta 缓冲 250ms 合并落地：逐 token 全量 sanitize 会让成稿区更新一顿一顿
+    let deltaTimer: ReturnType<typeof setTimeout> | null = null;
+    const flushDelta = () => {
+      if (deltaTimer != null) {
+        window.clearTimeout(deltaTimer);
+        deltaTimer = null;
+      }
+      setContent(extractStreamingDoc(artifactRaw));
+    };
     const finish = () => {
       if (!alive) return;
       alive = false;
+      if (deltaTimer != null) {
+        window.clearTimeout(deltaTimer);
+        deltaTimer = null;
+      }
       es.close();
       exitSpectate(spectateId);
     };
@@ -209,13 +247,22 @@ export function useSpectate(deps: SpectateDeps) {
           break;
         }
         case "artifact": {
+          if (deltaTimer != null) {
+            window.clearTimeout(deltaTimer);
+            deltaTimer = null;
+          }
           artifactRaw = "";
           setContent(f.content ?? "");
           break;
         }
         case "artifact-delta": {
           artifactRaw += f.delta ?? "";
-          setContent(extractStreamingDoc(artifactRaw));
+          if (deltaTimer == null) {
+            deltaTimer = setTimeout(() => {
+              deltaTimer = null;
+              flushDelta();
+            }, 250);
+          }
           break;
         }
         case "parked": {
@@ -237,8 +284,18 @@ export function useSpectate(deps: SpectateDeps) {
       alive = false;
       es.close();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spectateId]);
+  }, [
+    exitSpectate,
+    spectateId,
+    setContent,
+    setLiveExec,
+    setLiveThought,
+    setLiveThoughtSegs,
+    setLiveText,
+    setMessages,
+    setPendingAction,
+    setStreamPhase,
+  ]);
 
   /** 观战中切走会话（自动落会话/手动载入）：静默退出观战态，不打扰目标会话 */
   useEffect(() => {
@@ -252,5 +309,16 @@ export function useSpectate(deps: SpectateDeps) {
       setLiveText("");
       setLiveExec([]);
     }
-  }, [savedId, spectateId]);
+  }, [
+    savedId,
+    spectateId,
+    setPendingAction,
+    setLiveExec,
+    setLiveText,
+    setLiveThought,
+    setLiveThoughtSegs,
+    setSpectateId,
+    setStreamPhase,
+    setStreaming,
+  ]);
 }

@@ -118,7 +118,6 @@ export function Stage<S extends object>({
   const play: Play = playProp === 'hover' && typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches ? 'once' : playProp
   const [layout, setLayout] = useState<Layout>('wide')
   const layoutRef = useRef(layout)
-  layoutRef.current = layout
   // Where the cursor rests, for the layout showing
   const restAt = (): Target => {
     const at = cursor!.at
@@ -136,15 +135,15 @@ export function Stage<S extends object>({
 
   const [state, setState] = useState<S>(() => (still && poster ? poster : initial))
   const stateRef = useRef(state)
-  stateRef.current = state
   const [scale, setScale] = useState(1)
   const scaleRef = useRef(1)
-  scaleRef.current = scale
   // film.mjs can slow every stage down (--slow) and film any stage dark (--dark)
   const film = typeof window === 'undefined' ? {} : ((window as unknown as { __stageshow?: { slow?: number; theme?: Theme } }).__stageshow ?? {})
   const speed = speedProp / (film.slow ?? 1)
   const theme = film.theme ?? themeProp
   const [kind, setKind] = useState<CursorKind>(cursor?.kind ?? 'pointer')
+  const sceneState = still ? poster ?? initial : state
+  const shownKind = still ? cursor?.kind ?? 'pointer' : kind
   // A ring that spreads from the click point and fades, drawn under the cursor
   const ripple = (at: Point) => {
     const root = rootRef.current
@@ -152,11 +151,17 @@ export function Stage<S extends object>({
     spawnRipple(root, at)
   }
   const kindRef = useRef(kind)
-  kindRef.current = kind
   const [keys, setKeys] = useState<Keys>({ id: 0, caps: [], show: false, down: false })
   const [lastKeys, setLastKeys] = useState<Keys | null>(null)
   const keysRef = useRef(keys)
-  keysRef.current = keys
+  // Scripts and measurement callbacks read the last committed render values.
+  useLayoutEffect(() => {
+    layoutRef.current = layout
+    stateRef.current = state
+    scaleRef.current = scale
+    kindRef.current = kind
+    keysRef.current = keys
+  })
   const pos = useRef<Point>({ x: 0, y: 0 })
   // The cursor's kind follows what's under it after every commit too, so a
   // hand doesn't linger when the link it was over slides away. Not mid-drag:
@@ -263,14 +268,14 @@ export function Stage<S extends object>({
   // Placing: until the first measurements (after fonts load) have painted,
   // and again after a wide/compact switch, nothing transitions. Otherwise
   // anything placed from rect() would visibly travel from 0,0 into place.
-  const [settling, setSettling] = useState(true)
+  const [settledLayout, setSettledLayout] = useState<Layout | null>(null)
+  const settling = settledLayout !== layout
   useLayoutEffect(() => {
-    setSettling(true)
     let live = true
     let frame = 0
     const release = () => {
       frame = clock.layoutRaf(() => {
-        frame = clock.layoutRaf(() => live && setSettling(false))
+        frame = clock.layoutRaf(() => live && setSettledLayout(layout))
       })
     }
     if (!document.fonts || document.fonts.status === 'loaded') release()
@@ -343,14 +348,12 @@ export function Stage<S extends object>({
     resetFrame.current = 0
     rootRef.current?.removeAttribute('data-settling')
   }, [])
-  const reset = useCallback((glide = false) => {
+  // DOM reset is safe while synchronizing the stage in an effect; scene state
+  // is reset by reset() only when a script run starts or stops.
+  const resetDom = useCallback((glide = false) => {
     cancelReset()
     const id = glideId.current
     dragging.current = false
-    setState(initial)
-    setKind(cursor?.kind ?? 'pointer')
-    setKeys((k) => ({ ...k, show: false, down: false }))
-    setLastKeys(null)
     rootRef.current?.querySelectorAll('[data-hover],[data-pressed]').forEach((el) => {
       el.removeAttribute('data-hover')
       el.removeAttribute('data-pressed')
@@ -394,6 +397,13 @@ export function Stage<S extends object>({
       step()
     })
   }, [layout]) // eslint-disable-line react-hooks/exhaustive-deps
+  const reset = useCallback((glide = false) => {
+    setState(initial)
+    setKind(cursor?.kind ?? 'pointer')
+    setKeys((k) => ({ ...k, show: false, down: false }))
+    setLastKeys(null)
+    resetDom(glide)
+  }, [initial, cursor, resetDom])
 
   // Each run gets its own act (act.ts), bound to its own signal, so a
   // canceled run can never pick up the next run's signal and keep going.
@@ -410,14 +420,12 @@ export function Stage<S extends object>({
   useEffect(() => {
     const stage = rootRef.current!
     if (still || !script) {
-      reset()
+      resetDom()
       stage.removeAttribute('data-offscreen')
-      setState(poster ?? initial)
       return cancelReset
     }
     // A changed script, layout or motion preference starts a fresh scene.
     // Cleanup only releases resources; it never schedules another reset.
-    reset()
     const root = fitRef.current!
     let ctrl: AbortController | null = null
     let onScreen = false
@@ -484,7 +492,7 @@ export function Stage<S extends object>({
     const start = () => {
       if (ctrl || done || !onScreen || document.hidden) return
       if (play === 'hover' && !hovering) return
-      cancelReset()
+      reset()
       if (cursor) place(resolve(restAt()))
       ctrl = new AbortController()
       const signal = ctrl.signal
@@ -527,12 +535,14 @@ export function Stage<S extends object>({
       onScreen = entry.isIntersecting
       // Off screen its CSS animations pause too, so nothing runs out of view
       markOffscreen()
-      onScreen ? start() : stop()
+      if (onScreen) start()
+      else stop()
     })
     io.observe(root)
     const onVisibility = () => {
       markOffscreen()
-      document.hidden ? stop() : start()
+      if (document.hidden) stop()
+      else start()
     }
     document.addEventListener('visibilitychange', onVisibility)
     const enter = () => {
@@ -602,10 +612,10 @@ export function Stage<S extends object>({
           />
         )}
         <StillContext.Provider value={still}>
-          <LookContext.Provider value={look}>{children(state, rectFor, layout)}</LookContext.Provider>
+          <LookContext.Provider value={look}>{children(sceneState, rectFor, layout)}</LookContext.Provider>
         </StillContext.Provider>
-        {script && <Keycaps rows={[lastKeys, keys]} at={typeof keysAt === 'string' ? keysAt : keysAt[layout]} />}
-        {showCursor && <Cursor cursorRef={cursorRef} style={cursor!.style} kind={kind} />}
+        {script && <Keycaps rows={[still ? null : lastKeys, still ? { ...keys, show: false, down: false } : keys]} at={typeof keysAt === 'string' ? keysAt : keysAt[layout]} />}
+        {showCursor && <Cursor cursorRef={cursorRef} style={cursor!.style} kind={shownKind} />}
       </div>
     </div>
   )

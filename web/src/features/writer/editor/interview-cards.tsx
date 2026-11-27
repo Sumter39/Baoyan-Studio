@@ -1,14 +1,10 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useState } from "react";
 import { Mic, X } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
-import {
-  INTERVIEW_DURATIONS,
-  INTERVIEW_LANGS,
-  INTERVIEW_SPEED_RANGE,
-  clampInterviewSpeed,
-} from "@/lib/writer";
+import { INTERVIEW_DURATIONS, INTERVIEW_LANGS, INTERVIEW_SPEED_RANGE, clampInterviewSpeed } from "@/lib/writer";
 import { cn } from "@/lib/utils";
 
 /** 语速实测朗读文本：口语化短段（中文约 30 秒读完），与用户内容无关的示例文，结果按实读时长折算字/词每分钟 */
@@ -17,8 +13,7 @@ const CALIB_PASSAGES: Record<"中文" | "英文", string> = {
   英文: "Every morning I take a short walk before work. The streets are quiet, the air is cool, and the same shopkeeper waves as I pass by. Small routines like this keep a day steady. When work gets busy, I still pause for lunch by the window, watch the traffic move, and let my mind rest for a few minutes. It is a simple habit, but it makes the afternoon easier.",
 };
 
-const calibCount = (text: string, en: boolean) =>
-  en ? text.trim().split(/\s+/).length : text.length;
+const calibCount = (text: string, en: boolean) => (en ? text.trim().split(/\s+/).length : text.length);
 const calibClock = (sec: number) =>
   `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 
@@ -59,7 +54,11 @@ export function CalibrationCard({
     }
     setCalib("done");
   };
-  const start = () => { setElapsed(0); setHint(null); setCalib("run"); };
+  const start = () => {
+    setElapsed(0);
+    setHint(null);
+    setCalib("run");
+  };
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden rounded-xl border border-border-subtle bg-white">
@@ -69,26 +68,31 @@ export function CalibrationCard({
           <span className="text-[11px] text-neutral-400">朗读文本</span>
         </div>
         <div className="flex min-h-0 flex-1 flex-col">
-          <p className="my-auto max-h-full w-full overflow-y-auto text-[12.5px] leading-[2] text-neutral-600">{passage}</p>
+          <p className="my-auto max-h-full w-full overflow-y-auto text-[12.5px] leading-[2] text-neutral-600">
+            {passage}
+          </p>
         </div>
       </div>
       {/* 右区：控制（宽度取 162 让内容盒 145×0.8=116 为整数，避免分数宽 flex 分配的 ±1px 抖动） */}
       <div className="flex flex-none flex-col border-l border-border-subtle px-2 py-2" style={{ width: 162 }}>
         <div className="flex shrink-0 items-center justify-between px-1.5 pt-1">
           <span className="text-[11px] text-neutral-400">语速实测</span>
-          <button
-            type="button"
-            title="退出实测"
-            onClick={onExit}
-            className="flex size-[18px] items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-content-default"
-          >
-            <X size={12} strokeWidth={1.8} />
-          </button>
+          <Tip label="退出实测">
+            <button
+              type="button"
+              onClick={onExit}
+              className="flex size-[18px] items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-content-default"
+            >
+              <X size={12} strokeWidth={1.8} />
+            </button>
+          </Tip>
         </div>
         {calib === "done" ? (
           <>
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-1.5">
-              <div className="text-[30px] font-semibold leading-none tabular-nums text-content-emphasis">{measured}</div>
+              <div className="text-[30px] font-semibold leading-none tabular-nums text-content-emphasis">
+                {measured}
+              </div>
               <div className="text-[11px] text-neutral-400">{isEn ? "词/分钟" : "字/分钟"}</div>
             </div>
             <div className="mx-auto mt-3 flex w-4/5 shrink-0 gap-2 pb-1">
@@ -101,7 +105,10 @@ export function CalibrationCard({
               </button>
               <button
                 type="button"
-                onClick={() => { setElapsed(0); setCalib("ready"); }}
+                onClick={() => {
+                  setElapsed(0);
+                  setCalib("ready");
+                }}
                 className="h-9 min-w-0 flex-1 rounded-lg bg-white text-[13px] text-neutral-600 ring-1 ring-inset ring-border-subtle transition-colors hover:bg-neutral-50"
               >
                 重测
@@ -176,13 +183,14 @@ export function InterviewSettingsCard({
   pickSpeed: (lang: "中文" | "英文", v: number) => void;
   onBeginCalib: () => void;
 }) {
-  // 语速输入走本地草稿：blur/回车才钳制提交，打字途中不被钳制跳值
-  const [speedDraft, setSpeedDraft] = useState(String(speed));
-  useEffect(() => setSpeedDraft(String(speed)), [speed]);
+  // 语速输入走本地草稿：blur/回车才钳制提交，打字途中不被钳制跳值。
+  // 外部 speed 变化时直接派生显示值，下一次输入再绑定到新值，不靠 effect 回写 state。
+  const [draft, setDraft] = useState({ source: speed, text: String(speed) });
+  const speedDraft = draft.source === speed ? draft.text : String(speed);
   const commitSpeed = () => {
     const n = Number.parseInt(speedDraft, 10);
     const next = Number.isFinite(n) ? clampInterviewSpeed(n) : speed;
-    setSpeedDraft(String(next));
+    setDraft({ source: speed, text: String(next) });
     if (next !== speed) pickSpeed(language as "中文" | "英文", next);
   };
 
@@ -209,21 +217,22 @@ export function InterviewSettingsCard({
             <input
               value={speedDraft}
               inputMode="numeric"
-              onChange={(e) => setSpeedDraft(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              onChange={(e) => setDraft({ source: speed, text: e.target.value.replace(/\D/g, "").slice(0, 4) })}
               onBlur={commitSpeed}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
               className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-content-default outline-none"
             />
             <span className="shrink-0 text-[11px] text-neutral-400">{isEn ? "词/分" : "字/分"}</span>
           </div>
-          <button
-            type="button"
-            title="语速实测：读一段固定文本，按停后折算语速"
-            onClick={onBeginCalib}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-white text-content-default transition-colors hover:bg-neutral-50"
-          >
-            <Mic size={14} strokeWidth={1.8} />
-          </button>
+          <Tip label="语速实测：读一段固定文本，按停后折算语速">
+            <button
+              type="button"
+              onClick={onBeginCalib}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-white text-content-default transition-colors hover:bg-neutral-50"
+            >
+              <Mic size={14} strokeWidth={1.8} />
+            </button>
+          </Tip>
         </div>
       </div>
     </div>

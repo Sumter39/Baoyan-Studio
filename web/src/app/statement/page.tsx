@@ -1,7 +1,9 @@
 import { connection } from "next/server";
+import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { WriterEditor } from "@/features/writer/editor";
 import { sortByLibraryOrder } from "@/lib/materials";
+import { PANE_LAYOUT_COOKIE_KEY, parsePaneLayoutCookie } from "@/lib/pane-layout-cookie";
 
 // 页面读本地数据库并按当前时间计算，改为请求时渲染
 export const instant = false;
@@ -9,6 +11,8 @@ export const instant = false;
 export default async function WriterPage() {
   // 依赖当前时间与本地数据库：按请求渲染，避免构建期预渲染出快照
   await connection();
+  // 布局 cookie 快照：SSR 首帧直出上次的三栏布局（无 cookie 用默认布局）
+  const layout = parsePaneLayoutCookie((await cookies()).get(PANE_LAYOUT_COOKIE_KEY)?.value);
   const [experiences, awards, targets, targetMajors, advisors, mails, materials, profile] = await Promise.all([
     // 经历/奖项勾选清单顺序 = 档案页展示顺序（sortOrder 拖拽序，档案页同款 orderBy）
     prisma.experience.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),
@@ -50,6 +54,7 @@ export default async function WriterPage() {
   return (
     <div className="h-full overflow-hidden">
       <WriterEditor
+        layout={layout}
         experiences={experiences.map((e) => ({
           id: e.id,
           type: e.type,

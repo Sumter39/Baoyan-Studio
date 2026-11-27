@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getRun } from "@/lib/ai/agent/runs";
 import { writerWords } from "@/features/writer/doc-diff";
 import { purgeSessionAssets, sweepChatTmp } from "@/lib/ai/session-attachments";
 
@@ -263,13 +264,18 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const id = Number(new URL(req.url).searchParams.get("id") ?? 0);
   if (!id) return Response.json({ ok: false, error: "bad id" }, { status: 400 });
-  // 会话与其版本节点同删：doc 行删除无级联，commit 留库会变成查不到主的垃圾行
-  const [doc] = await prisma.$transaction([
-    prisma.statementDoc.delete({ where: { id } }),
-    prisma.statementCommit.deleteMany({ where: { docId: id } }),
-  ]);
-  if (!doc) return Response.json({ ok: false, error: "原稿不存在" }, { status: 404 });
-  // 会话附件的 chat-tmp 资产连带删（临时区随会话走，不进材料库）
-  void purgeSessionAssets(doc.attachments);
+  if (getRun(`writer:${id}`)?.phase === "running") {
+    return Response.json({ ok: false, error: "会话正在生成中，请先停止后再删除" }, { status: 409 });
+  }
+  let doc: { attachments: string };
+  try {
+    doc = await prisma.statementDoc.delete({ where: { id }, select: { attachments: true } });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2025") {
+      return Response.json({ ok: false, error: "原稿不存在" }, { status: 404 });
+    }
+    throw error;
+  }
+  await purgeSessionAssets(doc.attachments);
   return Response.json({ ok: true });
 }

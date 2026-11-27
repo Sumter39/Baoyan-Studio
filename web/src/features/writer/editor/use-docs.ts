@@ -23,7 +23,6 @@ type DocSessionsDeps = {
   savedIdRef: { current: number | null };
   headRef: { current: { docId: number; commitId: number | null } | null };
   pendingRestoreRef: { current: WriterSceneKey | null };
-  router: { replace: (url: string) => void };
   savedId: number | null;
   scene: WriterSceneKey;
   sceneKey: string;
@@ -95,10 +94,8 @@ export function useDocSessions(deps: DocSessionsDeps) {
     savedIdRef,
     headRef,
     pendingRestoreRef,
-    router,
     savedId,
     scene,
-    sceneKey,
     meta,
     advisor,
     target,
@@ -249,9 +246,9 @@ export function useDocSessions(deps: DocSessionsDeps) {
     stashDraft();
     const next = sceneMeta(d.scene).key;
     setScene(next);
-    // 同场景互切且 URL 已带 scene=：replace 是同 URL 软导航，仍会触发一次整页 RSC 重渲染（每点一次 50~80ms 服务端开销），跳过
-    if (next !== scene || new URLSearchParams(window.location.search).get("scene") !== next) {
-      router.replace(`/statement?scene=${next}`);
+    // 会话载入同步对齐 URL，避免旧导航晚到把最后一次场景选择改回去。
+    if (new URLSearchParams(window.location.search).get("scene") !== next) {
+      window.history.replaceState(null, "", `/statement?scene=${next}`);
     }
     rememberDoc(next, d.id);
     setAdvisorId(d.advisorId);
@@ -308,38 +305,6 @@ export function useDocSessions(deps: DocSessionsDeps) {
     if (typeof f.recommender === "string") setRecommender(f.recommender);
     if (typeof f.level === "string" && f.level.trim()) setLevel(f.level);
   };
-
-  // 进入某板块（首进 / 换场景）自动落到该板块的最近一条未存档会话；没有历史就给全新空会话
-  // （级联同样清空）。仅在场景变化时动作：清单刷新（置顶/重命名/生成落库）不打扰当前会话，
-  // 「开启新对话」后的空会话因此得以保留。
-  const prevSceneRef = useRef<WriterSceneKey | null>(null);
-  useEffect(() => {
-    if (!docs) return;
-    // 挂载恢复意图还没落地（当帧 scene 仍是旧值——hydration 期 setScene 被吞）：先把 scene 推向
-    // 意图场景并等下一帧，绝不用旧场景抢跑「自动落最近会话」
-    if (pendingRestoreRef.current !== null && pendingRestoreRef.current !== scene) {
-      setScene(pendingRestoreRef.current);
-      return;
-    }
-    if (pendingRestoreRef.current !== null && pendingRestoreRef.current === scene) pendingRestoreRef.current = null;
-    const sceneChanged = prevSceneRef.current !== scene;
-    prevSceneRef.current = scene;
-    if (!sceneChanged) return;
-    const cur = savedId !== null ? docs.find((d) => d.id === savedId) : undefined;
-    if (cur && cur.scene === scene) return;
-    // 刷新后 savedId 为空：优先回到记住的那条（ls 按场景存当前会话 id），没有再落「最近一条」
-    const rememberedId = Number(localStorage.getItem(`statement-doc-${scene}`) ?? 0) || null;
-    const remembered = rememberedId
-      ? docs.find((d) => d.id === rememberedId && d.scene === scene && !d.archivedAt)
-      : undefined;
-    const latest = docs
-      .filter((d) => d.scene === scene && !d.archivedAt)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (remembered) loadDoc(remembered);
-    else if (latest) loadDoc(latest);
-    else newDoc();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene, docs]);
 
   const deleteDoc = async (id: number) => {
     await deleteDocRequest(id);
@@ -406,6 +371,41 @@ export function useDocSessions(deps: DocSessionsDeps) {
     setLevel("");
     setTitle(defaultTitle(scene, {}));
   };
+
+  // 进入某板块（首进 / 换场景）自动落到该板块的最近一条未存档会话；没有历史就给全新空会话
+  // （级联同样清空）。仅在场景变化时动作：清单刷新（置顶/重命名/生成落库）不打扰当前会话，
+  // 「开启新对话」后的空会话因此得以保留。
+  const prevSceneRef = useRef<WriterSceneKey | null>(null);
+  useEffect(() => {
+    if (!docs) return;
+    // 挂载恢复意图还没落地（当帧 scene 仍是旧值——hydration 期 setScene 被吞）：先把 scene 推向
+    // 意图场景并等下一帧，绝不用旧场景抢跑「自动落最近会话」
+    if (pendingRestoreRef.current !== null && pendingRestoreRef.current !== scene) {
+      setScene(pendingRestoreRef.current);
+      return;
+    }
+    if (pendingRestoreRef.current !== null && pendingRestoreRef.current === scene) pendingRestoreRef.current = null;
+    // 连点时 URL 可能已走到下一场景；旧 render 的自动落会话不能把 URL 写回旧场景。
+    const urlScene = new URLSearchParams(window.location.search).get("scene");
+    if (urlScene && sceneMeta(urlScene).key !== scene) return;
+    const sceneChanged = prevSceneRef.current !== scene;
+    prevSceneRef.current = scene;
+    if (!sceneChanged) return;
+    const cur = savedId !== null ? docs.find((d) => d.id === savedId) : undefined;
+    if (cur && cur.scene === scene) return;
+    // 刷新后 savedId 为空：优先回到记住的那条（ls 按场景存当前会话 id），没有再落「最近一条」
+    const rememberedId = Number(localStorage.getItem(`statement-doc-${scene}`) ?? 0) || null;
+    const remembered = rememberedId
+      ? docs.find((d) => d.id === rememberedId && d.scene === scene && !d.archivedAt)
+      : undefined;
+    const latest = docs
+      .filter((d) => d.scene === scene && !d.archivedAt)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    if (remembered) loadDoc(remembered);
+    else if (latest) loadDoc(latest);
+    else newDoc();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene, docs]);
 
   // —— 版本图谱：恢复正文到目标节点（对话不动，恢复本身也记一条 commit）——
   /** 恢复目标的展示文案：顺恢复链找到内容源头——源头是编辑节点写「编辑」，

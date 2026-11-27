@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Stage } from "@/features/writer/stageshow-kit/stage";
@@ -18,9 +19,24 @@ type GateVariant = "advisor" | "major" | "recommend";
 type DemoState = { c: string[]; f: string[]; chat: boolean };
 
 /** 演示剧本跟随缺失条目选最近的剧情：列名与填充值按场景给（推荐信额外带推荐人四框行） */
-const DEMO: Record<GateVariant, { cols: string[]; vals: string[]; four: boolean; fourLabels: string[]; fourVals: string[] }> = {
-  advisor: { cols: ["学校", "学院", "导师"], vals: ["同济大学", "计算机学院", "李华 教授"], four: false, fourLabels: [], fourVals: [] },
-  major: { cols: ["学校", "学院", "专业"], vals: ["同济大学", "计算机学院", "计算机科学与技术"], four: false, fourLabels: [], fourVals: [] },
+const DEMO: Record<
+  GateVariant,
+  { cols: string[]; vals: string[]; four: boolean; fourLabels: string[]; fourVals: string[] }
+> = {
+  advisor: {
+    cols: ["学校", "学院", "导师"],
+    vals: ["同济大学", "计算机学院", "李华 教授"],
+    four: false,
+    fourLabels: [],
+    fourVals: [],
+  },
+  major: {
+    cols: ["学校", "学院", "专业"],
+    vals: ["同济大学", "计算机学院", "计算机科学与技术"],
+    four: false,
+    fourLabels: [],
+    fourVals: [],
+  },
   recommend: {
     cols: ["学校", "学院", "专业"],
     vals: ["同济大学", "计算机学院", "计算机科学与技术"],
@@ -65,87 +81,95 @@ function GateDemo({ variant, stageKey }: { variant: GateVariant; stageKey: strin
   const script = useMemo(() => demoScript(variant), [variant]);
   const poster = useMemo<DemoState>(() => ({ c: conf.vals, f: conf.fourVals, chat: true }), [conf]);
   return (
-    <div
-      onPointerEnter={() => setHoverRun((n) => n + 1)}
-      className="w-full shrink-0 @min-[560px]:w-[300px]"
-      title="配置完成后即可开始对话"
-    >
-      <Stage
-        key={`${stageKey}:h${hoverRun}`}
-        width={300}
-        height={140}
-        initial={DEMO_INITIAL}
-        poster={poster}
-        script={script}
-        play="once"
-        speed={1.2}
-        unframed
-        cursor={{ at: { x: 284, y: 128 }, ripple: true }}
-      >
-        {(s) => (
-          <div className="flex flex-col">
-            <div className="rounded-xl border border-neutral-200/80 bg-white p-2 shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
-              <div className="grid grid-cols-3 gap-1.5">
-                {conf.cols.map((label, i) => (
-                  <div key={label} data-target={`col${i}`} data-cursor="pointer">
-                    <div className="mb-[3px] text-[8px] leading-none text-neutral-400">{label}</div>
-                    <div
-                      className={cn(
-                        "flex h-[20px] items-center rounded-[5px] border px-1.5",
-                        s.c[i] ? "border-neutral-300 bg-white" : "border-dashed border-neutral-300/70 bg-neutral-50",
-                      )}
-                    >
-                      <States
-                        value={s.c[i] ? "v" : "p"}
-                        align="start"
-                        states={{
-                          p: <Bar w={38} h={4} tone={2} />,
-                          v: <span className="truncate text-[8.5px] font-medium text-neutral-700">{s.c[i]}</span>,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {conf.four ? (
-                <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-                  {conf.fourLabels.map((label, i) => (
-                    <div key={label}>
+    <Tip label="配置完成后即可开始对话">
+      <div onPointerEnter={() => setHoverRun((n) => n + 1)} className="w-full shrink-0 @min-[560px]:w-[300px]">
+        <Stage
+          key={`${stageKey}:h${hoverRun}`}
+          width={300}
+          height={140}
+          initial={DEMO_INITIAL}
+          poster={poster}
+          script={script}
+          play="once"
+          speed={1.2}
+          unframed
+          cursor={{ at: { x: 284, y: 128 }, ripple: true }}
+        >
+          {(s) => (
+            // h-full：设计稿 140 高含光标活动区，演示本体 120——居中后与左列（标题+条目）高度中心对齐
+            <div className="flex h-full flex-col justify-center">
+              <div className="rounded-xl border border-neutral-200/80 bg-white p-2 shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {conf.cols.map((label, i) => (
+                    <div key={label} data-target={`col${i}`} data-cursor="pointer">
                       <div className="mb-[3px] text-[8px] leading-none text-neutral-400">{label}</div>
                       <div
                         className={cn(
-                          "flex h-[20px] items-center rounded-[5px] border px-1 transition-colors",
-                          s.f[i] ? "border-neutral-300 bg-white" : "border-dashed border-neutral-300/70 bg-neutral-50",
+                          "flex h-[20px] items-center rounded-[5px] border px-1.5",
+                          s.c[i] ? "border-neutral-300 bg-white" : "border-dashed border-neutral-300/70 bg-neutral-50",
                         )}
                       >
                         <States
-                          value={s.f[i] ? "v" : "p"}
+                          value={s.c[i] ? "v" : "p"}
                           align="start"
                           states={{
-                            p: <Bar w={24} h={4} tone={2} />,
-                            v: <span className="truncate text-[8px] font-medium text-neutral-700">{s.f[i]}</span>,
+                            p: <Bar w={38} h={4} tone={2} />,
+                            v: <span className="truncate text-[8.5px] font-medium text-neutral-700">{s.c[i]}</span>,
                           }}
                         />
                       </div>
                     </div>
                   ))}
                 </div>
-              ) : null}
+                {conf.four ? (
+                  <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                    {conf.fourLabels.map((label, i) => (
+                      <div key={label}>
+                        <div className="mb-[3px] text-[8px] leading-none text-neutral-400">{label}</div>
+                        <div
+                          className={cn(
+                            "flex h-[20px] items-center rounded-[5px] border px-1 transition-colors",
+                            s.f[i]
+                              ? "border-neutral-300 bg-white"
+                              : "border-dashed border-neutral-300/70 bg-neutral-50",
+                          )}
+                        >
+                          <States
+                            value={s.f[i] ? "v" : "p"}
+                            align="start"
+                            states={{
+                              p: <Bar w={24} h={4} tone={2} />,
+                              v: <span className="truncate text-[8px] font-medium text-neutral-700">{s.f[i]}</span>,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <div
+                className={cn(
+                  "mt-2 flex h-[26px] items-center gap-1.5 rounded-full border px-2 transition-colors duration-300",
+                  s.chat
+                    ? "border-neutral-300 bg-white shadow-[0_1px_5px_rgba(0,0,0,0.07)]"
+                    : "border-neutral-200/70 bg-neutral-100/60",
+                )}
+              >
+                <span className="size-[11px] shrink-0 rounded-full border border-neutral-300" />
+                <Bar w={64} h={4} tone={s.chat ? 3 : 2} shrink />
+                <span
+                  className={cn(
+                    "ml-auto size-[14px] shrink-0 rounded-full transition-colors duration-300",
+                    s.chat ? "bg-neutral-900" : "bg-neutral-300",
+                  )}
+                />
+              </div>
             </div>
-            <div
-              className={cn(
-                "mt-2 flex h-[26px] items-center gap-1.5 rounded-full border px-2 transition-colors duration-300",
-                s.chat ? "border-neutral-300 bg-white shadow-[0_1px_5px_rgba(0,0,0,0.07)]" : "border-neutral-200/70 bg-neutral-100/60",
-              )}
-            >
-              <span className="size-[11px] shrink-0 rounded-full border border-neutral-300" />
-              <Bar w={64} h={4} tone={s.chat ? 3 : 2} shrink />
-              <span className={cn("ml-auto size-[14px] shrink-0 rounded-full transition-colors duration-300", s.chat ? "bg-neutral-900" : "bg-neutral-300")} />
-            </div>
-          </div>
-        )}
-      </Stage>
-    </div>
+          )}
+        </Stage>
+      </div>
+    </Tip>
   );
 }
 
