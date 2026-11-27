@@ -5,7 +5,7 @@ import { syncAccount } from "@/features/advisors/mail/sync";
 export async function POST() {
   const accounts = await prisma.mailAccount.findMany({ select: { id: true, email: true } });
   if (!accounts.length) {
-    return Response.json({ ok: false, error: "尚未绑定邮箱" }, { status: 400 });
+    return Response.json({ ok: false, error: "尚未绑定邮箱" });
   }
 
   const results = [];
