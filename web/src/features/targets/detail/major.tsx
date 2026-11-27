@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useState } from "react";
 import { Check, Paperclip, Trash2, X } from "lucide-react";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, popoverOption } from "@/components/ui/popover";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { addMajor, patchMajor, revalidateTarget, type MajorPatch } from "@/app/actions";
+import { revalidateTarget, type MajorPatch } from "@/app/actions";
 import { type MajorRow } from "@/features/targets/rows";
 import { MAJOR_CATALOG, catalogLabel, parseCatalogLabel } from "@/features/targets/detail/catalog";
 import { daysUntil, DEGREES } from "@/lib/targets";
@@ -78,10 +79,8 @@ export function MajorCard({
     }
   };
 
-  const blurPatch =
-    (key: "college" | "direction" | "noticeUrl") =>
-    (e: React.FocusEvent<HTMLInputElement>) =>
-      e.target.value !== m[key] && onPatch({ [key]: e.target.value });
+  const blurPatch = (key: "college" | "direction" | "noticeUrl") => (e: React.FocusEvent<HTMLInputElement>) =>
+    e.target.value !== m[key] && onPatch({ [key]: e.target.value });
 
   // 专业下拉：目录固定，选中即带出代码；不在目录里的现存值也列出来免得丢
   const inCatalog = MAJOR_CATALOG.some((c) => c.name === m.majorName);
@@ -107,13 +106,14 @@ export function MajorCard({
           {String(seq).padStart(2, "0")}
         </span>
         <span className="h-px flex-1 bg-gradient-to-r from-neutral-300/70 to-transparent" />
-        <button
-          onClick={() => (majorEmpty ? onDelete() : setConfirmDel(true))}
-          title="删除"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-500"
-        >
-          <Trash2 size={13} />
-        </button>
+        <Tip label="删除">
+          <button
+            onClick={() => (majorEmpty ? onDelete() : setConfirmDel(true))}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-500"
+          >
+            <Trash2 size={13} />
+          </button>
+        </Tip>
       </div>
 
       {/* 第一行：学院 专业（下拉） 方向；学院/专业必填 */}
@@ -138,13 +138,7 @@ export function MajorCard({
               <span className="ml-0.5 text-rose-500">*</span>
             </span>
           </Label>
-          <Dropdown
-            value={majorValue}
-            options={majorOptions}
-            placeholder="选择专业"
-            searchable
-            onChange={pickMajor}
-          />
+          <Dropdown value={majorValue} options={majorOptions} placeholder="选择专业" searchable onChange={pickMajor} />
         </div>
         <div className="min-w-[150px] flex-1 space-y-1.5">
           <Label className="text-xs font-medium text-neutral-600">方向</Label>
@@ -170,11 +164,7 @@ export function MajorCard({
         open={confirmDel}
         title={`删除专业「${m.majorName || m.college || "未命名"}」`}
         subtitle={
-          [
-            m.college || "",
-            m.majorCode ? `代码 ${m.majorCode}` : "",
-            loose.length ? `${loose.length} 个附件` : "",
-          ]
+          [m.college || "", m.majorCode ? `代码 ${m.majorCode}` : "", loose.length ? `${loose.length} 个附件` : ""]
             .filter(Boolean)
             .join(" · ") || "尚无数据"
         }
@@ -232,8 +222,18 @@ export function MajorCard({
           const tone = fail
             ? { border: "border-red-500", text: "text-red-600", hex: "#ef4444", glow: "shadow-[0_0_0_4px_#ef444426]" }
             : m.status === "候补" || m.status === "正在报名中"
-              ? { border: "border-amber-500", text: "text-amber-600", hex: "#f59e0b", glow: "shadow-[0_0_0_4px_#f59e0b26]" }
-              : { border: "border-emerald-500", text: "text-emerald-600", hex: "#10b981", glow: "shadow-[0_0_0_4px_#10b98126]" };
+              ? {
+                  border: "border-amber-500",
+                  text: "text-amber-600",
+                  hex: "#f59e0b",
+                  glow: "shadow-[0_0_0_4px_#f59e0b26]",
+                }
+              : {
+                  border: "border-emerald-500",
+                  text: "text-emerald-600",
+                  hex: "#10b981",
+                  glow: "shadow-[0_0_0_4px_#10b98126]",
+                };
           // 每段线取右端顶点的颜色，纯色
           const GREEN = "#10b981";
           const nodeHex = (idx: number) => (idx < level ? GREEN : tone.hex);
@@ -358,7 +358,11 @@ export function MajorCard({
           <span className="text-xs font-medium text-neutral-600">附件</span>
           <span
             className={`rounded px-1.5 text-[10px] tabular-nums transition-colors ${
-              looseOpen ? "bg-blue-50 text-blue-600" : loose.length > 0 ? "bg-neutral-100 text-neutral-500" : "bg-neutral-50 text-neutral-300"
+              looseOpen
+                ? "bg-blue-50 text-blue-600"
+                : loose.length > 0
+                  ? "bg-neutral-100 text-neutral-500"
+                  : "bg-neutral-50 text-neutral-300"
             }`}
           >
             {loose.length}

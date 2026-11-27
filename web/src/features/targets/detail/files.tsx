@@ -1,5 +1,7 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
+import { OverflowTip } from "@/components/ui/overflow-tip";
 import { Fragment, useRef, useState } from "react";
 import { Download, ExternalLink, Eye, FileText, Pencil, Trash2, Upload } from "lucide-react";
 import { PopConfirm } from "@/components/ui/popconfirm";
@@ -26,24 +28,23 @@ export type DetailTarget = {
   link: string;
 };
 
-const kb = (n: number) =>
-  n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
 
-export const fileUrl = (id: number, download = false) =>
-  `/api/targets/file?id=${id}${download ? "&dl=1" : ""}`;
+export const fileUrl = (id: number, download = false) => `/api/targets/file?id=${id}${download ? "&dl=1" : ""}`;
 
 /** 链接打开按钮：嵌在输入框内侧右下，默认灰底、悬停蓝底白字带投影 */
 export function LinkOpen({ href, title }: { href: string; title: string }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      title={title}
-      className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-neutral-100 text-neutral-500 shadow-sm transition-all hover:bg-blue-600 hover:text-white hover:shadow-[0_2px_10px_#2563eb59]"
-    >
-      <ExternalLink size={12} />
-    </a>
+    <Tip label={title}>
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-neutral-100 text-neutral-500 shadow-sm transition-all hover:bg-blue-600 hover:text-white hover:shadow-[0_2px_10px_#2563eb59]"
+      >
+        <ExternalLink size={12} />
+      </a>
+    </Tip>
   );
 }
 
@@ -64,7 +65,7 @@ export function FileRowList({
   const [editing, setEditing] = useState<{ id: number; value: string } | null>(null);
 
   // 拖动排序：把手是最左侧的文件图标，松手后按新顺序落库
-  const drag = useCardDrag({
+  const { listRef, ordered, ...drag } = useCardDrag({
     keys: files.map((f) => String(f.id)),
     onPersist: async (ordered) => {
       if (await reorderRows("targetFile", ordered.map(Number))) onRefresh();
@@ -79,8 +80,8 @@ export function FileRowList({
   };
 
   return (
-    <div ref={drag.listRef} className="flex flex-col gap-1">
-      {drag.ordered.map((key) => {
+    <div ref={listRef} className="flex flex-col gap-1">
+      {ordered.map((key) => {
         const f = files.find((x) => String(x.id) === key);
         if (!f) return null;
         const active = drag.isActive(key);
@@ -96,19 +97,18 @@ export function FileRowList({
                 active && "z-50 cursor-grabbing bg-white shadow-[0_8px_22px_-8px_rgba(16,24,40,0.35)]",
               )}
               style={
-                active
-                  ? { position: "fixed", width: drag.width, left: 0, top: 0, willChange: "transform" }
-                  : undefined
+                active ? { position: "fixed", width: drag.width, left: 0, top: 0, willChange: "transform" } : undefined
               }
             >
-              <span
-                onPointerDown={(e) => drag.onHandlePointerDown(e, key)}
-                style={{ touchAction: "none" }}
-                title="拖动排序"
-                className="flex size-4 shrink-0 cursor-grab items-center justify-center rounded text-neutral-300 transition-colors hover:text-neutral-600 active:cursor-grabbing"
-              >
-                <FileText size={10} />
-              </span>
+              <Tip label="拖动排序">
+                <span
+                  onPointerDown={(e) => drag.onHandlePointerDown(e, key)}
+                  style={{ touchAction: "none" }}
+                  className="flex size-4 shrink-0 cursor-grab items-center justify-center rounded text-neutral-300 transition-colors hover:text-neutral-600 active:cursor-grabbing"
+                >
+                  <FileText size={10} />
+                </span>
+              </Tip>
               {editing?.id === f.id ? (
                 <input
                   autoFocus
@@ -124,36 +124,50 @@ export function FileRowList({
                   className="min-w-0 flex-1 rounded border border-neutral-300 bg-white px-1 py-0.5 text-[11px] text-neutral-800 outline-none focus:ring-2 focus:ring-black/10"
                 />
               ) : (
-                <button
-                  onClick={() => onPreview(f)}
-                  className="min-w-0 flex-1 truncate text-left text-neutral-600 transition-colors hover:text-neutral-900"
-                  title={f.name}
+                <OverflowTip
+                  label={f.name}
+                  side="top"
+                  sideOffset={6}
+                  caret={false}
+                  maxWidth={320}
+                  className="px-2 py-1 text-xs leading-4"
                 >
-                  {f.name}
-                </button>
+                  {(ref) => (
+                    <button
+                      ref={ref}
+                      onClick={() => onPreview(f)}
+                      className="min-w-0 flex-1 truncate text-left text-neutral-600 transition-colors hover:text-neutral-900"
+                    >
+                      {f.name}
+                    </button>
+                  )}
+                </OverflowTip>
               )}
               <span className="shrink-0 tabular-nums text-neutral-400">{kb(f.size)}</span>
-              <button
-                onClick={() => onPreview(f)}
-                title="预览"
-                className="flex size-4 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:text-blue-600"
-              >
-                <Eye size={11} />
-              </button>
-              <a
-                href={fileUrl(f.id, true)}
-                title="下载"
-                className="flex size-4 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:text-neutral-800"
-              >
-                <Download size={11} />
-              </a>
-              <button
-                onClick={() => setEditing({ id: f.id, value: f.name })}
-                title="重命名"
-                className="flex size-4 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:text-neutral-800"
-              >
-                <Pencil size={10} />
-              </button>
+              <Tip label="预览">
+                <button
+                  onClick={() => onPreview(f)}
+                  className="flex size-4 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:text-blue-600"
+                >
+                  <Eye size={11} />
+                </button>
+              </Tip>
+              <Tip label="下载">
+                <a
+                  href={fileUrl(f.id, true)}
+                  className="flex size-4 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:text-neutral-800"
+                >
+                  <Download size={11} />
+                </a>
+              </Tip>
+              <Tip label="重命名">
+                <button
+                  onClick={() => setEditing({ id: f.id, value: f.name })}
+                  className="flex size-4 shrink-0 items-center justify-center rounded text-neutral-300 transition-colors hover:text-neutral-800"
+                >
+                  <Pencil size={10} />
+                </button>
+              </Tip>
               <PopConfirm
                 title={`删除「${f.name}」？`}
                 description="删除后无法恢复。"

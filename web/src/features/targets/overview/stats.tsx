@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { TargetRow } from "@/features/targets/rows";
 import { CHANNELS, hasInterviewed } from "@/lib/targets";
 import { cn } from "@/lib/utils";
+import { DonutRing } from "@/components/ui/donut-ring";
 import { StatsReveal } from "@/features/targets/overview/reveal";
 
 /**
@@ -83,6 +84,8 @@ type HoverInfo = {
   pct: string | null;
 };
 
+type CardPos = { x: number; y: number; h: number; below: boolean; side: boolean };
+
 const rafMap = new WeakMap<Element, number>();
 
 /** 数字滚动：直接写 DOM 文本，不经过 React 状态，避免逐帧重渲染 */
@@ -119,11 +122,10 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
   // hooks 必须无条件调用，空数据提前 return 放在它们后面
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const ringRef = useRef<HTMLDivElement | null>(null);
   const pendRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countRefs = useRef(new Map<string, HTMLSpanElement | null>());
-  const centerNumRef = useRef<HTMLSpanElement | null>(null);
-  const centerLabRef = useRef<HTMLSpanElement | null>(null);
-  const cardPosRef = useRef({ x: 0, y: 0, h: 0, below: false });
+  const [cardPos, setCardPos] = useState<CardPos>({ x: 0, y: 0, h: 0, below: false, side: false });
 
   const majors = targets.flatMap((t) => t.majors);
   const total = majors.length;
@@ -144,12 +146,27 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
     if (!sec) return;
     const sr = sec.getBoundingClientRect();
     const er = el.getBoundingClientRect();
-    cardPosRef.current = {
+    setCardPos({
       x: Math.min(Math.max(er.left + er.width / 2 - sr.left, 90), sr.width - 90),
       y: er.top - sr.top,
       h: er.height,
       below: er.top - sr.top < 96,
-    };
+      side: false,
+    });
+  };
+  /** 圆环锚点：放在环右侧中线（环上方的标题和下方的图例都没空位） */
+  const anchorSide = (el: Element) => {
+    const sec = sectionRef.current;
+    if (!sec) return;
+    const sr = sec.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    setCardPos({
+      x: Math.min(er.right - sr.left + 10, sr.width - 70),
+      y: er.top - sr.top + er.height / 2,
+      h: er.height,
+      below: false,
+      side: true,
+    });
   };
 
   const interviewed = majors.filter((m) => hasInterviewed(m.status)).length;
@@ -195,16 +212,14 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
   const byDegree = Object.keys(DEGREE_TONE)
     .map((name) => ({ name, n: majors.filter((m) => degreeOf(m.degreeType) === name).length }))
     .filter((d) => d.n > 0);
-  const R = 40;
-  const SW = 12;
-  const C = 2 * Math.PI * R;
-  let cursor = 0;
-  const arcs = byDegree.map((d) => {
-    const len = (d.n / total) * C;
-    const arc = { ...d, len, offset: cursor, color: DEGREE_TONE[d.name] };
-    cursor += len;
-    return arc;
-  });
+  const degreeItems = byDegree.map((d) => ({
+    key: d.name,
+    label: d.name,
+    value: d.n,
+    color: DEGREE_TONE[d.name],
+  }));
+  const hoveredDegree =
+    hover?.panel === "degree" ? (byDegree.find((d) => d.name === hover.match) ?? null) : null;
 
   const enterBand = (label: string, color: string) => {
     cancelClear();
@@ -230,24 +245,21 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
     rollTo(countRefs.current.get(row.channel) ?? null, row.n);
     clearLater();
   };
-  const enterArc = (a: (typeof arcs)[number], el: Element) => {
+  const enterArc = (name: string) => {
+    const d = byDegree.find((item) => item.name === name);
+    if (!d) return;
     cancelClear();
-    anchor(el);
-    rollTo(centerNumRef.current, a.n);
-    if (centerLabRef.current) centerLabRef.current.textContent = a.name;
+    const el = ringRef.current ?? sectionRef.current;
+    if (el) anchorSide(el);
     setHover({
       panel: "degree",
-      self: `arc:${a.name}`,
-      match: a.name,
-      color: a.color,
-      pct: pctOf(a.n, total),
+      self: `arc:${name}`,
+      match: name,
+      color: DEGREE_TONE[name],
+      pct: pctOf(d.n, total),
     });
   };
-  const leaveArc = () => {
-    rollTo(centerNumRef.current, total);
-    if (centerLabRef.current) centerLabRef.current.textContent = "专业";
-    clearLater();
-  };
+  const leaveArc = () => clearLater();
 
   return (
     <StatsReveal>
@@ -399,44 +411,24 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
           hover={hover}
           legend={byDegree.map((d) => ({ key: d.name, label: d.name, color: DEGREE_TONE[d.name], n: d.n }))}
         >
-          <div className="relative mx-auto size-[112px]">
-            <svg viewBox="0 0 112 112" className="size-full -rotate-90">
-              <circle cx="56" cy="56" r={R} fill="none" stroke="#f4f4f5" strokeWidth={SW} />
-              {arcs.map((a, i) => {
-                const len = Math.max(a.len - 1.5, 0.6);
-                const self = `arc:${a.name}`;
-                return (
-                  <circle
-                    key={a.name}
-                    cx="56"
-                    cy="56"
-                    r={R}
-                    fill="none"
-                    stroke={a.color}
-                    strokeWidth={hover?.self === self ? SW + 2 : SW}
-                    strokeDasharray={`${len} ${C - len}`}
-                    strokeDashoffset={-a.offset}
-                    className={cn(
-                      "stat-arc transition-[opacity,filter,stroke-width] duration-200",
-                      dimCls(hover, "degree", self),
-                    )}
-                    onMouseEnter={(e) => enterArc(a, e.currentTarget)}
-                    onMouseLeave={leaveArc}
-                  />
-                );
-              })}
-            </svg>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span
-                ref={centerNumRef}
-                className="text-[18px] font-semibold leading-none tabular-nums text-content-emphasis"
-              >
-                {total}
-              </span>
-              <span ref={centerLabRef} className="mt-1 text-[10px] text-neutral-400">
-                专业
-              </span>
-            </div>
+          <div ref={ringRef} className="mx-auto w-[132px]">
+            <DonutRing
+              items={degreeItems}
+              size={132}
+              thickness={14}
+              radius={78}
+              gapDeg={6}
+              cap="round"
+              inactiveOpacity={0.3}
+              active={hover?.panel === "degree" ? hover.match : null}
+              onActive={(key) => (key ? enterArc(key) : leaveArc())}
+              value={hoveredDegree?.n ?? total}
+              caption={hoveredDegree?.name ?? "专业"}
+              numberClassName="text-[18px] font-semibold leading-none text-content-emphasis"
+              captionClassName="text-[10px] text-neutral-400"
+              trackClassName="stroke-[#f4f4f5]"
+              label="学位构成环图"
+            />
           </div>
         </Panel>
       </div>
@@ -449,11 +441,17 @@ export function TargetStats({ targets }: { targets: TargetRow[] }) {
           hover?.pct ? "scale-100 opacity-100" : "scale-95 opacity-0",
         )}
         style={{
-          left: cardPosRef.current.x,
-          top: cardPosRef.current.below ? cardPosRef.current.y + cardPosRef.current.h + 8 : cardPosRef.current.y,
-          transform: cardPosRef.current.below
-            ? "translate(-50%, 0)"
-            : "translate(-50%, calc(-100% - 8px))",
+          left: cardPos.x,
+          top: cardPos.side
+            ? cardPos.y
+            : cardPos.below
+              ? cardPos.y + cardPos.h + 8
+              : cardPos.y,
+          transform: cardPos.side
+            ? "translate(0, -50%)"
+            : cardPos.below
+              ? "translate(-50%, 0)"
+              : "translate(-50%, calc(-100% - 8px))",
         }}
       >
         <span className="flex items-center gap-1.5 text-[12px] font-medium text-neutral-700">

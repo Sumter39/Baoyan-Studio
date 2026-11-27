@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { Fragment, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpDown, Check, Clock, Plus, Trash2 } from "lucide-react";
@@ -71,11 +72,7 @@ export function TargetCard({
           el.style.setProperty("--mx", `${e.clientX - r.left}px`);
           el.style.setProperty("--my", `${e.clientY - r.top}px`);
         }}
-        style={
-          active
-            ? { position: "fixed", width: drag.width, left: 0, top: 0, willChange: "transform" }
-            : undefined
-        }
+        style={active ? { position: "fixed", width: drag.width, left: 0, top: 0, willChange: "transform" } : undefined}
         className={`group target-card-motion relative flex min-h-[108px] flex-col justify-center gap-2.5 overflow-hidden rounded-xl border bg-white py-3.5 pl-[18px] pr-3 ${
           sorting
             ? "cursor-grab touch-none border-dashed border-neutral-300 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-16px_rgba(16,24,40,0.18)] active:cursor-grabbing"
@@ -98,21 +95,20 @@ export function TargetCard({
         <div className="relative z-10 flex h-6 items-center justify-between gap-1.5">
           <span
             className={`min-w-0 flex-1 truncate text-[14px] font-semibold transition-colors ${
-              t.school
-                ? `text-content-emphasis ${sorting ? "" : "group-hover:text-blue-600"}`
-                : "text-neutral-300"
+              t.school ? `text-content-emphasis ${sorting ? "" : "group-hover:text-blue-600"}` : "text-neutral-300"
             }`}
           >
             {t.school || "未命名院校"}
           </span>
           {sorting ? null : (
-            <button
-              onClick={onDelete}
-              title="删除院校"
-              className="flex size-5 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
-            >
-              <Trash2 size={13} />
-            </button>
+            <Tip label="删除院校">
+              <button
+                onClick={onDelete}
+                className="flex size-5 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
+              >
+                <Trash2 size={13} />
+              </button>
+            </Tip>
           )}
         </div>
 
@@ -124,13 +120,13 @@ export function TargetCard({
             </span>
           ) : (
             shown.map((m) => (
-              <span
-                key={m.id}
-                title={m.majorCode}
-                className="max-w-full truncate rounded-md border border-black/[0.07] bg-white px-1.5 py-0.5 text-[11px] leading-4 text-neutral-700 transition-colors group-hover:border-black/[0.14] group-hover:text-neutral-900"
-              >
-                {m.majorName || "未命名专业"}
-              </span>
+              <Tip key={m.id} label={m.majorCode}>
+                <span
+                  className="max-w-full truncate rounded-md border border-black/[0.07] bg-white px-1.5 py-0.5 text-[11px] leading-4 text-neutral-700 transition-colors group-hover:border-black/[0.14] group-hover:text-neutral-900"
+                >
+                  {m.majorName || "未命名专业"}
+                </span>
+              </Tip>
             ))
           )}
           {rest > 0 ? (
@@ -174,13 +170,12 @@ export function TargetBoard({ targets, channel }: { targets: TargetRow[]; channe
   const [sorting, setSorting] = useState(false);
 
   const remove = (id: number) => startTransition(async () => void (await deleteTarget(id)));
-  const askDelete = (t: TargetRow) =>
-    targetPristine(t) ? remove(t.id) : setConfirming(t);
+  const askDelete = (t: TargetRow) => (targetPristine(t) ? remove(t.id) : setConfirming(t));
 
   const router = useRouter();
 
   // 顺序以数据库 sortOrder 为准（拖拽排序落库后的手动顺序）
-  const drag = useCardDrag({
+  const { listRef, ordered, ...drag } = useCardDrag({
     keys: targets.map((t) => String(t.id)),
     axis: "both",
     onPersist: async (ordered) => {
@@ -229,19 +224,11 @@ export function TargetBoard({ targets, channel }: { targets: TargetRow[]; channe
           <p className="text-[11px] text-neutral-300">点右上角添加</p>
         </div>
       ) : (
-        <div ref={drag.listRef} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {drag.ordered.map((key) => {
+        <div ref={listRef} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {ordered.map((key) => {
             const t = targets.find((x) => String(x.id) === key);
             if (!t) return null;
-            return (
-              <TargetCard
-                key={t.id}
-                t={t}
-                sorting={sorting}
-                onDelete={() => askDelete(t)}
-                drag={drag}
-              />
-            );
+            return <TargetCard key={t.id} t={t} sorting={sorting} onDelete={() => askDelete(t)} drag={drag} />;
           })}
         </div>
       )}
@@ -251,10 +238,7 @@ export function TargetBoard({ targets, channel }: { targets: TargetRow[]; channe
         title={`删除「${confirming?.school || "未命名院校"}」`}
         subtitle={
           confirming
-            ? [
-                `${confirming.majors.length} 个报考专业`,
-                confirming.link ? "已填报名链接" : "",
-              ]
+            ? [`${confirming.majors.length} 个报考专业`, confirming.link ? "已填报名链接" : ""]
                 .filter(Boolean)
                 .join(" · ") || "尚无数据"
             : ""

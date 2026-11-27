@@ -7,16 +7,13 @@ import { ArrowLeft, Plus, Trash2, Zap } from "lucide-react";
 import { FilePreview } from "@/components/preview";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Popover, popoverOption } from "@/components/ui/popover";
+import { Tip } from "@/components/ui/tooltip";
 import {
   addMajor,
   deleteMajor,
   deleteTarget,
   patchMajor,
   patchTarget,
-  revalidateTarget,
-  type MajorPatch,
 } from "@/app/actions";
 import { MajorCard } from "@/features/targets/detail/major";
 import { fileUrl, LinkOpen, type DetailTarget, type FileRow } from "@/features/targets/detail/files";
@@ -78,17 +75,15 @@ export function TargetDetail({
   return (
     <div className={`flex flex-col gap-3 ${pending ? "opacity-70" : ""} transition-opacity`}>
       <div className="flex items-center gap-2">
-        <Link
-          href={backHref}
-          title={`返回${backLabel}`}
-          aria-label={`返回${backLabel}`}
-          className="group -ml-2 flex size-8 items-center justify-center rounded-full text-neutral-400 transition-all duration-300 ease-out hover:bg-neutral-100 hover:text-neutral-800"
-        >
-          <ArrowLeft
-            size={16}
-            className="transition-transform duration-300 ease-out group-hover:-translate-x-0.5"
-          />
-        </Link>
+        <Tip label={`返回${backLabel}`}>
+          <Link
+            href={backHref}
+            aria-label={`返回${backLabel}`}
+            className="group -ml-2 flex size-8 items-center justify-center rounded-full text-neutral-400 transition-all duration-300 ease-out hover:bg-neutral-100 hover:text-neutral-800"
+          >
+            <ArrowLeft size={16} className="transition-transform duration-300 ease-out group-hover:-translate-x-0.5" />
+          </Link>
+        </Tip>
         <button
           onClick={() => (targetEmpty ? del() : setConfirmDel(true))}
           className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
@@ -101,12 +96,7 @@ export function TargetDetail({
         open={confirmDel}
         title={`删除「${target.school || "未命名院校"}」`}
         subtitle={
-          [
-            `${majors.length} 个报考专业`,
-            target.link ? "已填报名链接" : "",
-          ]
-            .filter(Boolean)
-            .join(" · ") || "尚无数据"
+          [`${majors.length} 个报考专业`, target.link ? "已填报名链接" : ""].filter(Boolean).join(" · ") || "尚无数据"
         }
         description="删除后该校及其专业、附件都会一并移除，且无法恢复。"
         onCancel={() => setConfirmDel(false)}
