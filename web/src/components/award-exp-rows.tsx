@@ -1,17 +1,11 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "@/lib/toast";
-import {
-  addAward,
-  addExperience,
-  deleteAward,
-  deleteExperience,
-  updateAward,
-  updateExperience,
-} from "@/app/actions";
+import { addAward, addExperience, deleteAward, deleteExperience, updateAward, updateExperience } from "@/app/actions";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dropdown, type DropdownSection } from "@/components/ui/dropdown";
@@ -23,14 +17,18 @@ const cellInput =
   "h-8 w-full rounded-md border border-input bg-transparent px-2 text-[12.5px] outline-none focus-visible:border-ring";
 const cellText = "text-[12.5px] text-content-default";
 
-type AwardData = { id: number; date: string; org: string; content: string; level: string; grade: string; evidence: string };
+type AwardData = {
+  id: number;
+  date: string;
+  org: string;
+  content: string;
+  level: string;
+  grade: string;
+  evidence: string;
+};
 type ExpData = { id: number; type: string; title: string; period: string; description: string; evidence: string };
 
-async function run(
-  fd: FormData,
-  action: (fd: FormData) => Promise<void>,
-  refresh: () => void,
-): Promise<boolean> {
+async function run(fd: FormData, action: (fd: FormData) => Promise<void>, refresh: () => void): Promise<boolean> {
   try {
     await action(fd);
     refresh();
@@ -42,7 +40,11 @@ async function run(
 }
 
 const digits = (v: string, max: number) =>
-  v.split("").filter((c) => c >= "0" && c <= "9").join("").slice(0, max);
+  v
+    .split("")
+    .filter((c) => c >= "0" && c <= "9")
+    .join("")
+    .slice(0, max);
 
 const YM_BOX_COMPACT =
   "h-8 rounded-md border border-input bg-transparent px-1.5 text-left text-[12.5px] outline-none placeholder:text-neutral-400 focus-visible:border-ring";
@@ -89,11 +91,23 @@ export function YMBoxes({
   return (
     <span className="flex h-9 items-center gap-1">
       <span className="min-w-0 flex-[1.4]">
-        <Input value={y} placeholder="年" autoComplete="off" onChange={(e) => onY(digits(e.target.value, 4))} className={box} />
+        <Input
+          value={y}
+          placeholder="年"
+          autoComplete="off"
+          onChange={(e) => onY(digits(e.target.value, 4))}
+          className={box}
+        />
       </span>
       <span className="text-[13px] text-neutral-400">/</span>
       <span className="min-w-0 flex-1">
-        <Input value={m} placeholder="月" autoComplete="off" onChange={(e) => onM(digits(e.target.value, 2))} className={box} />
+        <Input
+          value={m}
+          placeholder="月"
+          autoComplete="off"
+          onChange={(e) => onM(digits(e.target.value, 2))}
+          className={box}
+        />
       </span>
     </span>
   );
@@ -159,7 +173,15 @@ function PendingRow({ grid }: { grid: string }) {
 }
 
 /** 底部「添加」：创建一条空行，随后行内编辑自动保存 */
-function AddRowButton({ action, grid, label }: { action: (fd: FormData) => Promise<{ id: number } | void>, grid: string, label: string }) {
+function AddRowButton({
+  action,
+  grid,
+  label,
+}: {
+  action: (fd: FormData) => Promise<{ id: number } | void>;
+  grid: string;
+  label: string;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -228,9 +250,7 @@ export function AwardRow({ a, sections }: { a: AwardData; sections: DropdownSect
     const form = formRef.current;
     if (!form) return false;
     const fd = new FormData(form);
-    return ["content", "grade", "org", "date", "evidence"].every(
-      (k) => !String(fd.get(k) ?? "").trim(),
-    ) && !level;
+    return ["content", "grade", "org", "date", "evidence"].every((k) => !String(fd.get(k) ?? "").trim()) && !level;
   };
 
   const doRemove = async () => {
@@ -255,7 +275,9 @@ export function AwardRow({ a, sections }: { a: AwardData; sections: DropdownSect
         <input type="hidden" name="level" value={level} />
         <input type="hidden" name="evidence" value={evidence} />
         <YMBoxes y={y} m={m} onY={setY} onM={setM} />
-        <Input name="content" defaultValue={a.content} title={a.content || undefined} className={`${cellInput} truncate`} />
+        <Tip label={a.content || undefined}>
+          <Input name="content" defaultValue={a.content} className={`${cellInput} truncate`} />
+        </Tip>
         <Dropdown
           value={level}
           options={["", ...AWARD_LEVELS]}
@@ -265,7 +287,9 @@ export function AwardRow({ a, sections }: { a: AwardData; sections: DropdownSect
             autosave();
           }}
         />
-        <Input name="grade" defaultValue={a.grade} title={a.grade || undefined} className={`${cellInput} truncate`} />
+        <Tip label={a.grade || undefined}>
+          <Input name="grade" defaultValue={a.grade} className={`${cellInput} truncate`} />
+        </Tip>
         <Input name="org" defaultValue={a.org} className={cellInput} />
         <Dropdown
           value={evidence}
@@ -276,15 +300,16 @@ export function AwardRow({ a, sections }: { a: AwardData; sections: DropdownSect
             autosave();
           }}
         />
-        <button
-          type="button"
-          onClick={askRemove}
-          disabled={deleting}
-          title="删除"
-          className="flex size-7 items-center justify-center justify-self-end rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
-        >
-          {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-        </button>
+        <Tip label="删除">
+          <button
+            type="button"
+            onClick={askRemove}
+            disabled={deleting}
+            className="flex size-7 items-center justify-center justify-self-end rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
+          >
+            {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tip>
       </form>
       <ConfirmDialog
         open={confirming}
@@ -299,42 +324,71 @@ export function AwardRow({ a, sections }: { a: AwardData; sections: DropdownSect
   );
 }
 
-export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number; content: string }[] }) {
-  const router = useRouter();
-  const formRef = useRef<HTMLFormElement>(null);
-  const seg = (e.period || "").split(" - ");
+/** 时间段编辑器：服务端 period 变化时通过 key 重挂载，本地输入期间不受父级回传干扰。 */
+function ExperiencePeriod({ initialPeriod, autosave }: { initialPeriod: string; autosave: () => void }) {
+  const seg = (initialPeriod || "").split(" - ");
   const startPart = seg[0] ?? "";
   const isOngoing = seg[1] === "至今";
-  const endPart = isOngoing ? "" : seg[1] ?? "";
-  const [type, setType] = useState(e.type);
+  const endPart = isOngoing ? "" : (seg[1] ?? "");
   const [sy, setSy] = useState(startPart.split("-")[0] ?? "");
   const [sm, setSm] = useState(startPart.split("-")[1] ?? "");
   const [ey, setEy] = useState(endPart.split("-")[0] ?? "");
   const [em, setEm] = useState(endPart.split("-")[1] ?? "");
   const [ongoing, setOngoing] = useState(isOngoing);
-  const [evidence, setEvidence] = useState(e.evidence);
-  const refresh = () => router.refresh();
-  const autosave = useAutosave(formRef, updateExperience, refresh);
 
-  // 服务端回传的时间段变了（如外部修正过数据）就跟着对齐，避免状态与库里的值长期分叉
-  useEffect(() => {
-    const parts = (e.period || "").split(" - ");
-    const start = parts[0] ?? "";
-    const on = parts[1] === "至今";
-    const end = on ? "" : parts[1] ?? "";
-    setSy(start.split("-")[0] ?? "");
-    setSm(start.split("-")[1] ?? "");
-    setEy(end.split("-")[0] ?? "");
-    setEm(end.split("-")[1] ?? "");
-    setOngoing(on);
-    // 只在服务端值变化时同步，不跟随本地输入
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e.period]);
-
-  // 时间段由状态推导后写进 hidden input：防抖到期读的是最新 DOM 值
   const startVal = sy && sm ? `${sy}-${sm}` : "";
   const endVal = ongoing ? "至今" : ey && em ? `${ey}-${em}` : "";
   const period = startVal ? `${startVal} - ${endVal}` : "";
+
+  return (
+    <>
+      <input type="hidden" name="period" value={period} />
+      <span className="flex items-center gap-1">
+        <YMBoxes y={sy} m={sm} onY={setSy} onM={setSm} />
+        <span className="flex h-8 items-center text-neutral-400">—</span>
+        {ongoing ? (
+          <Tip label="取消至今">
+            <button
+              type="button"
+              onClick={() => {
+                setOngoing(false);
+                autosave();
+              }}
+              // 宽度与一对年月框一致：48 + / + 32 及间距
+              className={`flex h-8 w-[96px] shrink-0 cursor-pointer items-center justify-center rounded-md border border-input bg-transparent text-[12.5px] transition-colors hover:bg-neutral-50 ${cellText}`}
+            >
+              至今
+            </button>
+          </Tip>
+        ) : (
+          <>
+            <YMBoxes y={ey} m={em} onY={setEy} onM={setEm} />
+            <Tip label="至今">
+              <button
+                type="button"
+                onClick={() => {
+                  setOngoing(true);
+                  autosave();
+                }}
+                className="ml-0.5 h-5 shrink-0 cursor-pointer rounded-full border border-neutral-200 bg-neutral-50 px-1.5 text-[9px] font-medium leading-none text-neutral-600 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[background-color,border-color,color,transform] hover:border-neutral-300 hover:bg-neutral-100 hover:text-content-emphasis active:scale-95"
+              >
+                至今
+              </button>
+            </Tip>
+          </>
+        )}
+      </span>
+    </>
+  );
+}
+
+export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number; content: string }[] }) {
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [type, setType] = useState(e.type);
+  const [evidence, setEvidence] = useState(e.evidence);
+  const refresh = () => router.refresh();
+  const autosave = useAutosave(formRef, updateExperience, refresh);
 
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -344,9 +398,7 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
     const form = formRef.current;
     if (!form) return false;
     const fd = new FormData(form);
-    return ["title", "description", "period", "evidence"].every(
-      (k) => !String(fd.get(k) ?? "").trim(),
-    );
+    return ["title", "description", "period", "evidence"].every((k) => !String(fd.get(k) ?? "").trim());
   };
 
   const doRemove = async () => {
@@ -368,7 +420,6 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
       <form ref={formRef} onChange={autosave} className={`grid ${EXP_GRID} items-start gap-2 px-3 py-2`}>
         <input type="hidden" name="id" value={e.id} />
         <input type="hidden" name="type" value={type} />
-        <input type="hidden" name="period" value={period} />
         <input type="hidden" name="evidence" value={evidence} />
         <Dropdown
           value={type}
@@ -379,42 +430,14 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
             autosave();
           }}
         />
-        <Input name="title" defaultValue={e.title} title={e.title || undefined} className={`${cellInput} truncate`} />
+        <Tip label={e.title || undefined}>
+          <Input name="title" defaultValue={e.title} className={`${cellInput} truncate`} />
+        </Tip>
         {/* 时间：起止年月；「至今」是行内右端的细边小胶囊，点后原位换成「至今」文字 */}
-        <span className="flex items-center gap-1">
-          <YMBoxes y={sy} m={sm} onY={setSy} onM={setSm} />
-          <span className="flex h-8 items-center text-neutral-400">—</span>
-          {ongoing ? (
-            <button
-              type="button"
-              title="取消至今"
-              onClick={() => {
-                setOngoing(false);
-                autosave();
-              }}
-              // 宽度与一对年月框一致：48 + / + 32 及间距
-              className={`flex h-8 w-[96px] shrink-0 cursor-pointer items-center justify-center rounded-md border border-input bg-transparent text-[12.5px] transition-colors hover:bg-neutral-50 ${cellText}`}
-            >
-              至今
-            </button>
-          ) : (
-            <>
-              <YMBoxes y={ey} m={em} onY={setEy} onM={setEm} />
-              <button
-                type="button"
-                title="至今"
-                onClick={() => {
-                  setOngoing(true);
-                  autosave();
-                }}
-                className="ml-0.5 h-5 shrink-0 cursor-pointer rounded-full border border-neutral-200 bg-neutral-50 px-1.5 text-[9px] font-medium leading-none text-neutral-600 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[background-color,border-color,color,transform] hover:border-neutral-300 hover:bg-neutral-100 hover:text-content-emphasis active:scale-95"
-              >
-                至今
-              </button>
-            </>
-          )}
-        </span>
-        <Input name="description" defaultValue={e.description} title={e.description || undefined} className={`${cellInput} truncate`} />
+        <ExperiencePeriod key={e.period} initialPeriod={e.period} autosave={autosave} />
+        <Tip label={e.description || undefined}>
+          <Input name="description" defaultValue={e.description} className={`${cellInput} truncate`} />
+        </Tip>
         <Dropdown
           value={evidence}
           options={["", ...awards.map((a) => `奖励库/${a.content}`)]}
@@ -424,25 +447,26 @@ export function ExperienceRow({ e, awards }: { e: ExpData; awards: { id: number;
             autosave();
           }}
         />
-        <button
-          type="button"
-          onClick={askRemove}
-          disabled={deleting}
-          title="删除"
-          className="flex size-7 items-center justify-center justify-self-end rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
-        >
-          {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-        </button>
+        <Tip label="删除">
+          <button
+            type="button"
+            onClick={askRemove}
+            disabled={deleting}
+            className="flex size-7 items-center justify-center justify-self-end rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
+          >
+            {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        </Tip>
       </form>
-    <ConfirmDialog
-      open={confirming}
-      title="删除"
-      subtitle={e.title || "未命名经历"}
-      description="经历名称、时间、说明与关联的奖励引用将一并删除，此操作无法恢复。"
-      busy={deleting}
-      onCancel={() => setConfirming(false)}
-      onConfirm={doRemove}
-    />
+      <ConfirmDialog
+        open={confirming}
+        title="删除"
+        subtitle={e.title || "未命名经历"}
+        description="经历名称、时间、说明与关联的奖励引用将一并删除，此操作无法恢复。"
+        busy={deleting}
+        onCancel={() => setConfirming(false)}
+        onConfirm={doRemove}
+      />
     </>
   );
 }
