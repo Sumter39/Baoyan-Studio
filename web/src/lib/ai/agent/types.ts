@@ -3,20 +3,15 @@
  * 执行记录、思考分段、消息、引用、ask_user 待答、工具帧 → 执行记录的转换。
  */
 
+import { ARTIFACT_TOOL_IDS, TOOL_METADATA } from "@/lib/ai/tool-meta";
+
 /** 生成工具名 → 前端显示名（执行记录与系统提示词共用） */
-export const AI_TOOL_LABELS: Record<string, string> = {
-  get_profile: "档案全档",
-  search_experiences: "经历素材",
-  search_awards: "荣誉奖项",
-  search_materials: "材料库",
-  search_mails: "往来信",
-  ask_user: "意图澄清",
-  write_doc: "写入邮件",
-  write_chapter: "写入章节",
-};
+export const AI_TOOL_LABELS: Record<string, string> = Object.fromEntries(
+  TOOL_METADATA.map((meta) => [meta.id, meta.execLabel]),
+);
 
 /** 工件写入工具（对话区之外的正文通道）：执行记录的「写入 N 字」按这套识别 */
-export const ARTIFACT_TOOLS = new Set(["write_doc", "write_chapter"]);
+export const ARTIFACT_TOOLS = new Set<string>(ARTIFACT_TOOL_IDS);
 
 /** 执行记录条目（ZCode 同款）：工具调用与意图澄清都进当轮 assistant 消息的 exec，折叠列表可回看 */
 export type ExecEntry = {
@@ -88,16 +83,17 @@ export type ParkedState = {
 export function formatToolDetail(detail?: string): string | undefined {
   if (!detail) return undefined;
   try {
-    const j = JSON.parse(detail) as { keyword?: unknown };
+    const j = JSON.parse(detail) as { keyword?: unknown; count?: unknown };
     if (typeof j.keyword === "string" && j.keyword.trim()) return `关键词「${j.keyword.trim()}」`;
+    if (typeof j.count === "number") return `${j.count} 题`;
   } catch {}
   return detail.length > 60 ? `${detail.slice(0, 60)}…` : detail;
 }
 
 /** 工具帧序列 → 执行记录条目（服务端落库与观战端共用，与客户端 makeOnTool 同规则：
- *  call 入列（ask_user → ask 条目）、result/error 回填最近同工具未决条目） */
+ *  call 入列（ask_user → ask 条目）、result/error 回填最近同工具未决条目、retry 在未决条目上标注重试次数） */
 export function execFromFrames(
-  frames: { phase: "call" | "result" | "error"; name: string; detail?: string; at?: string }[],
+  frames: { phase: "call" | "result" | "error" | "retry"; name: string; detail?: string; data?: Record<string, unknown>; at?: string }[],
 ): ExecEntry[] {
   const exec: ExecEntry[] = [];
   for (const ev of frames) {
@@ -112,10 +108,20 @@ export function execFromFrames(
       exec.push({ kind: "ask", label, detail: q.length > 80 ? `${q.slice(0, 80)}…` : q, at });
     } else if (ev.phase === "call") {
       exec.push({ kind: "tool", label, detail: formatToolDetail(ev.detail), at });
+    } else if (ev.phase === "retry") {
+      const pending = [...exec].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
+      if (pending) pending.detail = `${pending.detail ?? label} · 重试第 ${ev.data?.attempt ?? 1} 次`;
     } else {
       const pending = [...exec].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
       if (pending) {
-        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `${ARTIFACT_TOOLS.has(ev.name) ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
+        pending.out =
+          ev.name === "generate_quiz_questions"
+            ? ev.phase === "error"
+              ? `失败 · ${ev.detail ?? "未知错误"}`
+              : (ev.detail ?? "已加入练习")
+            : ev.phase === "error"
+              ? `失败 · ${ev.detail ?? "未知错误"}`
+              : `${ARTIFACT_TOOLS.has(ev.name) ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
         pending.tone = ev.phase === "error" ? "fail" : "ok";
       }
     }

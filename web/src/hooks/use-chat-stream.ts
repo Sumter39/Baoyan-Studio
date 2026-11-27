@@ -22,6 +22,8 @@ export type ChatRound = {
   factsExtra: string;
   /** 服务端落库后的会话 id（新会话首轮由 done/parked 帧回传） */
   id?: number;
+  /** 独立对话线程 id */
+  threadId?: number;
   /** 显式停止（服务端已按中止收尾落库） */
   stopped?: boolean;
   /** done 帧原样载荷（docId/factsExtra 等功能字段在里） */
@@ -53,6 +55,8 @@ type UseChatStreamDeps = {
   onArtifact?: (content: string) => void;
   /** 起手帧：服务端建好会话行后立刻采纳 id（新会话首轮的终止/观战从此有正确目标） */
   onSessionId?: (id: number) => void;
+  /** 独立对话线程 id（课程会话首轮创建后采纳） */
+  onThreadId?: (threadId: number) => void;
   /** 起手帧随带的会话附件终值：同步附件栏，notices 逐条 toast（摘除/压缩清除提示） */
   onAttachments?: (atts: { key: string; name: string; ext: string; kind: string; cleared?: boolean }[], notices: string[]) => void;
   /** 挂起（ask_user 待答 / 编辑态门禁）：运行停在快照上等待，本回合不产生 assistant 消息；
@@ -83,6 +87,7 @@ export function useChatStream(deps: UseChatStreamDeps) {
     onArtifactDelta,
     onArtifact,
     onSessionId,
+    onThreadId,
     onAttachments,
     onParked,
     onDone,
@@ -101,10 +106,21 @@ export function useChatStream(deps: UseChatStreamDeps) {
       execLocal.push({ kind: "ask", label, detail: q.length > 80 ? `${q.slice(0, 80)}…` : q, at: new Date().toISOString() });
     } else if (ev.phase === "call") {
       execLocal.push({ kind: "tool", label, detail: formatToolDetail(ev.detail), at: new Date().toISOString() });
+    } else if (ev.phase === "retry") {
+      const pending = [...execLocal].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
+      if (pending) pending.detail = `${pending.detail ?? label} · 重试第 ${ev.data?.attempt ?? 1} 次`;
     } else {
       const pending = [...execLocal].reverse().find((t) => t.kind === "tool" && t.label === label && !t.out);
       if (pending) {
-        pending.out = ev.phase === "error" ? `失败 · ${ev.detail ?? "未知错误"}` : `${AI_TOOL_LABELS.write_doc === label || AI_TOOL_LABELS.write_chapter === label ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
+        // 出题与 execFromFrames 同规则：结果直接显示 execute 返回话术（「已生成 N 题…」），不按字数
+        pending.out =
+          ev.name === "generate_quiz_questions"
+            ? ev.phase === "error"
+              ? `失败 · ${ev.detail ?? "未知错误"}`
+              : (ev.detail ?? "已加入练习")
+            : ev.phase === "error"
+              ? `失败 · ${ev.detail ?? "未知错误"}`
+              : `${AI_TOOL_LABELS.write_doc === label || AI_TOOL_LABELS.write_chapter === label ? "写入" : "取回"} ${ev.detail ?? 0} 字`;
         pending.tone = ev.phase === "error" ? "fail" : "ok";
       }
     }
@@ -139,6 +155,10 @@ export function useChatStream(deps: UseChatStreamDeps) {
           r.id = id;
           onSessionId?.(id);
         },
+        onThreadId: (threadId) => {
+          r.threadId = threadId;
+          onThreadId?.(threadId);
+        },
         onAttachments: (atts, notices) => onAttachments?.(atts, notices),
         onReasoning: (delta) => {
           if (r.thoughtStart === null) {
@@ -170,6 +190,7 @@ export function useChatStream(deps: UseChatStreamDeps) {
           // ask_user / 门禁暂停：快照已落草稿库，本回合停在这里等确认（不产生 assistant 消息）；
           // 已写正文的服务端已在 parked 收尾落库，本地只做界面呈现
           if (info.id) onSessionId?.(info.id);
+          if (info.threadId) onThreadId?.(info.threadId);
           onParked(
             {
               runKey: info.runKey,
@@ -186,6 +207,7 @@ export function useChatStream(deps: UseChatStreamDeps) {
           // 本地同步持有快照：收尾紧随流结束，读 state 会拿到旧闭包值
           r.factsExtra = typeof payload.factsExtra === "string" ? payload.factsExtra : "";
           r.id = typeof payload.id === "number" ? payload.id : r.id;
+          r.threadId = typeof payload.threadId === "number" ? payload.threadId : r.threadId;
           r.stopped = payload.stopped === true;
           r.doneMeta = payload;
         },

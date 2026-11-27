@@ -42,6 +42,8 @@ export async function GET(req: Request) {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
+      // 反向代理层防缓冲（dev 本机无效，前置 nginx 时生效）
+      "X-Accel-Buffering": "no",
     },
   });
 }

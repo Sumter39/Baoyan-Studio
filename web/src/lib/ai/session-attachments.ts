@@ -111,10 +111,18 @@ export async function compactImages(
   return { list: next, cleared };
 }
 
-/** 会话删除连带清 chat-tmp 资产（挂 writer 删文档、course 删线程两处删除流程） */
+/** 会话删除连带清 chat-tmp 资产；hash 去重的图片仍被其它会话引用时保留 */
 export async function purgeSessionAssets(raw: string | null | undefined): Promise<void> {
-  const list = parseAttachments(raw);
-  await Promise.all(list.map((e) => deleteAsset(e.assetPath)));
+  const assets = [...new Set(parseAttachments(raw).map((entry) => entry.assetPath).filter((assetPath): assetPath is string => !!assetPath))];
+  if (!assets.length) return;
+  const [docs, threads] = await Promise.all([
+    prisma.statementDoc.findMany({ select: { attachments: true } }),
+    prisma.learnChatThread.findMany({ select: { attachments: true } }),
+  ]);
+  const referenced = new Set(
+    [...docs, ...threads].flatMap((row) => parseAttachments(row.attachments).map((entry) => entry.assetPath).filter((assetPath): assetPath is string => !!assetPath)),
+  );
+  await Promise.all(assets.filter((assetPath) => !referenced.has(assetPath)).map(deleteAsset));
 }
 
 let lastSweepAt = 0;

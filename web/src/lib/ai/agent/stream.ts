@@ -1,8 +1,9 @@
 import "server-only";
 
-import { streamText, tool, type LanguageModel, type ModelMessage, type Tool } from "ai";
-import { z } from "zod";
+import { streamText, type LanguageModel, type ModelMessage, type Tool } from "ai";
 import type { AiFeature } from "@/lib/ai/features";
+import type { ArtifactToolId } from "@/lib/ai/tool-meta";
+import { createTool } from "@/lib/ai/tools";
 import type { SessionAttachmentView } from "@/lib/ai/session-attachments";
 import { recordAiUsage } from "@/lib/ai/usage";
 import { encodeSseFrame, type DonePayload } from "@/lib/ai/agent/protocol";
@@ -55,7 +56,7 @@ type AgentStreamOptions = {
   tools?: Record<string, Tool>;
   /** 工件写入工具：对话区之外的正文通道（write_doc / write_chapter），content 全量覆盖 */
   artifact?: {
-    name: string;
+    name: ArtifactToolId;
     description: string;
     contentDescription?: string;
     /** 执行记录里的字数口径（writer 对 HTML 剥标签计字；缺省按原文长度） */
@@ -73,6 +74,8 @@ type AgentStreamOptions = {
   label: string;
   /** 会话 id：route 先确保行已存在（新建或校验），start 帧回传给客户端 */
   sessionId: number;
+  /** 独立对话线程 id（课程会话；随 start/parked/done 与运行快照下发） */
+  threadId?: number;
   /** 本轮用户指令随快照下发（观战端先同步气泡）；续跑轮不传。threadId = 指令落库的对话线程 */
   pendingUser?: { content: string; at: string; threadId?: number } | null;
   /** 会话附件（upsert/摘除/压缩后的终值随 start 帧下发，发起窗口同步附件栏与移除提示） */
@@ -153,6 +156,8 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
     key: opts.runId,
     feature: opts.feature,
     label: opts.label,
+    sessionId: opts.sessionId,
+    threadId: opts.threadId,
     phase: "running",
     thought: "",
     carriedSegs,
@@ -164,87 +169,70 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
     ctrl: abortCtrl,
   });
 
-  const askUserTool = tool({
-    description:
-      "向用户提问以澄清意图。只在意图不清晰、无法动笔或继续时调用；调用后本轮即停并等待回答，不要猜测生成。questions 一次 1~3 题（相关问题可合并一次问）；每题 question 为一句话问题，options 给 2~4 个可选项（给不出合适选项可不传），multiSelect 表示该题可多选。",
-    inputSchema: z.object({
-      questions: z
-        .array(
-          z.object({
-            question: z.string().describe("一句话问题"),
-            options: z.array(z.string().min(1)).max(4).optional().describe("2~4 个可选项，给不出合适选项则不传"),
-            multiSelect: z.boolean().optional().describe("该题可多选（默认单选）"),
-          }),
-        )
-        .min(1)
-        .max(3)
-        .describe("1~3 道待确认问题"),
-    }),
-    execute: async ({ questions }, { toolCallId }) => {
-      // 重建对话前缀：起始消息 + 已完成的工具调用/结果对 + 本步已发文本 + 本次 ask 调用
-      const base: ModelMessage[] = [...startMessages];
-      for (const f of toolFlow) {
-        if (f.output === undefined) continue;
-        base.push({ role: "assistant", content: [{ type: "tool-call", toolCallId: f.call.toolCallId, toolName: f.call.toolName, input: f.call.input }] });
-        base.push({ role: "tool", content: [{ type: "tool-result", toolCallId: f.call.toolCallId, toolName: f.call.toolName, output: { type: "text", value: f.output } }] });
-      }
-      const content: Array<{ type: "text"; text: string } | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }> = [];
-      if (textAcc.trim()) content.push({ type: "text", text: textAcc });
-      content.push({ type: "tool-call", toolCallId, toolName: "ask_user", input: { questions } });
-      base.push({ role: "assistant", content });
+  const askUserTool = createTool("ask_user", {
+    ask: {
+      execute: async ({ questions }, { toolCallId }) => {
+        // 重建对话前缀：起始消息 + 已完成的工具调用/结果对 + 本步已发文本 + 本次 ask 调用
+        const base: ModelMessage[] = [...startMessages];
+        for (const f of toolFlow) {
+          if (f.output === undefined) continue;
+          base.push({ role: "assistant", content: [{ type: "tool-call", toolCallId: f.call.toolCallId, toolName: f.call.toolName, input: f.call.input }] });
+          base.push({ role: "tool", content: [{ type: "tool-result", toolCallId: f.call.toolCallId, toolName: f.call.toolName, output: { type: "text", value: f.output } }] });
+        }
+        const content: Array<{ type: "text"; text: string } | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }> = [];
+        if (textAcc.trim()) content.push({ type: "text", text: textAcc });
+        content.push({ type: "tool-call", toolCallId, toolName: "ask_user", input: { questions } });
+        base.push({ role: "assistant", content });
 
-      const frames = [
-        ...toolFlow
-          .filter((f) => f.output !== undefined)
-          .flatMap((f) => [
-            { type: "tool" as const, phase: "call" as const, name: f.call.toolName, detail: JSON.stringify(f.call.input ?? {}).slice(0, 120), at: f.call.at },
-            { type: "tool" as const, phase: "result" as const, name: f.call.toolName, detail: String(f.output!.length), at: f.call.at },
-          ]),
-        // ask_user 的 call 也进快照：跨刷新恢复执行记录时询问条目必须存在（结果在续跑后由客户端回填）
-        { type: "tool" as const, phase: "call" as const, name: "ask_user", detail: JSON.stringify({ questions }).slice(0, 120), at: new Date().toISOString() },
-      ];
-      parkedSnapshot = {
-        kind: "ask",
-        baseMessages: base,
-        thoughtSegs: [
-          ...carriedSegs,
-          ...(thoughtAcc.trim()
-            ? [{ text: thoughtAcc, ms: thoughtStartAt !== null ? (segMs ?? Date.now() - thoughtStartAt) : undefined }]
-            : []),
-        ],
-        frames,
-        textAcc,
-        pendingAsk: {
-          toolCallId,
-          questions: questions.slice(0, 3).map((q) => ({
-            question: q.question,
-            options: (q.options ?? []).slice(0, 4),
-            multiSelect: q.multiSelect === true,
-          })),
-        },
-      };
-      putDraft(snapshotKey, parkedSnapshot, []);
-      // 不回答就不继续：没有超时与兜底，状态停在快照上；「停止生成」是唯一退出手段
-      updateRun(opts.runId, { phase: "parked", parked: { kind: "ask", questions: parkedSnapshot.pendingAsk!.questions } });
-      abortCtrl.abort();
-      return "已向用户提问，等待回答。";
+        const frames = [
+          ...toolFlow
+            .filter((f) => f.output !== undefined)
+            .flatMap((f) => [
+              { type: "tool" as const, phase: "call" as const, name: f.call.toolName, detail: JSON.stringify(f.call.input ?? {}).slice(0, 120), at: f.call.at },
+              { type: "tool" as const, phase: "result" as const, name: f.call.toolName, detail: String(f.output!.length), at: f.call.at },
+            ]),
+          // ask_user 的 call 也进快照：跨刷新恢复执行记录时询问条目必须存在（结果在续跑后由客户端回填）
+          { type: "tool" as const, phase: "call" as const, name: "ask_user", detail: JSON.stringify({ questions }).slice(0, 120), at: new Date().toISOString() },
+        ];
+        parkedSnapshot = {
+          kind: "ask",
+          baseMessages: base,
+          thoughtSegs: [
+            ...carriedSegs,
+            ...(thoughtAcc.trim()
+              ? [{ text: thoughtAcc, ms: thoughtStartAt !== null ? (segMs ?? Date.now() - thoughtStartAt) : undefined }]
+              : []),
+          ],
+          frames,
+          textAcc,
+          pendingAsk: {
+            toolCallId,
+            questions: questions.slice(0, 3).map((q) => ({
+              question: q.question,
+              options: (q.options ?? []).slice(0, 4),
+              multiSelect: q.multiSelect === true,
+            })),
+          },
+        };
+        putDraft(snapshotKey, parkedSnapshot, []);
+        // 不回答就不继续：没有超时与兜底，状态停在快照上；「停止生成」是唯一退出手段
+        updateRun(opts.runId, { phase: "parked", parked: { kind: "ask", questions: parkedSnapshot.pendingAsk!.questions } });
+        abortCtrl.abort();
+        return "已向用户提问，等待回答。";
+      },
     },
   });
 
   // 工件区唯一的正文写入通道：content 传完整新版正文；入参以 JSON 增量流式下发（前端据此直播写入过程），
   // 不进事实快照（它的返回值不是事实数据）；实际落库由 finalize 在终态统一处理
   const artifactTool = opts.artifact
-    ? tool({
-        description: opts.artifact.description,
-        inputSchema: z.object({
-          content: z.string().describe(opts.artifact.contentDescription ?? "完整新版正文"),
-        }),
-        execute: async () => "已写入。",
-      })
+    ? createTool(opts.artifact.name, { artifact: opts.artifact })
     : null;
 
   const { id: modelId, model } = opts.model;
-  const start = Date.now();
+  let callStart = Date.now();
+  let callNumber = 0;
+  let callInFlight = false;
 
   // 停机规则：配额按动作算——同一工具累计 >6 次停（死循环探测器，正常流程碰不到线）；
   // 总步数 >15 停（成本兜底，每步都是一次全上下文往返计费）。
@@ -268,13 +256,20 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
     },
     stopWhen,
     abortSignal: abortCtrl.signal,
-    onFinish: ({ usage }) => {
-      void recordAiUsage({
+    // 每次模型响应结束即记账：整轮结束回调在停止/挂起时不触发，多步汇总还会丢掉 raw 总量。
+    onLanguageModelCallStart: () => {
+      callStart = Date.now();
+      callNumber += 1;
+      callInFlight = true;
+    },
+    onLanguageModelCallEnd: async ({ usage }) => {
+      callInFlight = false;
+      await recordAiUsage({
         feature: opts.feature,
         model: modelId,
         usage,
-        durationMs: Date.now() - start,
-        meta: opts.usageMeta,
+        durationMs: Date.now() - callStart,
+        meta: { ...opts.usageMeta, agentStep: callNumber },
       });
     },
   });
@@ -299,7 +294,7 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
       let errorFlag = false;
       // 起手先通告会话 id：行已在 route 里建好/校验过，客户端立刻采纳——终止/观战从此帧起即有正确目标；
       // 会话附件终值（upsert/摘除/压缩后）随帧下发，发起窗口同步附件栏并逐条 toast 移除提示
-      send({ type: "start", id: opts.sessionId, ...(opts.sessionAttachments ? { atts: opts.sessionAttachments.list, attNotices: opts.sessionAttachments.notices } : {}) });
+      send({ type: "start", id: opts.sessionId, ...(opts.threadId != null ? { threadId: opts.threadId } : {}), ...(opts.sessionAttachments ? { atts: opts.sessionAttachments.list, attNotices: opts.sessionAttachments.notices } : {}) });
       try {
         for await (const part of result.fullStream) {
           if (part.type === "reasoning-delta") {
@@ -367,6 +362,11 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
               lastArtifact = content || lastArtifact;
               runFrames.push({ phase: "result", name: part.toolName, detail: String(charCount(content)), at: new Date().toISOString() });
               send({ type: "tool", phase: "result", name: part.toolName, detail: String(charCount(content)) });
+            } else if (part.toolName === "generate_quiz_questions") {
+              // 出题的执行记录结果就是 execute 返回话术本身（「已生成 N 题…」），不能按查询类显示字符数
+              factsExtra += `${out}\n`;
+              runFrames.push({ phase: "result", name: part.toolName, detail: out, at: new Date().toISOString() });
+              send({ type: "tool", phase: "result", name: part.toolName, detail: out });
             } else if (part.toolName !== "ask_user" && part.toolName !== "read_attachment") {
               // read_attachment 的附件正文是素材不是事实，不进事实快照（与 ask_user 同列排除）
               factsExtra += `${out}\n`;
@@ -399,6 +399,16 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
         }
       }
 
+      // 当前请求中途断开可能收不到终端 usage，保留调用并标记未回报，不能假装消耗为 0。
+      if (callInFlight) {
+        await recordAiUsage({
+          feature: opts.feature,
+          model: modelId,
+          durationMs: Date.now() - callStart,
+          meta: { ...opts.usageMeta, agentStep: callNumber },
+        });
+      }
+
       try {
         if (parkedSnapshot) {
           // parked：对话轮无产出不落消息；工件已写过则交给功能的挂起钩子（writer 先落内容节点）
@@ -410,6 +420,7 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
             kind: parkedSnapshot.kind,
             questions: parkedSnapshot.pendingAsk?.questions,
             id: opts.sessionId,
+            ...(opts.threadId != null ? { threadId: opts.threadId } : {}),
           });
         } else if (errorFlag) {
           removeRun(opts.runId);
@@ -430,7 +441,7 @@ export function runAgentStream(opts: AgentStreamOptions): Response {
           }
           const extra = (await opts.finalize({ stopped, segs, text: textAcc, exec, factsExtra, artifact: lastArtifact })) ?? {};
           endRun(opts.runId, stopped ? "stopped" : "done");
-          const payload: DonePayload = { ...extra, stopped };
+          const payload: DonePayload = { ...extra, stopped, ...(opts.threadId != null ? { threadId: opts.threadId } : {}) };
           send({ type: "done", ...payload });
           removeRun(opts.runId);
         }

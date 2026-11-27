@@ -3,8 +3,14 @@
 /** 编码一帧 SSE 数据（generate 类路由下发用） */
 export const encodeSseFrame = (payload: unknown): string => `data: ${JSON.stringify(payload)}\n\n`;
 
-/** 工具活动帧载荷（生成循环内模型发起的库内查询） */
-export type ToolEvent = { phase: "call" | "result" | "error"; name: string; detail?: string };
+/** 工具活动帧载荷（生成循环内模型发起的库内查询）：data = 结构化载荷（进度、当前文件 / 小节、文件级结果），
+ *  前端直接取字段，不从 detail 文本反推状态；retry = 自动重试（课件读取 / 小节撰写） */
+export type ToolEvent = {
+  phase: "call" | "result" | "error" | "retry";
+  name: string;
+  detail?: string;
+  data?: Record<string, unknown>;
+};
 
 export type ParkedQuestions = { question: string; options: string[]; multiSelect?: boolean }[];
 
@@ -15,6 +21,8 @@ export type ParkedInfo = {
   kind: "ask" | "write-gate";
   questions?: ParkedQuestions;
   id?: number;
+  /** 独立对话线程 id（课程会话由服务端首轮创建） */
+  threadId?: number;
 };
 
 /** done 帧载荷：stopped = 显式停止（服务端已按中止收尾落库）；其余字段由各功能收尾时并入（如 docId/factsExtra） */
@@ -26,6 +34,8 @@ export type SessionAttachmentView = { key: string; name: string; ext: string; ki
 export type AgentStreamHandlers = {
   /** 起手帧：服务端建好会话行后立刻通告 id（新会话第一轮终止/采纳都靠它） */
   onStart?: (id: number) => void;
+  /** 独立对话线程 id（与 start/parked/done 帧同步） */
+  onThreadId?: (threadId: number) => void;
   /** 起手帧随带的会话附件终值（upsert/摘除/压缩后）：发起窗口同步附件栏并逐条 toast 移除提示 */
   onAttachments?: (atts: SessionAttachmentView[], notices: string[]) => void;
   /** 模型思考流增量 */
@@ -34,6 +44,8 @@ export type AgentStreamHandlers = {
   onText?: (delta: string) => void;
   /** 工具调用活动（执行记录用） */
   onTool?: (ev: ToolEvent) => void;
+  /** 标准帧之外的功能私有帧（课件批量的 review_start / batch_start / progress / file_error…）：type + 原样载荷 */
+  onEvent?: (type: string, payload: Record<string, unknown>) => void;
   /** 工件写入入参 JSON 增量（正文区直播写入用，客户端增量还原 content） */
   onArtifactDelta?: (delta: string) => void;
   /** 工件写入调用完成：完整正文（权威值，覆盖增量渲染） */
@@ -72,6 +84,8 @@ export async function streamAgent(endpoint: string, body: unknown, handlers: Age
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
+const obj = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 
 /** 逐帧读取与分发（AbortError 由上层按主动终止处理） */
 async function readFrames(reader: ReadableStreamDefaultReader<Uint8Array>, handlers: AgentStreamHandlers): Promise<StreamEnd> {
@@ -96,6 +110,7 @@ async function readFrames(reader: ReadableStreamDefaultReader<Uint8Array>, handl
       const { type } = ev;
       if (type === "start") {
         handlers.onStart?.(num(ev.id) ?? 0);
+        if (num(ev.threadId) != null) handlers.onThreadId?.(num(ev.threadId)!);
         if (Array.isArray(ev.atts)) {
           handlers.onAttachments?.(
             ev.atts as SessionAttachmentView[],
@@ -104,9 +119,10 @@ async function readFrames(reader: ReadableStreamDefaultReader<Uint8Array>, handl
         }
       } else if (type === "reasoning") handlers.onReasoning?.(str(ev.delta));
       else if (type === "text") handlers.onText?.(str(ev.delta));
-      else if (type === "tool" && (ev.phase === "call" || ev.phase === "result" || ev.phase === "error"))
-        handlers.onTool?.({ phase: ev.phase, name: str(ev.name), detail: str(ev.detail) || undefined });
-      else if (type === "artifact-delta") handlers.onArtifactDelta?.(str(ev.delta));
+      else if (type === "tool") {
+        if (ev.phase === "call" || ev.phase === "result" || ev.phase === "error" || ev.phase === "retry")
+          handlers.onTool?.({ phase: ev.phase, name: str(ev.name), detail: str(ev.detail) || undefined, data: obj(ev.data) });
+      } else if (type === "artifact-delta") handlers.onArtifactDelta?.(str(ev.delta));
       else if (type === "artifact") handlers.onArtifact?.(str(ev.content));
       else if (type === "parked") {
         handlers.onParked?.({
@@ -114,14 +130,16 @@ async function readFrames(reader: ReadableStreamDefaultReader<Uint8Array>, handl
           kind: ev.kind === "write-gate" ? "write-gate" : "ask",
           questions: ev.questions as ParkedQuestions | undefined,
           id: num(ev.id),
+          threadId: num(ev.threadId),
         });
         return "parked";
       } else if (type === "error") throw new Error(str(ev.message) || "生成失败");
       else if (type === "done") {
-        const { type: _t, ...rest } = ev;
+        const rest = { ...ev };
+        delete rest.type;
         handlers.onDone?.({ ...rest, stopped: ev.stopped === true });
         return "done";
-      }
+      } else handlers.onEvent?.(str(type), ev);
     }
   }
   return "closed";

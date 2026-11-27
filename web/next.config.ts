@@ -16,6 +16,10 @@ const devOrigins = [
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // 关响应压缩：compression 会把 SSE（text/event-stream）缓冲成 burst 到达，
+  // 生成直播变成一顿一顿蹦字；实测 next.config 求值时 NODE_ENV 时序不可靠，
+  // 直接字面量关（standalone 生产同样无压缩，内网部署带宽可接受）
+  compress: false,
   // pdfjs 的 fake worker 用相对路径动态 import pdf.worker.mjs，打包进 .next chunks 会断链，
   // 外置成 node_modules 原生解析（mammoth/word-extractor 打包无碍，顺带外置更稳）
   serverExternalPackages: ["pdfjs-dist", "mammoth", "word-extractor"],
