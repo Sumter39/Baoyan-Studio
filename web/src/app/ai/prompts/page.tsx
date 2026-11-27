@@ -1,42 +1,36 @@
 import { connection } from "next/server";
-import { Lock, ScrollText } from "lucide-react";
-import { AI_PROMPTS, buildSystemPrompt, buildToolSection } from "@/lib/ai/prompts";
+import {
+  AI_PROMPTS,
+  COURSE_CHAT_ATTACHMENT_RULES,
+  STATEMENT_ATTACHMENT_RULES,
+  buildSystemPrompt,
+  buildToolSection,
+  renderAiPrompt,
+} from "@/lib/ai/prompts";
 import { resolveTools } from "@/lib/ai/tools";
 import { PromptsView, type PromptViewData } from "@/features/ai/prompts-view";
 
 export const instant = false;
 
-/** writer-* 组装出真实下发的 system 全文（含动态工具段），其余只展示模板 */
+/** writer-* 展示含文档附件时的完整 system；课程助教同样展示可选附件规则，其余保留完整模板变量 */
 async function promptText(id: string, template: string): Promise<string> {
-  if (!id.startsWith("writer-")) return template;
-  const tools = await resolveTools(id);
-  const scene = id.slice("writer-".length);
-  return buildSystemPrompt(template, {}, scene, {
-    toolBlock: buildToolSection(Object.keys(tools)),
-  });
+  if (id.startsWith("writer-")) {
+    const tools = await resolveTools(id);
+    const scene = id.slice("writer-".length);
+    return buildSystemPrompt(template, {}, scene, {
+      toolBlock: buildToolSection([...Object.keys(tools), "read_attachment", "ask_user", "write_doc"]),
+    }) + STATEMENT_ATTACHMENT_RULES;
+  }
+  const text = renderAiPrompt(id);
+  return id === "course-chat-system" ? text + COURSE_CHAT_ATTACHMENT_RULES : text;
 }
 
 export default async function AiPromptsPage() {
   await connection();
 
   const prompts: PromptViewData[] = await Promise.all(
-    AI_PROMPTS.map(async (p) => ({ id: p.id, group: p.group, short: p.short, full: await promptText(p.id, p.template) })),
+    AI_PROMPTS.map(async (p) => ({ id: p.id, feature: p.feature, short: p.short, full: await promptText(p.id, p.template) })),
   );
 
-  return (
-    <div className="mx-auto flex w-full max-w-screen-lg flex-col gap-8">
-      {/* 只读展示：writer-* 为组装后的完整 system 全文（与生成路由共用同一份组装层），单一事实源在 lib/ai/prompts.ts */}
-      <section>
-        <h2 className="mb-3 flex items-center gap-2 px-1 text-[15px] font-semibold text-content-emphasis">
-          <ScrollText size={15} strokeWidth={1.7} className="text-neutral-600" />
-          提示词
-          <span className="flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-neutral-500">
-            <Lock size={9} strokeWidth={2.2} />
-            只读
-          </span>
-        </h2>
-        <PromptsView prompts={prompts} />
-      </section>
-    </div>
-  );
+  return <PromptsView prompts={prompts} />;
 }

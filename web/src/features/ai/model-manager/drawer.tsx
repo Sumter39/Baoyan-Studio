@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, Loader2, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { Tip } from "@/components/ui/tooltip";
 import { INPUT, type Provider } from "@/features/ai/use-registry";
 
 export function ProviderDrawer({
@@ -29,8 +29,6 @@ export function ProviderDrawer({
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState("");
-  const valuesRef = useRef({ name, website, baseUrl, apiKey });
-  valuesRef.current = { name, website, baseUrl, apiKey };
   /** 最近一次落库的值：无变化不重复保存（也挡掉 StrictMode 双跑 effect 的假触发） */
   const lastSavedRef = useRef(
     provider
@@ -39,36 +37,38 @@ export function ProviderDrawer({
   );
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const saveNow = async () => {
-    const v = valuesRef.current;
-    const last = lastSavedRef.current;
-    if (
-      last &&
-      v.name === last.name &&
-      v.website === last.website &&
-      v.baseUrl === last.baseUrl &&
-      v.apiKey === last.apiKey
-    ) {
-      return;
-    }
-    // 必填没齐不落库（填齐后下一次防抖会自动补存）
-    if (!v.name.trim() || !v.baseUrl.trim() || !v.apiKey.trim()) return;
-    setSaving(true);
-    const res = await fetch("/api/ai/model-registry", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ providerId: provider!.id, ...v }),
-    });
-    const data = await res.json().catch(() => ({ ok: false, error: "网络错误" }));
-    setSaving(false);
-    if (!data.ok) {
-      toast.error(data.error ?? "保存失败，请重试");
-      return;
-    }
-    lastSavedRef.current = v;
-    setSavedAt(new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }));
-    await onChanged?.();
-  };
+  const saveNow = useCallback(
+    async (v: { name: string; website: string; baseUrl: string; apiKey: string }) => {
+      const last = lastSavedRef.current;
+      if (
+        last &&
+        v.name === last.name &&
+        v.website === last.website &&
+        v.baseUrl === last.baseUrl &&
+        v.apiKey === last.apiKey
+      ) {
+        return;
+      }
+      // 必填没齐不落库（填齐后下一次防抖会自动补存）
+      if (!v.name.trim() || !v.baseUrl.trim() || !v.apiKey.trim()) return;
+      setSaving(true);
+      const res = await fetch("/api/ai/model-registry", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ providerId: provider!.id, ...v }),
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: "网络错误" }));
+      setSaving(false);
+      if (!data.ok) {
+        toast.error(data.error ?? "保存失败，请重试");
+        return;
+      }
+      lastSavedRef.current = v;
+      setSavedAt(new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }));
+      await onChanged?.();
+    },
+    [provider, onChanged],
+  );
 
   // 编辑模式：字段变化 800ms 后自动保存（档案页同款防抖）。timer 记进 ref，
   // 关抽屉时若有未落库的防抖挂起，立刻补存（否则关抽屉卸载会连同挂起的保存一起丢）
@@ -76,7 +76,7 @@ export function ProviderDrawer({
     if (mode !== "edit") return;
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      void saveNow();
+      void saveNow({ name, website, baseUrl, apiKey });
     }, 800);
     return () => {
       if (timerRef.current) {
@@ -84,15 +84,14 @@ export function ProviderDrawer({
         timerRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, website, baseUrl, apiKey]);
+  }, [mode, name, website, baseUrl, apiKey, saveNow]);
 
   /** 关闭前把还没落库的改动立刻保存 */
   const close = () => {
     if (mode === "edit" && timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
-      void saveNow();
+      void saveNow({ name, website, baseUrl, apiKey });
     }
     onClose();
   };
@@ -118,13 +117,15 @@ export function ProviderDrawer({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              onClick={close}
-              title="关闭"
-              className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-            >
-              <X size={15} />
-            </button>
+            <Tip label="关闭">
+              <button
+                onClick={close}
+                aria-label="关闭"
+                className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+              >
+                <X size={15} />
+              </button>
+            </Tip>
           </div>
         </header>
 
@@ -163,14 +164,16 @@ export function ProviderDrawer({
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((v) => !v)}
-                  title={showKey ? "隐藏" : "显示"}
-                  className="absolute right-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:text-neutral-700"
-                >
-                  {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
-                </button>
+                <Tip label={showKey ? "隐藏" : "显示"}>
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    aria-label={showKey ? "隐藏" : "显示"}
+                    className="absolute right-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:text-neutral-700"
+                  >
+                    {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
+                  </button>
+                </Tip>
               </div>
             </label>
 

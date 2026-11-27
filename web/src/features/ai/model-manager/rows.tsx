@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { Loader2, Pencil, Plug, Plus, Trash2, X, Zap } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ShimmerButton } from "@/components/ui/shimmer-button";
+import { Tip } from "@/components/ui/tooltip";
 import { Dropdown } from "@/components/ui/dropdown";
 import { AI_FEATURE_LABELS } from "@/lib/ai/features";
 import { type Entry, type Provider } from "@/features/ai/use-registry";
@@ -39,7 +41,7 @@ export function RowActions({
       toast.error(res.error ?? "连接失败");
       return;
     }
-    toast.success(`连通正常 · 延迟 ${res.latencyMs}ms · ${res.tokens} tokens`);
+    toast.success(`连通正常 · ${res.latencyMs}ms · ${res.tokens} Token`);
   };
 
   const remove = async () => {
@@ -63,21 +65,25 @@ export function RowActions({
 
   return (
     <>
-      <button
-        onClick={() => void testModel()}
-        disabled={testing}
-        title="连通测试"
-        className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-60"
-      >
-        {testing ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
-      </button>
-      <button
-        onClick={() => setConfirmOpen(true)}
-        title="删除"
-        className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
-      >
-        <Trash2 size={12} />
-      </button>
+      <Tip label="连通测试">
+        <button
+          onClick={() => void testModel()}
+          disabled={testing}
+          aria-label="连通测试"
+          className="flex size-8 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-60"
+        >
+          {testing ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />}
+        </button>
+      </Tip>
+      <Tip label="删除">
+        <button
+          onClick={() => setConfirmOpen(true)}
+          aria-label="删除"
+          className="flex size-8 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 size={14} />
+        </button>
+      </Tip>
       <ConfirmDialog
         open={confirmOpen}
         title={`删除「${providerName}/${entry.model}」？`}
@@ -142,28 +148,34 @@ export function ProviderActions({
 
   return (
     <>
-      <button
-        onClick={() => setEditOpen(true)}
-        title="编辑"
-        className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-      >
-        <Pencil size={12} />
-      </button>
-      <button
-        onClick={() => void testProvider()}
-        disabled={testing}
-        title="测试连通"
-        className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-60"
-      >
-        {testing ? <Loader2 size={12} className="animate-spin" /> : <Plug size={12} />}
-      </button>
-      <button
-        onClick={() => setConfirmOpen(true)}
-        title="删除"
-        className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
-      >
-        <Trash2 size={12} />
-      </button>
+      <Tip label="编辑">
+        <button
+          onClick={() => setEditOpen(true)}
+          aria-label="编辑"
+          className="flex size-8 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+        >
+          <Pencil size={14} />
+        </button>
+      </Tip>
+      <Tip label="测试连通">
+        <button
+          onClick={() => void testProvider()}
+          disabled={testing}
+          aria-label="测试连通"
+          className="flex size-8 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-60"
+        >
+          {testing ? <Loader2 size={14} className="animate-spin" /> : <Plug size={14} />}
+        </button>
+      </Tip>
+      <Tip label="删除">
+        <button
+          onClick={() => setConfirmOpen(true)}
+          aria-label="删除"
+          className="flex size-8 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 size={14} />
+        </button>
+      </Tip>
       {editOpen ? (
         <ProviderDrawer
           mode="edit"
@@ -189,17 +201,17 @@ export function ProviderActions({
   );
 }
 
-/** 「添加服务商」描边按钮 → 右侧抽屉 */
+/** 「添加服务商」黑色扫光按钮 → 右侧抽屉 */
 export function AddProviderButton({ onDone }: { onDone: () => void | Promise<void> }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
+      <ShimmerButton
         onClick={() => setOpen(true)}
-        className="flex h-8 items-center gap-1.5 rounded-lg border border-border-subtle bg-white px-3 text-[12.5px] text-neutral-700 transition-colors hover:border-neutral-300 hover:text-content-emphasis"
+        className="h-9 rounded-xl px-3.5 text-[12.5px]"
       >
-        <Plus size={13} /> 添加服务商
-      </button>
+        <Plus size={14} /> 添加服务商
+      </ShimmerButton>
       {open ? (
         <ProviderDrawer
           mode="create"
@@ -276,14 +288,16 @@ export function AddModelPopover({
 
   return (
     <>
-      <button
-        ref={btnRef}
-        onClick={openPanel}
-        title="添加模型"
-        className="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-      >
-        <Plus size={13} />
-      </button>
+      <Tip label="添加模型">
+        <button
+          ref={btnRef}
+          onClick={openPanel}
+          aria-label="添加模型"
+          className="flex size-8 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+        >
+          <Plus size={14} />
+        </button>
+      </Tip>
       {open && anchor
         ? createPortal(
             <div className="fixed inset-0 z-[70]" onClick={() => setOpen(false)}>
@@ -295,13 +309,15 @@ export function AddModelPopover({
                 <div className="flex items-center gap-2 px-0.5 pb-1.5">
                   <span className="text-[12.5px] font-semibold text-content-emphasis">添加模型</span>
                   <span className="min-w-0 flex-1 truncate text-[10.5px] text-neutral-400">{provider.name}</span>
-                  <button
-                    onClick={() => setOpen(false)}
-                    title="关闭"
-                    className="flex size-5 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-                  >
-                    <X size={12} />
-                  </button>
+                  <Tip label="关闭">
+                    <button
+                      onClick={() => setOpen(false)}
+                      aria-label="关闭"
+                      className="flex size-5 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+                    >
+                      <X size={12} />
+                    </button>
+                  </Tip>
                 </div>
                 {models === null ? (
                   <div className="flex h-9 items-center gap-2 rounded-lg border border-border-subtle px-2.5 text-[12px] text-neutral-400">
@@ -309,7 +325,7 @@ export function AddModelPopover({
                       <span className="min-w-0 flex-1 truncate text-red-600">{error}</span>
                     ) : (
                       <>
-                        <Loader2 size={12} className="animate-spin" /> 正在拉取模型列表…
+                        <Loader2 size={14} className="animate-spin" /> 正在拉取模型列表…
                       </>
                     )}
                   </div>
