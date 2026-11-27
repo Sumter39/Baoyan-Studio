@@ -227,7 +227,7 @@ export async function deriveGroup(
       await fs.rm(outAbs, { force: true });
       try {
         await fs.rename(tmpAbs, outAbs);
-      } catch (e) {
+      } catch {
         await fs.rm(tmpAbs, { force: true });
         results.error = "PDF 替换失败（文件可能被占用）";
         return results;

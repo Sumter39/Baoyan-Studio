@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // 本机临时产物（第三方打包文件），不参与 lint
     ".tmp/**",
+    ".scratch/**",
+    "public/pdfjs/**",
+    "public/preview/**",
   ]),
   {
     files: ["src/**/*.{ts,tsx}"],

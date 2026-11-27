@@ -26,7 +26,6 @@ const edits = [
   },
 ];
 
-let appliedTotal = 0;
 for (const name of files) {
   const file = path.join(distDir, name);
   let source = await readFile(file, "utf8");
@@ -41,5 +40,4 @@ for (const name of files) {
   }
   if (applied) await writeFile(file, source);
   console.log(`docx engine patch [${name}]: ${applied} applied, ${edits.length - applied} already patched`);
-  appliedTotal += applied;
 }

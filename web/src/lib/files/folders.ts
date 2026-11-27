@@ -7,7 +7,6 @@ import {
   Image as ImageIcon,
   Languages,
   Mail,
-  PenLine,
   Presentation,
   ScrollText,
 } from 'lucide-react';
