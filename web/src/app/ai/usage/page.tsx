@@ -5,6 +5,7 @@ import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai/usage";
 import { DAY_MS, fmtNumber, pad2 } from "@/features/ai/format";
 import { FEATURE_FILTERS, RANGES, normalizeRange, rangeDays } from "@/features/ai/stats/filters";
 import { SelectFilter } from "@/features/ai/stats/select-filter";
+import { SegmentedFilter } from "@/features/ai/stats/segmented-filter";
 
 export const instant = false;
 
@@ -29,7 +30,8 @@ export default async function AiUsagePage({
       : "time_desc";
 
   const days = rangeDays(range);
-  const since = days ? new Date(Date.now() - days * DAY_MS) : null;
+  const now = new Date();
+  const since = days ? new Date(now.getTime() - days * DAY_MS) : null;
   const where: { createdAt?: { gte: Date }; feature?: string } = {};
   if (since) where.createdAt = { gte: since };
   if (feature) where.feature = feature;
@@ -68,12 +70,12 @@ export default async function AiUsagePage({
     <div className="flex w-full flex-col gap-4">
       {/* 筛选条（同济同款：白色圆角容器内一行） */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[14px] border border-border-subtle bg-white px-6 py-4">
-        <SelectFilter
-          label="时间范围"
+        <SegmentedFilter
           paramKey="range"
           value={range}
           options={RANGES}
           baseParams={{ ...filterBase, range: undefined }}
+          label="时间范围"
         />
         <SelectFilter
           label="功能"

@@ -1,4 +1,5 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import type { AiFeature } from "@/lib/ai/features";
 import { decryptSecret } from "@/lib/secrets";
 import { prisma } from "@/lib/prisma";
 
@@ -16,11 +17,12 @@ export function clientFor(provider: { baseUrl: string; apiKey: string }) {
     name: provider.baseUrl.replace(/^https?:\/\/(www\.)?/, "").split(/[./]/)[0] || "provider",
     baseURL: provider.baseUrl,
     apiKey: provider.apiKey,
+    includeUsage: true,
   });
 }
 
 /** 功能 → 模型实例；未分配返回 null（调用方须给出明确的引导错误） */
-export async function modelForFeature(feature: string) {
+export async function modelForFeature(feature: AiFeature) {
   const row = await prisma.aiSetting.findUnique({ where: { key: `feature:${feature}` } });
   const entry = row?.value
     ? await prisma.aiModel.findUnique({

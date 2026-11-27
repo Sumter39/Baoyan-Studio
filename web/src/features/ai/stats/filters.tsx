@@ -1,6 +1,7 @@
 /**
  * AI 中心统计/明细两页共用的时间范围与功能筛选项定义。
- * 筛选 UI 是「标签 + 下拉」（select-filter.tsx，服务端渲染 + URL 跳转）。
+ * 筛选 UI：时间范围是分段控件（segmented-filter.tsx），功能是下拉（select-filter.tsx），
+ * 两者都只改 URL，由服务端渲染对应结果。
  */
 
 import { AI_FEATURE_LABELS } from "@/lib/ai/usage";

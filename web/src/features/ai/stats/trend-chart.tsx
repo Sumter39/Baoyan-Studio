@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { TREND_H, TREND_PAD, TREND_W } from "@/features/ai/stats/trend-canvas";
 import { useFollowTip } from "@/features/ai/use-follow-tip";
+import { smoothPath } from "./curve";
 
 /** 服务端序列化好的系列数据 */
 type TrendSeriesData = {
@@ -12,81 +13,87 @@ type TrendSeriesData = {
   vals: number[];
 };
 
-/** 单调三次插值（d3 curveMonotoneX 同款）：平滑且不过冲，不会在无数据处鼓出假包 */
-function smoothPath(pts: [number, number][]) {
-  const n = pts.length;
-  if (n < 2) return "";
-  const dx: number[] = [];
-  const m: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    dx.push(pts[i + 1][0] - pts[i][0]);
-    m.push((pts[i + 1][1] - pts[i][1]) / (dx[i] || 1));
-  }
-  /** 切线斜率（Fritsch–Carlson），相邻段异号时取 0（该点成为拐点） */
-  const t: number[] = [m[0]];
-  for (let i = 1; i < n - 1; i++) {
-    if (m[i - 1] * m[i] <= 0) t.push(0);
-    else {
-      const w1 = 2 * dx[i] + dx[i - 1];
-      const w2 = dx[i] + 2 * dx[i - 1];
-      t.push((w1 + w2) / (w1 / m[i - 1] + w2 / m[i]));
-    }
-  }
-  t.push(m[n - 2]);
-  let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
-  for (let i = 0; i < n - 1; i++) {
-    const c1x = pts[i][0] + dx[i] / 3;
-    const c1y = pts[i][1] + (t[i] * dx[i]) / 3;
-    const c2x = pts[i + 1][0] - dx[i] / 3;
-    const c2y = pts[i + 1][1] - (t[i + 1] * dx[i]) / 3;
-    d += ` C${c1x.toFixed(2)},${c1y.toFixed(2)} ${c2x.toFixed(2)},${c2y.toFixed(2)} ${pts[i + 1][0].toFixed(2)},${pts[i + 1][1].toFixed(2)}`;
-  }
-  return d;
-}
-
 const fmtVal = (n: number) => n.toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+
+/** 把上限抬到 1 / 2 / 5 × 10ⁿ 的整刻度：轴读数取「0 / 50万 / 100万 / 150万」，不按最大值三等分 */
+function niceDomain(values: number[], count: number) {
+  const max = Math.max(0, ...values);
+  if (max <= 0) return { max: 1, ticks: [0, 1] };
+  const raw = max / count;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const fraction = raw / power;
+  const step = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * power;
+  const top = Math.ceil(max / step) * step;
+  const ticks: number[] = [];
+  for (let v = 0; v <= top + step / 1e6; v += step) ticks.push(Number(v.toPrecision(12)));
+  return { max: top, ticks };
+}
 
 /**
  * 趋势折线图（同济 UsageTrend 对齐）：
- * - 逐点 circle 符号 + x 轴线 + 网格线
- * - 面积仅总量模式、平铺 opacity 0.08
- * - 悬停 = axis 触发：竖向指针线 + 跟随气泡列出全系列值（平滑跟随，echarts 同款）
+ * - y 轴 1/2/5 整刻度 + x 轴线、x 标签；按当前可见系列重新定域
+ * - 面积仅总量模式（渐变到透明）
+ * - 悬停 = axis 触发：竖向指针线 + 跟随气泡列出可见系列值（平滑跟随，echarts 同款）
  * - emphasis focus:"series"：悬停某条线时其余系列变淡
+ * - onHoverIndex 把当前桶回传给卡片头部；图例点选显隐由 trend-block 管
  */
 export default function TrendChart({
   labels,
-  series,
-  max,
+  visible,
   split,
   unit,
+  onHoverIndex,
 }: {
   labels: string[];
-  series: TrendSeriesData[];
-  max: number;
+  visible: TrendSeriesData[];
   split: boolean;
   unit: string;
+  onHoverIndex?: (index: number | null) => void;
 }) {
   const { wrapRef, tipRef, show, hide: hideTip } = useFollowTip();
   const lastIdx = useRef<number | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
+  const gradientId = useId().replace(/:/g, "x");
 
   const bucketLen = labels.length;
   const baseY = TREND_H - TREND_PAD.b;
   const xAt = (i: number) =>
     TREND_PAD.l + (i * (TREND_W - TREND_PAD.l - TREND_PAD.r)) / Math.max(1, bucketLen - 1);
+  const domain = niceDomain(
+    visible.flatMap((s) => s.vals),
+    4,
+  );
   const yAt = (v: number) =>
-    TREND_PAD.t + (1 - v / max) * (TREND_H - TREND_PAD.t - TREND_PAD.b);
+    TREND_PAD.t +
+    (1 - Math.min(v, domain.max) / domain.max) * (TREND_H - TREND_PAD.t - TREND_PAD.b);
+
+  /** y 轴刻度文案：秒保留 1 位小数；大数走中文万/亿；其余取整 */
+  const fmtAxis = (v: number) => {
+    if (v === 0) return "0";
+    if (unit === "秒") return v >= 10 ? String(Math.round(v)) : v.toFixed(1);
+    if (v >= 1e8) {
+      const y = v / 1e8;
+      return `${y >= 10 ? Math.round(y) : y.toFixed(1).replace(/\.0$/, "")}亿`;
+    }
+    if (v >= 1e4) {
+      const w = v / 1e4;
+      return `${w >= 100 ? Math.round(w) : w.toFixed(1).replace(/\.0$/, "")}万`;
+    }
+    return String(Math.round(v));
+  };
+  const activeKey = visible.some((s) => s.key === hoverKey) ? hoverKey : null;
 
   const hide = () => {
     hideTip();
     lastIdx.current = null;
     setHoverIdx(null);
+    onHoverIndex?.(null);
   };
 
   const onMove = (e: React.MouseEvent) => {
     const wrap = wrapRef.current;
-    if (!wrap || bucketLen === 0) return;
+    if (!wrap || bucketLen === 0 || visible.length === 0) return;
     const rect = wrap.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -100,10 +107,11 @@ export default function TrendChart({
     const first = lastIdx.current !== idx;
     lastIdx.current = idx;
     setHoverIdx(idx);
+    onHoverIndex?.(idx);
     show(x, y, first);
   };
 
-  const geo = series.map((s) => {
+  const geo = visible.map((s) => {
     const pts = s.vals.map((v, i) => [xAt(i), yAt(v)] as [number, number]);
     const line = smoothPath(pts);
     const last = pts[pts.length - 1];
@@ -116,7 +124,7 @@ export default function TrendChart({
 
   const tipRows =
     hoverIdx !== null
-      ? [...series].sort((a, b) => (b.vals[hoverIdx] ?? 0) - (a.vals[hoverIdx] ?? 0))
+      ? [...visible].sort((a, b) => (b.vals[hoverIdx] ?? 0) - (a.vals[hoverIdx] ?? 0))
       : [];
 
   return (
@@ -131,18 +139,36 @@ export default function TrendChart({
               height={baseY + 2}
             />
           </clipPath>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={visible[0]?.color ?? "#171717"} stopOpacity={0.2} />
+            <stop offset="100%" stopColor={visible[0]?.color ?? "#171717"} stopOpacity={0} />
+          </linearGradient>
         </defs>
-        {/* 网格线 + x 轴线 */}
-        {[1, 2, 3].map((i) => (
-          <line
-            key={i}
-            x1={TREND_PAD.l}
-            x2={TREND_W - TREND_PAD.r}
-            y1={TREND_PAD.t + (i * (TREND_H - TREND_PAD.t - TREND_PAD.b)) / 3}
-            y2={TREND_PAD.t + (i * (TREND_H - TREND_PAD.t - TREND_PAD.b)) / 3}
-            stroke="#e5e5e5"
-            strokeWidth="1"
-          />
+        {/* y 轴整刻度与网格线 */}
+        {domain.ticks.map((v, i) =>
+          i === 0 ? null : (
+            <line
+              key={i}
+              x1={TREND_PAD.l}
+              x2={TREND_W - TREND_PAD.r}
+              y1={yAt(v)}
+              y2={yAt(v)}
+              stroke="#e5e5e5"
+              strokeWidth="1"
+            />
+          ),
+        )}
+        {domain.ticks.map((v, i) => (
+          <text
+            key={`t${i}`}
+            x={TREND_PAD.l - 6}
+            y={yAt(v) + 3.5}
+            textAnchor="end"
+            fontSize="10.5"
+            fill="#a3a3a3"
+          >
+            {fmtAxis(v)}
+          </text>
         ))}
         <line
           x1={TREND_PAD.l}
@@ -173,12 +199,12 @@ export default function TrendChart({
             <g
               key={s.key}
               style={{
-                opacity: hoverKey && hoverKey !== s.key ? 0.22 : 1,
+                opacity: activeKey && activeKey !== s.key ? 0.22 : 1,
                 transition: "opacity 0.2s ease",
               }}
             >
               {s.area ? (
-                <path d={s.area} fill={s.color} fillOpacity={0.08} className="chart-area" />
+                <path d={s.area} fill={`url(#${gradientId})`} className="chart-area" />
               ) : null}
               {s.pts.length > 1 ? (
                 <path
@@ -225,6 +251,18 @@ export default function TrendChart({
             </g>
           ))}
         </g>
+        {/* 图例把所有系列都点掉时留一句恢复提示 */}
+        {visible.length === 0 ? (
+          <text
+            x={(TREND_PAD.l + TREND_W - TREND_PAD.r) / 2}
+            y={(TREND_PAD.t + baseY) / 2}
+            textAnchor="middle"
+            fontSize="13"
+            fill="#a3a3a3"
+          >
+            系列已全部隐藏
+          </text>
+        ) : null}
         {/* 竖向 axis 指针 */}
         {hoverIdx !== null ? (
           <line

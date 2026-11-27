@@ -1,13 +1,17 @@
 import { connection } from "next/server";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { AI_FEATURE_LABELS, aiFeatureColor } from "@/lib/ai/usage";
+import { AI_FEATURE_KEYS } from "@/lib/ai/features";
 import { DAY_MS, fmtNumber, pad2 } from "@/features/ai/format";
 import { normalizeRange, rangeDays, RANGES, FEATURE_FILTERS } from "@/features/ai/stats/filters";
 import { SelectFilter } from "@/features/ai/stats/select-filter";
-import { TREND_H, TREND_PAD, TREND_W } from "@/features/ai/stats/trend-canvas";
+import { SegmentedFilter } from "@/features/ai/stats/segmented-filter";
+import { Sparkline } from "@/features/ai/stats/sparkline";
 import HeatCalendar from "@/features/ai/stats/heat-calendar";
-import TrendChart from "@/features/ai/stats/trend-chart";
+import TrendBlock from "@/features/ai/stats/trend-block";
 import DonutChart from "@/features/ai/stats/donut-chart";
+import { DonutRing } from "@/components/ui/donut-ring";
 
 export const instant = false;
 
@@ -51,6 +55,72 @@ function InfoTip({ text }: { text: string }) {
   );
 }
 
+/** 卡片外壳（模块级：MetricCard 与趋势卡共用） */
+const card = "rounded-[14px] border border-border-subtle bg-white transition-colors duration-300 hover:border-border-default";
+
+/** 环比 chip：用量升/降没有好坏之分，只用中性灰，不做红绿语义 */
+function DeltaChip({ pct }: { pct: number | null }) {
+  if (pct === null) return null;
+  const abs = Math.abs(pct);
+  const text = abs >= 999.5 ? ">999%" : abs >= 100 ? `${Math.round(abs)}%` : `${abs.toFixed(1)}%`;
+  const up = pct >= 0;
+  return (
+    <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-100 px-1.5 py-[3px] text-[10.5px] leading-none tabular-nums text-neutral-500">
+      {up ? <ArrowUp size={10} strokeWidth={2.4} /> : <ArrowDown size={10} strokeWidth={2.4} />}
+      {text}
+      <span className="text-neutral-400">环比</span>
+    </span>
+  );
+}
+
+/** 指标卡：标签 + 环比（或说明）+ 数值 + 底部迷你走势（撑满卡片余白） */
+function MetricCard({
+  label,
+  tip,
+  value,
+  unit,
+  delta,
+  note,
+  spark,
+  sparkArea = false,
+  delay = 0,
+}: {
+  label: string;
+  tip?: string;
+  value: string;
+  unit: string;
+  delta?: number | null;
+  note?: string;
+  spark?: (number | null)[];
+  sparkArea?: boolean;
+  delay?: number;
+}) {
+  return (
+    <div className={`chart-rise flex flex-col px-6 py-5 ${card}`} style={{ animationDelay: `${delay}ms` }}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1 whitespace-nowrap text-[14px] text-neutral-700">
+          {label}
+          {tip ? <InfoTip text={tip} /> : null}
+        </div>
+        {delta !== undefined ? (
+          <DeltaChip pct={delta ?? null} />
+        ) : note ? (
+          <span className="shrink-0 text-[10.5px] leading-none text-neutral-400">{note}</span>
+        ) : null}
+      </div>
+      <div className="mt-2 text-[clamp(24px,2.1vw,30px)] font-bold leading-none tabular-nums text-content-emphasis">
+        {value}
+        <span className="ml-1.5 text-[13px] font-normal text-neutral-400">{unit}</span>
+      </div>
+      {spark ? (
+        <div className="mt-auto pt-4 text-neutral-400">
+          <Sparkline values={spark} area={sparkArea} className="h-7 w-full" />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default async function AiStatsPage({
   searchParams,
 }: {
@@ -62,25 +132,38 @@ export default async function AiStatsPage({
   const feature = sp.feature && sp.feature in AI_FEATURE_LABELS ? sp.feature! : "";
   const metric = normalizeMetric(sp.metric);
   const days = rangeDays(range);
+  // 一次请求共用同一时点，避免统计窗口与日历年/趋势轴取到不同“现在”。
+  const now = new Date();
 
-  const since = days ? new Date(Date.now() - days * DAY_MS) : null;
+  const since = days ? new Date(now.getTime() - days * DAY_MS) : null;
   const where: { createdAt?: { gte: Date }; feature?: string } = {};
   if (since) where.createdAt = { gte: since };
   if (feature) where.feature = feature;
 
   // Token 活动：本日历年（1–12 月）全量，不受上方筛选影响
-  const now = new Date();
   const YEAR = now.getFullYear();
-  const [totals, byFeature, rows, heatRows] = await Promise.all([
+  // 环比：上一个等长窗口（「全部」没有可比上一期，不查也不显示）
+  const prevWhere =
+    days && since
+      ? { ...where, createdAt: { gte: new Date(since.getTime() - days * DAY_MS), lt: since } }
+      : null;
+  const [totals, prevTotals, byFeature, rows, heatRows] = await Promise.all([
     prisma.aiUsage.aggregate({
       where,
       _count: true,
       _sum: { promptTokens: true, completionTokens: true, totalTokens: true, durationMs: true },
     }),
+    prevWhere
+      ? prisma.aiUsage.aggregate({
+          where: prevWhere,
+          _count: true,
+          _sum: { totalTokens: true, durationMs: true },
+        })
+      : Promise.resolve(null),
     prisma.aiUsage.groupBy({
       by: ["feature"],
       where,
-      _sum: { totalTokens: true, promptTokens: true, completionTokens: true },
+      _sum: { totalTokens: true, promptTokens: true, completionTokens: true, durationMs: true },
       _count: true,
     }),
     prisma.aiUsage.findMany({
@@ -100,15 +183,50 @@ export default async function AiStatsPage({
   const outTokens = totals._sum.completionTokens ?? 0;
   const splitAvailable = inTokens + outTokens > 0;
   const avgMs = calls > 0 ? Math.round((totals._sum.durationMs ?? 0) / calls) : 0;
+  const prevCalls = prevTotals?._count ?? 0;
+  const prevTokens = prevTotals?._sum.totalTokens ?? 0;
+  const prevAvgMs = prevCalls > 0 ? (prevTotals?._sum.durationMs ?? 0) / prevCalls : 0;
+  const pctDelta = (cur: number, prev: number) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
+  const deltas = {
+    calls: pctDelta(calls, prevCalls),
+    tokens: pctDelta(totalTokens, prevTokens),
+    duration: pctDelta(avgMs, prevAvgMs),
+  };
 
   /* ---------- 趋势：按天（跨度 > 45 天且选「全部」时按周） ---------- */
-  const today0 = new Date();
+  const today0 = new Date(now);
   today0.setHours(0, 0, 0, 0);
-  const firstAt = rows.length ? rows[0].createdAt.getTime() : Date.now();
+  const firstAt = rows.length ? rows[0].createdAt.getTime() : now.getTime();
   const spanDays =
     days ?? Math.max(1, Math.min(365, Math.ceil((today0.getTime() - firstAt) / DAY_MS) + 1));
   const byWeek = !days && spanDays > 45;
   const bucketLen = byWeek ? Math.ceil(spanDays / 7) : spanDays;
+
+  /* ---------- 指标卡迷你走势：区间逐日（与趋势同窗口，空天真值留空） ---------- */
+  const daily = Array.from({ length: spanDays }, () => ({ calls: 0, tokens: 0, dur: 0, n: 0 }));
+  for (const r of rows) {
+    const d0 = new Date(r.createdAt);
+    d0.setHours(0, 0, 0, 0);
+    const ago = Math.floor((today0.getTime() - d0.getTime()) / DAY_MS);
+    const idx = spanDays - 1 - ago;
+    if (idx < 0 || idx >= spanDays) continue;
+    daily[idx].calls += 1;
+    daily[idx].tokens += r.totalTokens;
+    daily[idx].dur += r.durationMs;
+    daily[idx].n += 1;
+  }
+  const callsSpark = daily.map((d) => d.calls);
+  const tokensSpark = daily.map((d) => d.tokens);
+  const durationSpark = daily.map((d) => (d.n > 0 ? Math.round(d.dur / d.n / 100) / 10 : null));
+  /** 日均 Tokens 的走势 = 从区间首日累计到当日的平均值（末点即卡面数值） */
+  const avgSpark: number[] = [];
+  {
+    let sum = 0;
+    daily.forEach((d, i) => {
+      sum += d.tokens;
+      avgSpark.push(Math.round(sum / (i + 1)));
+    });
+  }
 
   const [metricKind, metricSplit] =
     metric === "calls-total"
@@ -154,37 +272,41 @@ export default async function AiStatsPage({
       buckets[i] = bucketCount[i] > 0 ? Math.round((buckets[i] as number) / bucketCount[i]) : 0;
     }
   }
-  const bucketMax = Math.max(
-    1,
-    ...buckets.map((b) =>
-      metricSplit
-        ? Math.max(0, [...(b as Map<string, number>).values()].reduce((a, c) => a + c, 0))
-        : (b as number),
-    ),
-  );
   const bucketLabel = (i: number) => {
     const ago = byWeek ? (bucketLen - 1 - i) * 7 : bucketLen - 1 - i;
     const d = new Date(today0.getTime() - ago * DAY_MS);
     return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   };
-  const activeFeatures = [...new Set(rows.map((r) => r.feature))].filter((f) => AI_FEATURE_LABELS[f]);
-  const xAt = (i: number) =>
-    TREND_PAD.l + (i * (TREND_W - TREND_PAD.l - TREND_PAD.r)) / Math.max(1, bucketLen - 1);
+  const usageByFeature = new Map(byFeature.map((f) => [f.feature, f]));
+  // 选了「功能」筛选就只看那一项；未筛选时列全注册功能，0 调用的排最后
+  const featureKeys = feature
+    ? [...new Set(byFeature.map((f) => f.feature))]
+    : [...new Set([...AI_FEATURE_KEYS, ...byFeature.map((f) => f.feature)])];
+  // 分功能趋势也列全注册功能（0 调用的排最后），图例上能看出这一项确实统计过、只是当前范围为 0
+  const activeFeatures = featureKeys
+    .filter((f) => AI_FEATURE_LABELS[f])
+    .sort(
+      (a, b) =>
+        (usageByFeature.get(b)?._sum.totalTokens ?? 0) - (usageByFeature.get(a)?._sum.totalTokens ?? 0),
+    );
 
-  /* ---------- 占比环图 ---------- */
-  const donutData = byFeature
-    .filter((f) => (f._sum.totalTokens ?? 0) > 0)
-    .sort((a, b) => (b._sum.totalTokens ?? 0) - (a._sum.totalTokens ?? 0));
-  const donutTotal = donutData.reduce((a, f) => a + (f._sum.totalTokens ?? 0), 0);
-  const donutItems = donutData.map((f) => ({
-    key: f.feature,
-    label: AI_FEATURE_LABELS[f.feature] ?? f.feature,
-    color: aiFeatureColor(f.feature),
-    v: f._sum.totalTokens ?? 0,
-    inTok: f._sum.promptTokens ?? 0,
-    outTok: f._sum.completionTokens ?? 0,
-    count: f._count,
-  }));
+  /* ---------- 占比环图：注册功能常驻图例，本范围 0 调用的也列出（环上不画） ---------- */
+  const donutItems = featureKeys
+    .map((key) => {
+      const f = usageByFeature.get(key);
+      return {
+        key,
+        label: AI_FEATURE_LABELS[key] ?? key,
+        color: aiFeatureColor(key),
+        v: f?._sum.totalTokens ?? 0,
+        inTok: f?._sum.promptTokens ?? 0,
+        outTok: f?._sum.completionTokens ?? 0,
+        count: f?._count ?? 0,
+        durationMs: f?._sum.durationMs ?? 0,
+      };
+    })
+    .sort((a, b) => b.v - a.v);
+  const donutTotal = donutItems.reduce((a, f) => a + f.v, 0);
 
   /* ---------- Token 活动：本日历年 1–12 月全量（仅天粒度日历） ---------- */
   /** date → { tokens, calls } */
@@ -236,7 +358,6 @@ export default async function AiStatsPage({
     metric: metric !== "tokens-split" ? metric : undefined,
     ...extra,
   });
-  const filterBase = keepParams({});
 
   /* 趋势各系列的数值（几何/悬停交互在 trend-chart 客户端组件里算） */
   const trendLabels = buckets.map((_, i) => bucketLabel(i));
@@ -256,72 +377,66 @@ export default async function AiStatsPage({
 
   const metricUnitY =
     metricKind === "duration" ? "秒" : metricKind === "calls" ? "次" : "Token";
-
-  const card = "rounded-[14px] border border-border-subtle bg-white transition-colors duration-300 hover:border-border-default";
+  const trendTotalText =
+    metricKind === "duration"
+      ? calls > 0
+        ? (avgMs / 1000).toFixed(1)
+        : "0"
+      : metricKind === "calls"
+        ? fmtNumber(calls)
+        : fmtNumber(totalTokens);
 
   return (
     <div className="flex w-full flex-col gap-6">
       <section>
-        {/* 指标四格 */}
-        <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className={`chart-rise px-6 py-5 ${card}`}>
-            <div className="text-[14px] text-neutral-700">调用次数</div>
-            <div className="mt-2 text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-              {fmtNumber(calls)}
-              <span className="ml-1.5 text-[13px] font-normal text-neutral-400">次</span>
-            </div>
-          </div>
-          <div
-            className={`chart-rise px-6 py-5 ${card}`}
-            style={{ animationDelay: "70ms" }}
-          >
-            <div className="text-[14px] text-neutral-700">Token 消耗</div>
-            <div className="mt-2 text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-              {fmtNumber(totalTokens)}
-              <span className="ml-1.5 text-[13px] font-normal text-neutral-400">Token</span>
-            </div>
-            {splitAvailable ? (
-              <div className="mt-2 text-[13px] text-neutral-400">
-                输入 {fmtNumber(inTokens)} + 输出 {fmtNumber(outTokens)}
-              </div>
-            ) : null}
-          </div>
-          <div
-            className={`chart-rise px-6 py-5 ${card}`}
-            style={{ animationDelay: "140ms" }}
-          >
-            <div className="flex items-center gap-1 text-[14px] text-neutral-700">
-              平均耗时
-              <InfoTip text="平均耗时 = 总耗时 ÷ 调用次数" />
-            </div>
-            <div className="mt-2 text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-              {calls > 0 ? (avgMs / 1000).toFixed(1) : "0"}
-              <span className="ml-1.5 text-[13px] font-normal text-neutral-400">秒/次</span>
-            </div>
-          </div>
-          <div
-            className={`chart-rise px-6 py-5 ${card}`}
-            style={{ animationDelay: "210ms" }}
-          >
-            <div className="flex items-center gap-1 text-[14px] text-neutral-700">
-              日均 Tokens
-              <InfoTip text="日均 Tokens = Token 合计 ÷ 区间天数" />
-            </div>
-            <div className="mt-2 text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-              {calls > 0 ? fmtNumber(Math.round(totalTokens / spanDays)) : "0"}
-              <span className="ml-1.5 text-[13px] font-normal text-neutral-400">Token</span>
-            </div>
-          </div>
+        {/* 指标四格：窄屏单列、md 两列、xl 四列（1024 带侧栏时四列塞不下 30px 数字） */}
+        <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            label="调用次数"
+            value={fmtNumber(calls)}
+            unit="次"
+            delta={deltas.calls}
+            spark={callsSpark}
+            delay={0}
+          />
+          <MetricCard
+            label="Token 消耗"
+            value={fmtNumber(totalTokens)}
+            unit="Token"
+            delta={deltas.tokens}
+            spark={tokensSpark}
+            sparkArea
+            delay={70}
+          />
+          <MetricCard
+            label="平均耗时"
+            tip="平均耗时 = 总耗时 ÷ 调用次数"
+            value={calls > 0 ? (avgMs / 1000).toFixed(1) : "0"}
+            unit="秒/次"
+            delta={deltas.duration}
+            spark={durationSpark}
+            delay={140}
+          />
+          <MetricCard
+            label="日均 Tokens"
+            tip="日均 Tokens = Token 合计 ÷ 区间天数"
+            value={calls > 0 ? fmtNumber(Math.round(totalTokens / spanDays)) : "0"}
+            unit="Token"
+            note={`近 ${spanDays} 天`}
+            spark={avgSpark}
+            sparkArea
+            delay={210}
+          />
         </div>
 
         {/* 筛选行（卡片下方，同济同款布局） */}
         <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3">
-          <SelectFilter
-            label="时间范围"
+          <SegmentedFilter
             paramKey="range"
             value={range}
             options={RANGES}
             baseParams={keepParams({ range: undefined })}
+            label="时间范围"
           />
           <SelectFilter
             label="功能"
@@ -339,9 +454,9 @@ export default async function AiStatsPage({
         </div>
 
         {/* 趋势 + 占比 */}
-        <div className="mb-4 grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+        <div className="mb-4 grid gap-4 xl:grid-cols-[1.6fr_1fr]">
           {/* Token 趋势（统计口径下拉在标题行，同济同款） */}
-          <div className={`px-6 py-5 ${card}`}>
+          <div className={`flex flex-col px-6 py-5 ${card}`}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <SelectFilter
                 label="统计口径"
@@ -353,94 +468,20 @@ export default async function AiStatsPage({
               <span className="text-[17px] font-bold text-content-emphasis" style={TITLE_FONT}>
                 Token 趋势
               </span>
-              <span className="ml-auto text-[13px] text-neutral-400">
-                按{byWeek ? "周" : "天"}
-                {metricSplit ? " · 分功能" : " · 总量"}
-              </span>
             </div>
-            <div className="mb-2 mt-4 flex items-baseline gap-1.5">
-              <span className="text-[30px] font-bold leading-none tabular-nums text-content-emphasis">
-                {metricKind === "duration"
-                  ? calls > 0
-                    ? (avgMs / 1000).toFixed(1)
-                    : "0"
-                  : metricKind === "calls"
-                    ? fmtNumber(calls)
-                    : fmtNumber(totalTokens)}
-              </span>
-              <span className="text-[13px] text-neutral-400">
-                {metricUnitY} 区间合计
-              </span>
-            </div>
-            {rows.length > 0 ? (
-              <div className="mb-1 text-[12px] text-neutral-400">{metricUnitY}</div>
-            ) : null}
-            {rows.length === 0 ? (
-              <>
-                <svg viewBox={`0 0 ${TREND_W} ${TREND_H}`} className="w-full">
-                  {[1, 2, 3].map((i) => (
-                    <line
-                      key={i}
-                      x1={TREND_PAD.l}
-                      x2={TREND_W - TREND_PAD.r}
-                      y1={TREND_PAD.t + (i * (TREND_H - TREND_PAD.t - TREND_PAD.b)) / 3}
-                      y2={TREND_PAD.t + (i * (TREND_H - TREND_PAD.t - TREND_PAD.b)) / 3}
-                      stroke="#e5e5e5"
-                      strokeWidth="1"
-                    />
-                  ))}
-                  <line
-                    x1={TREND_PAD.l}
-                    x2={TREND_W - TREND_PAD.r}
-                    y1={TREND_H - TREND_PAD.b}
-                    y2={TREND_H - TREND_PAD.b}
-                    stroke="#e5e5e5"
-                    strokeWidth="1"
-                  />
-                  {[0, 1, 2, 3, 4].map((k) => {
-                    const i = Math.round((k * (bucketLen - 1)) / 4);
-                    return (
-                      <text
-                        key={k}
-                        x={xAt(i)}
-                        y={TREND_H - 6}
-                        textAnchor={k === 0 ? "start" : k === 4 ? "end" : "middle"}
-                        fontSize="11"
-                        fill="#a3a3a3"
-                      >
-                        {bucketLabel(i)}
-                      </text>
-                    );
-                  })}
-                </svg>
-                <div className="text-[13px] text-neutral-500">当前筛选范围暂无数据</div>
-              </>
-            ) : (
-              <TrendChart
-                labels={trendLabels}
-                series={trendSeries}
-                max={bucketMax}
-                split={metricSplit}
-                unit={metricUnitY}
-              />
-            )}
-            {metricSplit && activeFeatures.length > 0 && rows.length > 0 ? (
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                {activeFeatures.map((f) => (
-                  <span key={f} className="flex items-center gap-1.5 text-[12px] text-neutral-500">
-                    <span
-                      className="size-2 rounded-full"
-                      style={{ backgroundColor: aiFeatureColor(f) }}
-                    />
-                    {AI_FEATURE_LABELS[f] ?? f}
-                  </span>
-                ))}
-              </div>
-            ) : null}
+            <TrendBlock
+              key={`${metric}:${range}:${feature}`}
+              labels={trendLabels}
+              series={trendSeries}
+              split={metricSplit}
+              unit={metricUnitY}
+              totalText={trendTotalText}
+              empty={rows.length === 0}
+            />
           </div>
 
-          {/* 功能占比（同济同款：右上「Token」，空态两行；与趋势卡同网格行等高，
-              内容纵向 flex——环图在剩余空间居中、图例贴底，避免余白全堆在卡片底部） */}
+          {/* 功能占比（同济同款：右上「Token」；与趋势卡同网格行等高，
+              内容纵向 flex——有数据时环图居中、图例贴底，空态换灰色轨道环 + 说明） */}
           <div className={`flex flex-col px-6 py-5 ${card}`}>
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-[17px] font-bold text-content-emphasis" style={TITLE_FONT}>
@@ -449,46 +490,30 @@ export default async function AiStatsPage({
               <span className="text-[13px] text-neutral-400">Token</span>
             </div>
             {donutTotal > 0 ? (
-              <>
-                <div className="flex flex-1 items-center justify-center py-2">
-                  <DonutChart items={donutItems} total={donutTotal} />
-                </div>
-                <div className="mt-3 flex flex-col gap-2 border-t border-border-subtle pt-3">
-                  {donutData.map((f) => {
-                    const v = f._sum.totalTokens ?? 0;
-                    return (
-                      <div key={f.feature} className="flex items-center gap-2 text-[13px]">
-                        <span
-                          className="size-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: aiFeatureColor(f.feature) }}
-                        />
-                        <span className="min-w-0 flex-1 truncate text-neutral-600">
-                          {AI_FEATURE_LABELS[f.feature] ?? f.feature}
-                        </span>
-                        <span className="tabular-nums text-neutral-400">
-                          {Math.round((v / donutTotal) * 100)}%
-                        </span>
-                        <span className="w-16 text-right tabular-nums text-neutral-500">
-                          {fmtNumber(v)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
+              <DonutChart items={donutItems} total={donutTotal} />
             ) : (
-              <div className="pt-6">
-                <div className="flex h-[170px] items-center justify-center rounded-full border-[18px] border-neutral-100 text-center text-[14px] font-semibold tabular-nums text-neutral-400">
-                  <span className="-m-[18px]">0</span>
+              <div className="flex flex-1 flex-col">
+                <div className="flex flex-1 items-center justify-center py-2">
+                  <DonutRing
+                    items={[]}
+                    size={170}
+                    thickness={10}
+                    radius={78}
+                    gapDeg={2}
+                    cap="round"
+                    value={0}
+                    numberClassName="text-[18px] font-bold leading-none text-content-emphasis"
+                    label="功能占比环图"
+                  />
                 </div>
-                <p className="mt-4 border-t border-border-subtle pt-4 text-[13px] text-neutral-500">
-                  本范围 Token 为 0，无可绘制的占比。
-                </p>
-                {splitAvailable ? (
-                  <p className="mt-1.5 text-[13px] text-neutral-400">
-                    输入 {fmtNumber(inTokens)} · 输出 {fmtNumber(outTokens)}
-                  </p>
-                ) : null}
+                <div className="mt-3 border-t border-border-subtle pt-3">
+                  <p className="text-[13px] text-neutral-500">本范围 Token 为 0，无可绘制的占比。</p>
+                  {splitAvailable ? (
+                    <p className="mt-1.5 text-[13px] text-neutral-400">
+                      输入 {fmtNumber(inTokens)} · 输出 {fmtNumber(outTokens)}
+                    </p>
+                  ) : null}
+                </div>
               </div>
             )}
           </div>

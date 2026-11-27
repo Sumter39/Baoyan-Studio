@@ -29,10 +29,34 @@ export async function POST(req: Request) {
       prompt: "回复两个字：正常",
       maxOutputTokens: 512,
     });
+    const raw = usage.raw as
+      | {
+          prompt_tokens?: unknown;
+          completion_tokens?: unknown;
+          total_tokens?: unknown;
+          completion_tokens_details?: { reasoning_tokens?: unknown };
+        }
+      | undefined;
+    const count = (value: unknown) =>
+      typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+    const inputTokens = Math.max(count(usage.inputTokens), count(raw?.prompt_tokens));
+    const outputTokens = Math.max(count(usage.outputTokens), count(raw?.completion_tokens));
+    const totalTokens = Math.max(
+      count(usage.totalTokens),
+      count(raw?.total_tokens),
+      inputTokens + outputTokens,
+    );
+    const reasoningTokens = Math.max(
+      count(usage.outputTokenDetails.reasoningTokens),
+      count(raw?.completion_tokens_details?.reasoning_tokens),
+    );
     return NextResponse.json({
       ok: true,
       latencyMs: Date.now() - start,
-      tokens: usage.totalTokens,
+      inputTokens,
+      outputTokens,
+      reasoningTokens,
+      tokens: totalTokens,
     });
   } catch (e) {
     return NextResponse.json(

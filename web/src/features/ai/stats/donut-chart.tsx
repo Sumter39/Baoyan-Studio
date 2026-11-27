@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { cn } from "@/lib/utils";
+import { DonutRing } from "@/components/ui/donut-ring";
 import { fmtNumber } from "@/features/ai/format";
 
-const DONUT_R = 52;
-const DONUT_C = 2 * Math.PI * DONUT_R;
+/** 均耗时口径与消耗明细页一致 */
+const fmtDur = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`);
 
 /** 服务端序列化好的环图数据 */
 type DonutItemData = {
@@ -15,99 +17,91 @@ type DonutItemData = {
   inTok: number;
   outTok: number;
   count: number;
+  durationMs: number;
 };
 
 /**
- * 功能占比环图（同济 UsageDonut 对齐）：
- * - 段与段之间留白缝（背景透出 = 白描边效果）
- * - 悬停段加粗，环心由合计切换为该段明细（色点+名称 / 粗体数值 / Token·占比 / 调用与输入输出）；
- *   容器放不下跟随气泡（必压环心），所以用环心切换这一标准做法
+ * 功能占比环图：分段与入场/悬停动效在公共件 components/ui/donut-ring
+ * （与课程练习题同一套，beUI donut-chart 口径）。
+ * 环心只留数字（悬停滚动到该功能的值）；明细信息在图例，不在环心里堆小字。
+ * 图例单行四列数值：次数 / 均耗时 / 占比 / Token，各占固定宽度右对齐。
  */
 export default function DonutChart({ items, total }: { items: DonutItemData[]; total: number }) {
-  const lastSeg = useRef<string | null>(null);
   const [tip, setTip] = useState<(DonutItemData & { pct: number }) | null>(null);
 
-  const onMove = (e: React.MouseEvent) => {
-    const seg = (e.target as Element).closest<SVGCircleElement>("[data-seg]");
-    if (seg) {
-      if (lastSeg.current !== seg.dataset.seg) {
-        lastSeg.current = seg.dataset.seg!;
-        setTip(JSON.parse(seg.dataset.seg!) as DonutItemData & { pct: number });
-      }
-    } else if (lastSeg.current) {
-      lastSeg.current = null;
-      setTip(null);
-    }
-  };
-
-  let offset = 0;
-  const segs = items.map((it) => {
-    const frac = total > 0 ? it.v / total : 0;
-    const dash = Math.max(0.5, frac * DONUT_C - 2);
-    const o = offset;
-    offset += frac * DONUT_C;
-    return { ...it, dash, o, pct: Math.round(frac * 100) };
-  });
+  const segs = items.map((it) => ({
+    ...it,
+    pct: total > 0 ? Math.round((it.v / total) * 100) : 0,
+  }));
 
   return (
-    <div
-      onMouseMove={onMove}
-      onMouseLeave={() => {
-        lastSeg.current = null;
-        setTip(null);
-      }}
-    >
-      <div className="relative mx-auto h-[170px] w-[170px]">
-        <svg viewBox="0 0 140 140" className="chart-donut-in block h-full w-full">
-          <g transform="rotate(-90 70 70)">
-            {segs.map((s) => (
-              <circle
-                key={s.key}
-                data-seg={JSON.stringify(s)}
-                cx="70"
-                cy="70"
-                r={DONUT_R}
-                fill="none"
-                stroke={s.color}
-                strokeWidth="18"
-                strokeDasharray={`${s.dash} ${DONUT_C - s.dash}`}
-                strokeDashoffset={-s.o}
-                strokeLinecap={items.length === 1 ? "round" : "butt"}
-                className="donut-seg cursor-default"
-              />
-            ))}
-          </g>
-        </svg>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-1 items-center justify-center py-2">
+        <DonutRing
+          items={segs.map((s) => ({ key: s.key, label: s.label, value: s.v, color: s.color }))}
+          size={170}
+          thickness={10}
+          radius={78}
+          gapDeg={2}
+          cap="round"
+          active={tip?.key ?? null}
+          onActive={(key) => setTip(segs.find((s) => s.key === key) ?? null)}
+          value={tip ? tip.v : total}
+          format={fmtNumber}
+          numberClassName="text-[18px] font-bold leading-none text-content-emphasis"
+          label="功能占比环图"
+        />
+      </div>
 
-        {/* 环心：默认合计，悬停段时换成该段明细 */}
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-center">
-          {tip ? (
-            <>
-              <span className="flex max-w-[104px] items-center gap-1 text-[11px] leading-none text-neutral-500">
-                <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: tip.color }} />
-                <span className="truncate">{tip.label}</span>
-              </span>
-              <span className="text-[17px] font-bold leading-none tabular-nums text-content-emphasis">
-                {fmtNumber(tip.v)}
-              </span>
-              <span className="text-[10.5px] leading-none text-neutral-400">Token · {tip.pct}%</span>
-              {tip.count > 0 ? (
-                <span className="text-[10.5px] leading-none text-neutral-400">
-                  调用 {fmtNumber(tip.count)} 次
+      {/* 图例：悬停行与扇区共用一个 active 项；四个数值各占固定宽度、统一右对齐。
+          本范围 0 调用的注册功能也列出来（灰显 0），不让人误以为整个功能没统计。 */}
+      <div className="mt-3 flex flex-col gap-0.5 border-t border-border-subtle pt-3">
+        {segs.map((it) => {
+          const zero = it.v <= 0;
+          const on = !zero && tip?.key === it.key;
+          return (
+            <div
+              key={it.key}
+              data-donut-legend
+              data-empty={zero || undefined}
+              onMouseEnter={zero ? undefined : () => setTip(it)}
+              onMouseLeave={zero ? undefined : () => setTip(null)}
+              className={cn(
+                "rounded-lg py-0.5",
+                zero ? "cursor-default" : "transition-colors duration-150",
+                on ? "bg-neutral-50" : "bg-transparent",
+                tip && !on && "opacity-50",
+              )}
+            >
+              <div className="flex items-center gap-1.5 text-[13px]">
+                <span
+                  className={cn("size-2 shrink-0 rounded-full", zero && "opacity-40")}
+                  style={{ backgroundColor: it.color }}
+                />
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate pl-0.5",
+                    zero ? "text-neutral-400" : "text-neutral-600",
+                  )}
+                >
+                  {it.label}
                 </span>
-              ) : null}
-              {tip.inTok + tip.outTok > 0 ? (
-                <span className="max-w-[104px] truncate text-[10.5px] leading-none text-neutral-400">
-                  输入 {fmtNumber(tip.inTok)} · 输出 {fmtNumber(tip.outTok)}
+                <span className="w-11 shrink-0 text-right text-[12px] tabular-nums text-neutral-400">
+                  {fmtNumber(it.count)} 次
                 </span>
-              ) : null}
-            </>
-          ) : (
-            <span className="text-[18px] font-bold leading-none tabular-nums text-content-emphasis">
-              {fmtNumber(total)}
-            </span>
-          )}
-        </div>
+                <span className="w-[58px] shrink-0 text-right text-[12px] tabular-nums text-neutral-400">
+                  {it.count > 0 ? `${fmtDur(it.durationMs / it.count)}/次` : "—"}
+                </span>
+                <span className="w-8 shrink-0 text-right text-[12px] tabular-nums text-neutral-400">
+                  {it.pct}%
+                </span>
+                <span className="w-16 shrink-0 text-right text-[12px] tabular-nums text-neutral-500">
+                  {fmtNumber(it.v)}
+                </span>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
