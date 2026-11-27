@@ -7,45 +7,45 @@ datasource db {
 }
 
 model Profile {
-  id             Int      @id @default(autoincrement())
-  name           String
-  gender         String   @default("")
-  hometown       String   @default("")
-  phone          String   @default("")
-  email          String   @default("")
-  school         String   @default("")
-  college        String   @default("")
-  major          String   @default("")
-  degree         String   @default("")
-  enrollYear     String   @default("")
-  gpa            String   @default("")
-  gpaScale       String   @default("")
-  rank           String   @default("")
-  rankTotal      String   @default("")
-  rankAll        String   @default("")
-  rankAllTotal   String   @default("")
-  cet4           String   @default("")
-  cet6           String   @default("")
-  politicalStatus String  @default("")
-  ethnicity      String   @default("")
-  birthDate      String   @default("")
-  graduationYear String   @default("")
-  ielts          String   @default("")
-  toefl          String   @default("")
-  gre            String   @default("")
-  archiveRegion  String   @default("")
-  archiveUnit    String   @default("")
-  archiveUnitAddress String @default("")
-  archiveUnitZip String   @default("")
-  householdRegion String  @default("")
-  householdAddress String @default("")
-  mailingAddress String   @default("")
-  mailingAddressZip String @default("")
-  family         String   @default("[]")
-  studyWork      String   @default("[]")
-  summary        String   @default("")
-  tags           String   @default("[]")
-  updatedAt      DateTime @updatedAt
+  id                 Int      @id @default(autoincrement())
+  name               String
+  gender             String   @default("")
+  hometown           String   @default("")
+  phone              String   @default("")
+  email              String   @default("")
+  school             String   @default("")
+  college            String   @default("")
+  major              String   @default("")
+  degree             String   @default("")
+  enrollYear         String   @default("")
+  gpa                String   @default("")
+  gpaScale           String   @default("")
+  rank               String   @default("")
+  rankTotal          String   @default("")
+  rankAll            String   @default("")
+  rankAllTotal       String   @default("")
+  cet4               String   @default("")
+  cet6               String   @default("")
+  politicalStatus    String   @default("")
+  ethnicity          String   @default("")
+  birthDate          String   @default("")
+  graduationYear     String   @default("")
+  ielts              String   @default("")
+  toefl              String   @default("")
+  gre                String   @default("")
+  archiveRegion      String   @default("")
+  archiveUnit        String   @default("")
+  archiveUnitAddress String   @default("")
+  archiveUnitZip     String   @default("")
+  householdRegion    String   @default("")
+  householdAddress   String   @default("")
+  mailingAddress     String   @default("")
+  mailingAddressZip  String   @default("")
+  family             String   @default("[]")
+  studyWork          String   @default("[]")
+  summary            String   @default("")
+  tags               String   @default("[]")
+  updatedAt          DateTime @updatedAt
 }
 
 model Education {
@@ -57,25 +57,25 @@ model Education {
 }
 
 model Experience {
-  id          Int     @id @default(autoincrement())
+  id          Int      @id @default(autoincrement())
   type        String
   title       String
-  period      String  @default("")
-  description String  @default("")
-  evidence    String  @default("")
-  sortOrder   Int     @default(0)
+  period      String   @default("")
+  description String   @default("")
+  evidence    String   @default("")
+  sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
 }
 
 model Award {
-  id        Int     @id @default(autoincrement())
-  date      String  @default("")
-  org       String  @default("")
+  id        Int      @id @default(autoincrement())
+  date      String   @default("")
+  org       String   @default("")
   content   String
-  level     String  @default("")
-  grade     String  @default("")
-  evidence  String  @default("")
-  sortOrder Int     @default(0)
+  level     String   @default("")
+  grade     String   @default("")
+  evidence  String   @default("")
+  sortOrder Int      @default(0)
   createdAt DateTime @default(now())
 }
 
@@ -98,36 +98,36 @@ model Material {
 }
 
 model Target {
-  id      Int    @id @default(autoincrement())
-  school  String
+  id        Int           @id @default(autoincrement())
+  school    String
   /// 批次：夏令营 / 预推免 / 九推
-  channel String @default("夏令营")
+  channel   String        @default("夏令营")
   /// 报名系统的网址（学校级，如研招网/报考服务系统）
-  link    String @default("")
-  sortOrder Int    @default(0)
+  link      String        @default("")
+  sortOrder Int           @default(0)
   majors    TargetMajor[]
   files     TargetFile[]
 }
 
 /// 一所学校下的一个报考方向（学院 + 专业），各自有独立材料与附件
 model TargetMajor {
-  id         Int         @id @default(autoincrement())
+  id         Int          @id @default(autoincrement())
   targetId   Int
-  target     Target      @relation(fields: [targetId], references: [id], onDelete: Cascade)
-  college    String      @default("")
-  majorName  String      @default("")
-  majorCode  String      @default("")
-  degreeType String      @default("待确认")
+  target     Target       @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  college    String       @default("")
+  majorName  String       @default("")
+  majorCode  String       @default("")
+  degreeType String       @default("待确认")
   /// 研究方向（学院里具体跟的方向/导师组）
-  direction  String      @default("")
+  direction  String       @default("")
   /// 该专业的招生通知 / 报名通知网址
-  noticeUrl  String      @default("")
+  noticeUrl  String       @default("")
   /// 该方向自己的阶段与关键日期（不同学院截止日、考核日不一样）
-  status     String      @default("意向")
-  applyAt    String      @default("")
-  examAt     String      @default("")
-  resultAt   String      @default("")
-  sortOrder  Int         @default(0)
+  status     String       @default("意向")
+  applyAt    String       @default("")
+  examAt     String       @default("")
+  resultAt   String       @default("")
+  sortOrder  Int          @default(0)
   files      TargetFile[]
 }
 
@@ -153,33 +153,33 @@ model TargetFile {
 /// 套磁导师：school / college 是分组键，页面按「学校 → 学院 → 导师」三级聚合，
 /// 不做独立实体表——录入时常常先有一个邮箱和名字，强制先建学院会打断操作
 model Advisor {
-  id         Int      @id @default(autoincrement())
-  school     String   @default("")
-  college    String   @default("")
+  id         Int       @id @default(autoincrement())
+  school     String    @default("")
+  college    String    @default("")
   name       String
   /// 职称：教授 / 副教授 / 研究员 / 助理教授 / 讲师 / 其他
-  title      String   @default("")
+  title      String    @default("")
   /// 研究方向，自由文本
-  field      String   @default("")
-  email      String   @default("")
+  field      String    @default("")
+  email      String    @default("")
   /// 个人主页 / 课题组页
-  homepage   String   @default("")
+  homepage   String    @default("")
   /// 招生情况：明确招生 / 名额未知 / 名额已满 / 不招生
-  recruiting String   @default("名额未知")
+  recruiting String    @default("名额未知")
   /// 套磁进度：待联系 / 已发信 / 待确认 / 已接受 / 已婉拒
-  stage      String   @default("待联系")
+  stage      String    @default("待联系")
   /// 意向度 0-5 星，0 = 未评
-  rating     Int      @default(0)
+  rating     Int       @default(0)
   /// 最近一次打开对话面板的时间，用于统计未读来信；null = 从未打开过（全部算未读）
   lastReadAt DateTime?
   /// 首次联系 / 最近跟进，YYYY-MM-DD
-  firstAt    String   @default("")
-  lastAt     String   @default("")
-  note       String   @default("")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  firstAt    String    @default("")
+  lastAt     String    @default("")
+  note       String    @default("")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
-  mails AdvisorMail[]
+  mails  AdvisorMail[]
   drafts AdvisorAiDraft[]
 
   @@index([school, college])
@@ -187,44 +187,44 @@ model Advisor {
 
 /// 绑定的收件邮箱（IMAP + 授权码），套磁往来自动同步的数据源
 model MailAccount {
-  id         Int       @id @default(autoincrement())
-  email      String    @unique
+  id         Int           @id @default(autoincrement())
+  email      String        @unique
   imapHost   String
-  imapPort   Int       @default(993)
+  imapPort   Int           @default(993)
   /// SMTP 主机；空 = 发送时按 imapHost 自动推导（qq→smtp.qq.com 等）
-  smtpHost   String    @default("")
-  smtpPort   Int       @default(465)
+  smtpHost   String        @default("")
+  smtpPort   Int           @default(465)
   /// 授权码密文（AES-256-GCM，密钥在 .mail-secret）
   authCode   String
   /// 增量同步水位 JSON：{ folder: { uidValidity, lastUid } }
-  watermark  String    @default("{}")
+  watermark  String        @default("{}")
   lastSyncAt DateTime?
-  createdAt  DateTime  @default(now())
+  createdAt  DateTime      @default(now())
   mails      AdvisorMail[]
 }
 
 /// 套磁往来邮件（按导师聚合为对话流）
 model AdvisorMail {
-  id          Int         @id @default(autoincrement())
+  id           Int          @id @default(autoincrement())
   /// 来源邮箱账号；解绑后置空，历史信件本身保留
-  accountId   Int?
-  account     MailAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  advisorId   Int
-  advisor     Advisor     @relation(fields: [advisorId], references: [id], onDelete: Cascade)
+  accountId    Int?
+  account      MailAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  advisorId    Int
+  advisor      Advisor      @relation(fields: [advisorId], references: [id], onDelete: Cascade)
   /// out = 我发出的，in = 对方发来的
-  direction   String
+  direction    String
   /// RFC Message-ID，去重键
-  messageId   String      @unique
-  inReplyTo   String      @default("")
-  subject     String      @default("")
+  messageId    String       @unique
+  inReplyTo    String       @default("")
+  subject      String       @default("")
   /// 纯文本正文
-  body        String      @default("")
+  body         String       @default("")
   /// 消毒后的原始 HTML 正文（保留对齐/缩进等排版；空串 = 无 HTML，回退 body）
-  html        String      @default("")
+  html         String       @default("")
   /// 附件清单 JSON：[{ name, ext, size, storedPath }]
-  attachments String      @default("[]")
-  sentAt      DateTime
-  createdAt   DateTime    @default(now())
+  attachments  String       @default("[]")
+  sentAt       DateTime
+  createdAt    DateTime     @default(now())
   /// AI 已分析过这封来信的时间（null = 未分析，抽屉「未分析来信」统计口径）
   aiAnalyzedAt DateTime?
 
@@ -249,57 +249,57 @@ model AdvisorAiDraft {
 
 /// AI 文书工作台的产出：按场景生成，多版本留痕，人工编辑后导出
 model StatementDoc {
-  id        Int      @id @default(autoincrement())
+  id             Int               @id @default(autoincrement())
   /// 场景：taocixin / reply / ps / interview / recommend
-  scene     String
-  targetId  Int?
-  advisorId Int?
+  scene          String
+  targetId       Int?
+  advisorId      Int?
   /// 标题（默认按场景 + 目标自动生成，可改）
-  title     String   @default("")
-  content   String   @default("")
+  title          String            @default("")
+  content        String            @default("")
   /// 版本图谱 HEAD；null = 还没有任何 commit
-  headId    Int?
+  headId         Int?
   /// 最近一次「恢复到旧版」的时间：生成路由据此注入「回退后旧意见作废」提示
   lastRestoredAt DateTime?
   /// 生成时注入的事实素材 JSON（经历/荣誉 id、成绩开关、认可白名单），事实锁校验依据
-  facts     String   @default("{}")
+  facts          String            @default("{}")
   /// 对话记录 JSON：[{ role: "user" | "assistant", at, content }]，多轮修改意见的上下文
-  messages  String   @default("[]")
+  messages       String            @default("[]")
   /// 会话附件 JSON：[{key,name,ext,kind,text?,assetPath?,sourceId?,refs,turnAnchor?,cleared?,touchedAt}]，
   /// 跨轮可见的附件存留（引用计数管理，资产在 chat-tmp 临时区）
-  attachments String @default("[]")
+  attachments    String            @default("[]")
   /// 最近一次生成动作：generate / chat / polish / expand / rewrite（历史会话列表展示用）
-  lastAction String   @default("")
+  lastAction     String            @default("")
   /// 存档时间：非空 = 已存档，从活动列表移出但保留
-  archivedAt DateTime?
+  archivedAt     DateTime?
   /// 置顶：会话列表内排在最前
-  pinned     Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  pinned         Boolean           @default(false)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
   /// 版本图谱：每次生成/保存/恢复一个 commit，全文 + 与父版的段落 diff
-  commits   StatementCommit[]
+  commits        StatementCommit[]
 }
 
 model StatementCommit {
-  id        Int      @id @default(autoincrement())
-  docId     Int
-  doc       StatementDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+  id           Int          @id @default(autoincrement())
+  docId        Int
+  doc          StatementDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
   /// 父 commit；null = 初始快照（纯列非外键，图谱按 id 映射走链）
-  parentId  Int?
-  at        DateTime @default(now())
+  parentId     Int?
+  at           DateTime     @default(now())
   /// init / generate / chat / polish / expand / rewrite / save / restore
-  action    String   @default("save")
+  action       String       @default("save")
   /// 全文 HTML（每 commit 存全文，patch 只是预览附件）
-  content   String
+  content      String
   /// 与父版的段落级 diff JSON：[{ type: "add" | "del" | "ctx" | "more", text }]；null = 未算（初始快照）
-  patch     String?
+  patch        String?
   /// 与父版相比的增/删段数
-  additions Int      @default(0)
-  deletions Int      @default(0)
-  words     Int      @default(0)
+  additions    Int          @default(0)
+  deletions    Int          @default(0)
+  words        Int          @default(0)
   /// 产出该版的对话轮次在 messages 数组中的下标；restore/init 为 null
   messageIndex Int?
-  createdAt DateTime @default(now())
+  createdAt    DateTime     @default(now())
 }
 
 /// AI 调用消耗明细：每次模型调用记一条
@@ -366,12 +366,20 @@ model LearnCourse {
   md        String   @default("")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// 主页置顶：仅排序权重，不改动内容与 updatedAt
+  pinned    Boolean  @default(false)
+  /// 主页存档：非 null 即已存档（可恢复）；存档不是删除
+  archivedAt DateTime?
 
-  chapters LearnChapter[]
-  files    LearnFile[]
-  messages LearnChatMessage[]
-  threads  LearnChatThread[]
-  versions LearnCourseVersion[]
+  chapters         LearnChapter[]
+  files            LearnFile[]
+  messages         LearnChatMessage[]
+  threads          LearnChatThread[]
+  versions         LearnCourseVersion[]
+  questions        LearnQuestion[]
+  practiceSessions LearnPracticeSession[]
+  wrongStates      LearnWrongState[]
+  favorites        LearnFavorite[]
 }
 
 /// 章节：严格按 MD 标题提取（## 一级章，###/#### 留在正文里渲染）
@@ -384,79 +392,203 @@ model LearnChapter {
   order    Int         @default(0)
   content  String      @default("")
 
-  messages LearnChatMessage[]
-  threads  LearnChatThread[]
+  messages  LearnChatMessage[]
+  questions LearnQuestion[]
 }
 
 /// 课程 MD 版本链（版本图谱）：一门课一条链，跨对话/编辑共用；AI 改写 / 手动保存 / 恢复都记一版
 model LearnCourseVersion {
-  id        Int         @id @default(autoincrement())
-  courseId  Int
-  course    LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  id          Int         @id @default(autoincrement())
+  courseId    Int
+  course      LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
   /// init(初始种子) | generate(对话改写) | save(手动保存) | restore(恢复到此版)
-  action    String
+  action      String
   /// full=整篇 md（种子/检查点）；patch=与父版的 unified diff（jsdiff hunks JSON）
-  kind      String      @default("full")
+  kind        String      @default("full")
   /// kind=full 时存 md 全文，kind=patch 时存增量 JSON
-  content   String
+  content     String
   /// 链上父版本（顺序追加，恢复也顺延不开真实分支存储；分支语义由图谱按 action 推导）
-  parentId  Int?
+  parentId    Int?
   /// generate 版关联的助手消息 id（悬停卡里取该轮用户指令）
-  messageId Int?
+  messageId   Int?
   /// generate/restore 版的章标注（行上展示改的是哪章）
   chapterHint String?
   /// 该版 md 引用的插图名（小写 JSON 数组）：保存清理的 GC 依据，被历史引用的图不删盘
-  figureNames String    @default("[]")
-  words     Int         @default(0)
-  additions Int         @default(0)
-  deletions Int         @default(0)
-  createdAt DateTime    @default(now())
+  figureNames String      @default("[]")
+  words       Int         @default(0)
+  additions   Int         @default(0)
+  deletions   Int         @default(0)
+  createdAt   DateTime    @default(now())
 
   @@index([courseId, id])
 }
 
-/// 章节辅助对话线程：一章可有多条对话（历史对话），消息挂线程
+/// 课程对话线程：独立于章节，消息按轮记录资料上下文章节
 model LearnChatThread {
-  id        Int          @id @default(autoincrement())
-  courseId  Int
-  course    LearnCourse  @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  chapterId Int
-  chapter   LearnChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  id          Int          @id @default(autoincrement())
+  courseId    Int
+  course      LearnCourse  @relation(fields: [courseId], references: [id], onDelete: Cascade)
   /// 首条用户消息截断自动生成；未发言时为「新对话」
-  title     String       @default("新对话")
+  title       String       @default("新对话")
   /// 会话附件 JSON（与 StatementDoc.attachments 同形状）：本线程跨轮可见的附件存留
-  attachments String    @default("[]")
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  attachments String       @default("[]")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
-  messages  LearnChatMessage[]
+  messages LearnChatMessage[]
 }
 
-/// 章节辅助对话记录（挂在线程下；threadId 为空 = 历史存量，已回填）
+/// 课程对话记录：threadId 为空 = 历史存量；contextChapterId 只记录本轮资料上下文，不决定会话归属
 model LearnChatMessage {
-  id        Int              @id @default(autoincrement())
-  courseId  Int
-  course    LearnCourse      @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  chapterId Int
-  chapter   LearnChapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  threadId  Int?
-  thread    LearnChatThread? @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  role      String
-  content   String           @default("")
-  /// agent 对话扩展载荷：exec（执行记录）/ thoughtSegs（思考分段）/ prevChapterContent（编辑重发回退用的旧章节快照）
-  meta      Json?
-  createdAt DateTime         @default(now())
+  id                Int              @id @default(autoincrement())
+  courseId          Int
+  course            LearnCourse      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  contextChapterId  Int?
+  contextChapter    LearnChapter?    @relation(fields: [contextChapterId], references: [id], onDelete: SetNull)
+  threadId          Int?
+  thread            LearnChatThread? @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role              String
+  content           String           @default("")
+  /// agent 对话扩展载荷：exec（执行记录）/ thoughtSegs（思考分段）/ docEdit（编辑重发回退用的旧章节快照）
+  meta              Json?
+  createdAt         DateTime         @default(now())
+
+  @@index([threadId, id])
+  @@index([contextChapterId, id])
 }
 
 /// 课件与插图：kind = courseware(原始课件) | figure(复习 MD 引用的插图)
 model LearnFile {
-  id         Int         @id @default(autoincrement())
+  id          Int         @id @default(autoincrement())
+  courseId    Int
+  course      LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  name        String
+  ext         String      @default("")
+  size        Int         @default(0)
+  storedPath  String      @default("")
+  kind        String      @default("courseware")
+  /**
+   * 课件专属：来源映射 {sections:[{chapter,sections[]}]，figures:[被引用插图名]}；插图行与旧课件为 null
+   */
+  meta        Json?
+  /// 最近一次生成成功的提交时间（失败 / 主动停止不写；历史无值保持 null，不回填）
+  generatedAt DateTime?
+  createdAt   DateTime    @default(now())
+}
+
+/// 跨浏览器持久化的前端偏好键值对（localStorage 做同步缓存，写入 write-through 到这里）
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+/// 题集题目：AI 生成 / 导入 / 手动；来源以 sourceQuote 快照为准，chapterId 只做当前归属
+model LearnQuestion {
+  id        Int           @id @default(autoincrement())
+  courseId  Int
+  course    LearnCourse   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  chapterId Int?
+  chapter   LearnChapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+
+  sourceVersionId    Int?
+  sourceChapterTitle String @default("")
+  sourceQuote        String @default("")
+
+  /// single | multiple | judge | fill
+  type        String
+  stem        String
+  /// [{ key, text }]；判断题为空
+  options     Json?
+  /// single/multiple: string[]（key）；judge: boolean；fill: string[]（可接受答案）
+  answer      Json
+  explanation String @default("")
+  /// 1 易 / 2 中 / 3 难
+  difficulty  Int    @default(2)
+  /// 知识点标签 1~3 个
+  tags        Json?
+
+  /// ai | import | manual
+  source         String  @default("ai")
+  sourceRunId    String?
+  sourceThreadId Int?
+  fingerprint    String
+  /// active | stale | archived | disputed
+  status         String  @default("active")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attempts   LearnAttempt[]
+  wrongState LearnWrongState?
+  favorites  LearnFavorite[]
+
+  @@unique([courseId, fingerprint])
+  @@index([courseId, chapterId, status])
+  @@index([sourceRunId])
+}
+
+/// 一次练习：开始时冻结题序，答完或手动结束
+model LearnPracticeSession {
+  id          Int         @id @default(autoincrement())
+  courseId    Int
+  course      LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  /// random | chapter | wrong | fav | single
+  mode        String
+  filter      Json?
+  questionIds Json
+  total       Int         @default(0)
+  correct     Int         @default(0)
+  startedAt   DateTime    @default(now())
+  finishedAt  DateTime?
+
+  attempts LearnAttempt[]
+
+  @@index([courseId, startedAt])
+}
+
+/// 作答流水：唯一事实源，错题状态与统计都从这里重算
+model LearnAttempt {
+  id         Int                   @id @default(autoincrement())
+  sessionId  Int?
+  session    LearnPracticeSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  questionId Int
+  question   LearnQuestion         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answer     Json
+  correct    Boolean
+  durationMs Int                   @default(0)
+  createdAt  DateTime              @default(now())
+
+  @@unique([sessionId, questionId])
+  @@index([questionId, createdAt])
+}
+
+/// 错题状态缓存：答错 active，连续答对 2 次 mastered，手动移出 ignored
+model LearnWrongState {
+  questionId    Int           @id
+  question      LearnQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  courseId      Int
+  course        LearnCourse   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  wrongCount    Int           @default(0)
+  correctStreak Int           @default(0)
+  lastWrongAt   DateTime?
+  lastCorrectAt DateTime?
+  /// active | mastered | ignored
+  status        String        @default("active")
+  updatedAt     DateTime      @updatedAt
+
+  @@index([courseId, status, lastWrongAt])
+}
+
+/// 收藏：独立标记，与错题状态无关
+model LearnFavorite {
+  id         Int           @id @default(autoincrement())
   courseId   Int
-  course     LearnCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  name       String
-  ext        String      @default("")
-  size       Int         @default(0)
-  storedPath String      @default("")
-  kind       String      @default("courseware")
-  createdAt  DateTime    @default(now())
+  course     LearnCourse   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questionId Int
+  question   LearnQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  createdAt  DateTime      @default(now())
+
+  @@unique([questionId])
+  @@index([courseId, createdAt])
 }
