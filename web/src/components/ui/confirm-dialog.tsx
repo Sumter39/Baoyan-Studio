@@ -4,7 +4,7 @@ import { Loader2, Send, Trash2 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/** 操作确认弹窗：遮罩 + 居中卡片，Esc 或点遮罩取消。tone=neutral 用于发送等中性确认 */
+/** 操作确认弹窗：遮罩 + 居中卡片，Esc 或点遮罩取消。tone=neutral 用于发送等中性确认；嵌在固定画布里时传 position="absolute" 只盖住父级。 */
 export function ConfirmDialog({
   open,
   title,
@@ -13,9 +13,12 @@ export function ConfirmDialog({
   confirmText = "确认删除",
   busy = false,
   tone = "danger",
+  position = "fixed",
   icon,
   confirmIcon,
+  confirmTone,
   secondaryText,
+  secondaryIcon,
   secondaryTone = "neutral",
   onCancel,
   onSecondary,
@@ -28,12 +31,17 @@ export function ConfirmDialog({
   confirmText?: string;
   busy?: boolean;
   tone?: "danger" | "neutral";
+  /** fixed=盖整个视口（默认）；absolute=只盖最近的定位父级，用于演示画布 */
+  position?: "fixed" | "absolute";
   /** 覆盖头部图标（默认随 tone：danger=垃圾桶 / neutral=发送） */
   icon?: ReactNode;
   /** 覆盖确认键图标 */
   confirmIcon?: ReactNode;
+  /** 单独指定确认键色调，不改变头部图标语气 */
+  confirmTone?: "danger" | "neutral";
   /** 取消与确认之间的第三个动作（如「不保存」） */
   secondaryText?: string;
+  secondaryIcon?: ReactNode;
   /** 第三动作的色调：danger=红（丢弃类危险操作） */
   secondaryTone?: "neutral" | "danger";
   onCancel: () => void;
@@ -50,10 +58,14 @@ export function ConfirmDialog({
   }, [open, onCancel]);
 
   if (!open) return null;
+  const primaryTone = confirmTone ?? tone;
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-6"
+      className={cn(
+        position,
+        "inset-0 z-[60] flex items-center justify-center p-6",
+      )}
       onClick={onCancel}
       style={{ animation: "fade-in 150ms ease-out" }}
     >
@@ -93,12 +105,13 @@ export function ConfirmDialog({
               type="button"
               onClick={onSecondary}
               className={cn(
-                "h-8 rounded-lg border px-3 text-[12.5px] transition-colors",
+                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] transition-colors",
                 secondaryTone === "danger"
                   ? "border-red-200 text-red-600 hover:bg-red-50"
                   : "border-border-subtle text-neutral-600 hover:bg-neutral-50",
               )}
             >
+              {secondaryIcon}
               {secondaryText}
             </button>
           ) : null}
@@ -108,13 +121,13 @@ export function ConfirmDialog({
             disabled={busy}
             className={cn(
               "flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-medium text-white transition-colors disabled:opacity-60",
-              tone === "danger" ? "bg-red-600 hover:bg-red-700" : "bg-neutral-900 hover:bg-neutral-800",
+              primaryTone === "danger" ? "bg-red-600 hover:bg-red-700" : "bg-neutral-900 hover:bg-neutral-800",
             )}
           >
             {busy ? (
               <Loader2 size={13} className="animate-spin" />
             ) : (
-              (confirmIcon ?? (tone === "danger" ? <Trash2 size={13} /> : <Send size={12} />))
+              (confirmIcon ?? (primaryTone === "danger" ? <Trash2 size={13} /> : <Send size={12} />))
             )}
             {confirmText}
           </button>
