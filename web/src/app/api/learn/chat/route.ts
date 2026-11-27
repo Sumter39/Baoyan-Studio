@@ -1,10 +1,9 @@
 import type { ModelMessage } from "ai";
 import { NextResponse } from "next/server";
-import { tool } from "ai";
-import { z } from "zod";
 
 import { modelForFeature } from "@/lib/ai";
 import { agentRunConflict, runAgentStream } from "@/lib/ai/agent/stream";
+import { COURSE_CHAT_ATTACHMENT_RULES, renderAiPrompt } from "@/lib/ai/prompts";
 import { extractText, isImageExt, readStoredFile, toImagePart, EXTRACT_MAX_CHARS } from "@/lib/ai/extract";
 import {
   buildAttachmentRoster,
@@ -28,6 +27,8 @@ import { matchChapters } from "@/features/courses/chapter-sync";
 import { parseChapters, replaceChapterBlockAt } from "@/features/courses/md";
 import { recordCourseVersion } from "@/features/courses/versions";
 import { mdDiffCounts, mdWords } from "@/features/courses/md-diff";
+import { generateQuizForChapter } from "@/features/courses/quiz/server/generate";
+import { createTool } from "@/lib/ai/tools";
 import { prisma } from "@/lib/prisma";
 
 export const maxDuration = 120;
@@ -36,17 +37,8 @@ export const maxDuration = 120;
 const HISTORY_MAX = 12;
 const HISTORY_MSG_MAX = 6_000;
 
-/** 附件使用规则（静态，进 system 不破前缀缓存）：清单与正文每轮会变，按缓存铁律只放请求末尾 */
-const ATTACHMENT_RULES = [
-  "",
-  "会话附件规则：",
-  "- 本会话可用课件以请求末尾的清单为准；涉及课件内容前必须先调用 read_attachment 获取正文，不得凭文件名猜测或杜撰内容。",
-  "- 图片不通过工具获取：清单里标「已随消息提供」的图片已经作为图片随历史消息给出，直接看图即可。",
-  "- 清单里标「已清除」或「文件已过期」的附件当前不在会话中，需要时请用户重新提供，不要编造其内容。",
-].join("\n");
-
-/** 章节辅助对话（agent 运行）：思考流 + ask_user 澄清 + write_chapter 直改章节（artifact 帧）。
- *  消息挂对话线程（LearnChatThread，一章可多条）；AI 改章节 = 同事务更新 LearnCourse.md
+/** 独立课程对话（agent 运行）：思考流 + ask_user 澄清 + write_chapter 直改本轮上下文章节（artifact 帧）。
+ *  线程只属课程，消息按轮存 contextChapterId；AI 改章节 = 同事务更新 LearnCourse.md
  *  （replaceChapterBlockAt 做块级手术）与 LearnChapter.content，并记课程版本；
  *  改动前后文进助手消息 meta.docEdit（对话区产出卡的数据源，也是编辑重发回退的依据）。
  *  课件/图片存会话附件（thread.attachments，跨轮可见）：正文模型用 read_attachment 按需取，
@@ -84,27 +76,53 @@ export async function POST(request: Request) {
   const mf = await modelForFeature("course-chat");
   if (!mf) {
     return NextResponse.json(
-      { ok: false, error: "课程问答还没有分配模型，请到 AI 中心「模型指派」设置" },
+      { ok: false, error: "课程助教还没有分配模型，请到 AI 中心「模型指派」设置" },
       { status: 400 },
     );
   }
 
   const runId = `course:${chapterId}`;
-  const snapshotKey = `learn-run-chapter-${chapterId}`;
+  /** 本轮出题标记：同一章节多轮对话共用 runId，题目按这个随机 token 归属本轮 */
+  const quizRunToken = `quiz-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const resume = (body?.resume ?? null) as { runKey?: string; answer?: string } | null;
   const threadId = Number(body?.threadId);
-
-  // 续跑轮的挂起快照里存有 chapterId 冗余校验对象外的上下文；这里只按 key 取（骨架重建对话）
-  if (resume?.runKey && resume.runKey !== snapshotKey) {
-    return NextResponse.json({ ok: false, error: "续跑 key 与章节不符" }, { status: 400 });
+  const hasThreadId = Number.isInteger(threadId) && threadId > 0;
+  if (!resume?.runKey && !(body?.message ?? "").trim() && !body?.attachments?.length && !body?.images?.length) {
+    return NextResponse.json({ ok: false, error: "参数缺失" }, { status: 400 });
   }
 
-  const threadRow =
-    Number.isInteger(threadId) && threadId > 0
-      ? await prisma.learnChatThread.findFirst({ where: { id: threadId, chapterId } })
-      : null;
-  if (!threadRow) {
+  if (resume?.runKey && !hasThreadId) {
+    return NextResponse.json({ ok: false, error: "续跑缺少对话线程" }, { status: 400 });
+  }
+  // 同章写入仍串行；线程本身独立，可在不同章节间延续
+  const conflict = agentRunConflict(runId);
+  if (conflict) return conflict;
+  let threadRow = hasThreadId
+    ? await prisma.learnChatThread.findFirst({ where: { id: threadId, courseId: chapter.courseId } })
+    : null;
+  if (hasThreadId && !threadRow) {
     return NextResponse.json({ ok: false, error: "对话线程不存在" }, { status: 400 });
+  }
+  if (!threadRow) {
+    threadRow = await prisma.learnChatThread.create({
+      data: { courseId: chapter.courseId, title: "新对话" },
+    });
+  }
+  const snapshotKey = `learn-run-thread:${threadRow.id}`;
+
+  // 续跑轮的挂起快照按线程隔离，章节上下文必须与本轮一致
+  if (resume?.runKey && resume.runKey !== snapshotKey) {
+    return NextResponse.json({ ok: false, error: "续跑 key 与线程不符" }, { status: 400 });
+  }
+  if (resume?.runKey) {
+    const lastUser = await prisma.learnChatMessage.findFirst({
+      where: { threadId: threadRow.id, role: "user" },
+      orderBy: { id: "desc" },
+      select: { contextChapterId: true },
+    });
+    if (lastUser?.contextChapterId !== chapterId) {
+      return NextResponse.json({ ok: false, error: "续跑章节与对话上下文不符" }, { status: 400 });
+    }
   }
 
   /** 会话附件终值随 start 帧下发（发起窗口同步附件栏与移除提示）；续跑轮只同步不清点 */
@@ -187,10 +205,6 @@ export async function POST(request: Request) {
       ...(a.size != null ? { size: a.size } : {}),
     }));
 
-    // 并发防护：同章已有运行中的生成一律拒绝
-    const conflict = agentRunConflict(runId);
-    if (conflict) return conflict;
-
     // 指令先落库（连接断开/挂起后刷新，指令必须已在库里；aKeys 进 meta 供编辑重发）；
     // 「新对话」首条发言自动取为线程标题（update 顺带刷新 updatedAt 供历史列表排序）
     const effectiveInstruction = instruction || "（用户本轮只发送了图片，请根据图片回应）";
@@ -198,7 +212,7 @@ export async function POST(request: Request) {
     const userRow = await prisma.learnChatMessage.create({
       data: {
         courseId: chapter.courseId,
-        chapterId,
+        contextChapterId: chapterId,
         threadId: threadRow.id,
         role: "user",
         content: effectiveInstruction,
@@ -292,19 +306,14 @@ export async function POST(request: Request) {
       content: tailImageParts.length ? [{ type: "text", text: userText }, ...tailImageParts] : userText,
     });
   } else {
-    const conflict = agentRunConflict(runId);
-    if (conflict) return conflict;
     docEntries = parseAttachments(threadRow.attachments).filter((e) => e.kind === "doc");
     sessionAttachments = { list: toView(parseAttachments(threadRow.attachments)), notices: [] };
   }
 
-  const system = [
-    `你是《${chapter.course.name}》这门课的课程助教，正在辅助学习者复习章节「${chapter.title}」。`,
-    "回答以本章资料为主要依据；资料没覆盖但回答必需的常识可以补充，开头注明「资料外」。公式一律用 LaTeX（行内 $...$，独立公式 $$...$$）。",
-    "回答简短直接、分点给结论，不写客套话，不复述资料原文。",
-    "输出分工：说明、讲解、提问一律用对话文本；需要修改章节正文时调用 write_chapter 工具（content 传该章完整新版 Markdown 正文，不含 ## 标题行，每次全量覆盖），不要在对话里贴出正文全文。",
-    "意图不清、无法动笔或继续时调用 ask_user 澄清（一次 1~3 题），不要猜测。",
-  ].join("\n") + (docEntries.length ? ATTACHMENT_RULES : "");
+  const system = renderAiPrompt("course-chat-system", {
+    courseName: chapter.course.name,
+    chapterTitle: chapter.title,
+  }) + (docEntries.length ? COURSE_CHAT_ATTACHMENT_RULES : "");
 
   return runAgentStream({
     feature: "course-chat",
@@ -312,7 +321,24 @@ export async function POST(request: Request) {
     usageMeta: { chapterId, threadId: threadRow.id },
     system,
     messages: startMessages,
-    tools: docEntries.length ? { read_attachment: buildReadAttachmentTool(docEntries) } : undefined,
+    tools: {
+      ...(docEntries.length ? {
+        read_attachment: createTool("read_attachment", {
+          attachment: { entries: docEntries, source: "courseware", readStored: readStoredFile, extractText, maxChars: EXTRACT_MAX_CHARS },
+        }),
+      } : {}),
+      generate_quiz_questions: createTool("generate_quiz_questions", {
+        quiz: {
+          generate: (input) => generateQuizForChapter({
+            courseId: chapter.courseId,
+            chapterId,
+            ...input,
+            sourceRunId: quizRunToken,
+            sourceThreadId: threadRow.id,
+          }),
+        },
+      }),
+    },
     sessionAttachments,
     artifact: {
       name: "write_chapter",
@@ -325,6 +351,7 @@ export async function POST(request: Request) {
     runId,
     label: chapter.title,
     sessionId: chapterId,
+    threadId: threadRow.id,
     pendingUser: resume?.runKey ? null : { content: pendingContent, at: new Date().toISOString(), threadId: threadRow.id },
     resume: resume?.runKey ? { runKey: resume.runKey, answer: resume.answer } : null,
     finalize: async ({ stopped, segs, text, exec, artifact }) => {
@@ -345,10 +372,14 @@ export async function POST(request: Request) {
         newMd = replaceChapterBlockAt(courseMd, blockIdx, artifact);
         mdStats = { ...mdDiffCounts(courseMd, newMd), words: mdWords(newMd) };
       }
+      const quizRows = await prisma.learnQuestion.findMany({ where: { sourceRunId: quizRunToken }, select: { id: true } });
+      const quizAdded = quizRows.length
+        ? { count: quizRows.length, questionIds: quizRows.map((row) => row.id), chapterId }
+        : null;
       const assistant = await prisma.learnChatMessage.create({
         data: {
           courseId: chapter.courseId,
-          chapterId,
+          contextChapterId: chapterId,
           threadId: threadRow.id,
           role: "assistant",
           content: text.trim(),
@@ -356,6 +387,7 @@ export async function POST(request: Request) {
             ...(exec.length ? { exec } : {}),
             ...(segs.length ? { thoughtSegs: segs } : {}),
             ...(changed && artifact !== null ? { docEdit: { prev: chapter.content, next: artifact, ...mdStats } } : {}),
+            ...(quizAdded ? { quizAdded } : {}),
           },
         },
       });
@@ -381,6 +413,7 @@ export async function POST(request: Request) {
                     ...(exec.length ? { exec } : {}),
                     ...(segs.length ? { thoughtSegs: segs } : {}),
                     docEdit: { prev: chapter.content, next: artifact, ...mdStats, versionId: v.id },
+                    ...(quizAdded ? { quizAdded } : {}),
                   },
                 },
               });
@@ -390,7 +423,7 @@ export async function POST(request: Request) {
       }
       if (stopped) {
         await prisma.learnChatMessage.create({
-          data: { courseId: chapter.courseId, chapterId, threadId: threadRow.id, role: "system", content: "对话已中止" },
+          data: { courseId: chapter.courseId, contextChapterId: chapterId, threadId: threadRow.id, role: "system", content: "对话已中止" },
         });
       }
       return {};
@@ -417,98 +450,36 @@ async function imagePartFromLibrary(
   return toImagePart(file.buf, file.ext || ext);
 }
 
-/** 动态 read_attachment 工具（execute 闭包持有本线程的课件条目）：批量按名取正文；
- *  未命中返回现存清单；图片名明确答「不走工具」；无正文的库内件按 id 读盘兜底重提 */
-function buildReadAttachmentTool(docEntries: SessionAttachment[]) {
-  return tool({
-    description:
-      "获取本会话课件/附件的正文内容（文档类）。names 传附件名（清单里的名字），一次可传多个（批量返回）。图片不走本工具——清单里标「已随消息提供」的图片已随历史消息给出。",
-    inputSchema: z.object({
-      names: z.array(z.string().min(1)).min(1).max(8).describe("要获取正文的附件名（1~8 个，可批量）"),
-    }),
-    execute: async ({ names }) => {
-      const blocks: string[] = [];
-      const misses: string[] = [];
-      for (const raw of names.slice(0, 8)) {
-        const name = raw.trim().slice(0, 120);
-        if (!name) continue;
-        const matches = docEntries.filter((e) => e.name === name && !e.cleared);
-        if (matches.some((e) => e.kind === "image")) {
-          blocks.push(`<附件 name="${name}">（图片不走工具：已随消息提供，直接看历史消息里的图）</附件>`);
-          continue;
-        }
-        if (!matches.length) {
-          misses.push(name);
-          continue;
-        }
-        for (const e of matches) {
-          let text = e.text ?? "";
-          if (!text && e.sourceId != null) {
-            const file = await readStoredFile("courseware", e.sourceId).catch(() => null);
-            if (file) {
-              try {
-                text = (await extractText(file.buf, file.ext)).text;
-              } catch {
-                text = "";
-              }
-            }
-          }
-          const label = matches.length > 1 ? `${name}（${e.key}）` : name;
-          blocks.push(
-            text
-              ? `<附件 name="${label}">\n${text.slice(0, EXTRACT_MAX_CHARS)}\n</附件>`
-              : `<附件 name="${label}">（本附件没有可用正文：提取不到文字且原件不在库内）</附件>`,
-          );
-        }
-      }
-      const liveDocs = docEntries.filter((e) => e.kind === "doc" && !e.cleared);
-      const missNote = misses.length
-        ? `\n\n以下附件未找到：${misses.join("、")}。${liveDocs.length ? `现存可用附件：${liveDocs.map((e) => e.name).join("、")}` : "会话里目前没有文档附件（可能已被清除或过期）。"}请核对名称后重试，不要杜撰内容。`
-        : "";
-      return (blocks.length ? blocks.join("\n\n") : "（没有取到任何附件正文）") + missNote;
-    },
-  });
-}
 
-/** 章节消息读取（流式收尾后前端刷新用）：含 meta 展开成 agent ChatMsg 形状；
- *  用户消息的会话图片标识（meta.aKeys）交叉引用附件条目展开成 asset URL（清空的省略），
- *  并随线程返回会话附件栏数据。?threadId= 精确到线程；只给 ?chapterId= 时回落到该章最近活跃的线程。 */
+/** 独立线程消息读取：按 threadId 返回完整历史、每轮上下文章节与会话附件。 */
 export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const chapterId = Number(url.searchParams.get("chapterId") ?? 0) || 0;
-  const threadId = Number(url.searchParams.get("threadId") ?? 0) || 0;
-  if (!Number.isInteger(chapterId) || !chapterId) {
+  const threadId = Number(new URL(request.url).searchParams.get("threadId") ?? 0) || 0;
+  if (!Number.isInteger(threadId) || !threadId) {
     return NextResponse.json({ ok: false, error: "参数缺失" }, { status: 400 });
   }
-  let where: { threadId: number } | { chapterId: number };
-  let activeThreadId: number | null = threadId || null;
-  if (threadId) {
-    where = { threadId };
-  } else {
-    const latest = await prisma.learnChatThread.findFirst({
-      where: { chapterId },
-      orderBy: { updatedAt: "desc" },
-      select: { id: true },
-    });
-    activeThreadId = latest?.id ?? null;
-    where = latest ? { threadId: latest.id } : { chapterId };
-  }
+  const threadRow = await prisma.learnChatThread.findUnique({
+    where: { id: threadId },
+    select: { attachments: true },
+  });
+  if (!threadRow) return NextResponse.json({ ok: false, error: "对话线程不存在" }, { status: 404 });
   const rows = await prisma.learnChatMessage.findMany({
-    where,
+    where: { threadId },
     orderBy: { id: "asc" },
   });
-  // 章节终值（DB 是唯一事实源）：停止轮只写入了部分流内容时，客户端按它回显，不采用注册表里的残篇
-  const chapterRow = await prisma.learnChapter.findUnique({
-    where: { id: chapterId },
-    select: { content: true },
-  });
-  const threadRow = activeThreadId
-    ? await prisma.learnChatThread.findUnique({ where: { id: activeThreadId }, select: { attachments: true } })
+  const contextChapterId = [...rows].reverse().find((row) => row.contextChapterId != null)?.contextChapterId ?? null;
+  const chapterRow = contextChapterId != null
+    ? await prisma.learnChapter.findUnique({ where: { id: contextChapterId }, select: { content: true } })
     : null;
-  const entries = parseAttachments(threadRow?.attachments);
+  const entries = parseAttachments(threadRow.attachments);
   const entryByKey = new Map(entries.map((e) => [e.key, e]));
   const messages = rows.map((m) => {
-    const meta = (m.meta ?? null) as { exec?: unknown; thoughtSegs?: unknown; docEdit?: unknown; aKeys?: { key: string; name?: string; ext?: string; image?: boolean; assetPath?: string; id?: number; size?: number }[] } | null;
+    const meta = (m.meta ?? null) as {
+      exec?: unknown;
+      thoughtSegs?: unknown;
+      docEdit?: unknown;
+      quizAdded?: unknown;
+      aKeys?: { key: string; name?: string; ext?: string; image?: boolean; assetPath?: string; id?: number; size?: number }[];
+    } | null;
     // 历史气泡显图：本轮引用的图片条目仍存活才展开（清空的省略）
     const imgs = (meta?.aKeys ?? [])
       .filter((k) => k.image && !entryByKey.get(k.key)?.cleared)
@@ -519,9 +490,11 @@ export async function GET(request: Request) {
       role: m.role,
       content: m.content,
       at: m.createdAt.toISOString(),
+      contextChapterId: m.contextChapterId,
       ...(meta?.exec ? { exec: meta.exec } : {}),
       ...(meta?.thoughtSegs ? { thoughtSegs: meta.thoughtSegs } : {}),
       ...(meta?.docEdit ? { docEdit: meta.docEdit } : {}),
+      ...(meta?.quizAdded ? { quizAdded: meta.quizAdded } : {}),
       ...(meta?.aKeys ? { aKeys: meta.aKeys } : {}),
       ...(imgs.length ? { images: imgs } : {}),
     };
@@ -530,6 +503,7 @@ export async function GET(request: Request) {
     {
       ok: true,
       messages,
+      contextChapterId,
       chapterContent: chapterRow?.content ?? null,
       attachments: toView(entries),
     },
@@ -537,58 +511,55 @@ export async function GET(request: Request) {
   );
 }
 
-/** 编辑重发回退：删除 fromId 起的该轮消息（传 threadId 则只在该线程内删）；
- *  轮内 AI 改过章节则先写回旧章节内容（meta.docEdit.prev），回退同样记一版（restore）。
- *  附件存留不在这里动：客户端重发时带 prevKeys（被剔除轮的 aKeys），服务端按差集 refs--。 */
+/** 编辑重发回退：按线程删除 fromId 起的消息，并逐章回退该轮写过的正文。 */
 export async function DELETE(request: Request) {
   const url = new URL(request.url);
-  const chapterId = Number(url.searchParams.get("chapterId") ?? 0) || 0;
   const fromId = Number(url.searchParams.get("fromId") ?? 0) || 0;
   const threadId = Number(url.searchParams.get("threadId") ?? 0) || 0;
-  if (!Number.isInteger(chapterId) || !chapterId || !fromId) {
+  if (!Number.isInteger(threadId) || !threadId || !fromId) {
     return NextResponse.json({ ok: false, error: "参数缺失" }, { status: 400 });
   }
-  const chapter = await prisma.learnChapter.findUnique({
-    where: { id: chapterId },
-    include: { course: { select: { id: true, md: true } } },
-  });
-  if (!chapter) return NextResponse.json({ ok: false, error: "章节不存在" }, { status: 404 });
-
+  const thread = await prisma.learnChatThread.findUnique({ where: { id: threadId }, select: { courseId: true } });
+  if (!thread) return NextResponse.json({ ok: false, error: "对话线程不存在" }, { status: 404 });
   const removed = await prisma.learnChatMessage.findMany({
-    where: { chapterId, ...(threadId ? { threadId } : {}), id: { gte: fromId } },
+    where: { threadId, id: { gte: fromId } },
     orderBy: { id: "asc" },
   });
-  // 该轮 AI 改过章节：取最后一份旧章节快照做回退（MD 手术 + 章节行），与 write_chapter 落库同一套规则
-  let rollback: { prev: string } | null = null;
-  for (const m of removed) {
-    const meta = (m.meta ?? null) as { docEdit?: { prev?: unknown } } | null;
-    if (typeof meta?.docEdit?.prev === "string") rollback = { prev: meta.docEdit.prev };
+  const rollbackByChapter = new Map<number, string>();
+  for (const message of removed) {
+    const meta = (message.meta ?? null) as { docEdit?: { prev?: unknown } } | null;
+    if (message.contextChapterId != null && typeof meta?.docEdit?.prev === "string") {
+      rollbackByChapter.set(message.contextChapterId, meta.docEdit.prev);
+    }
   }
-  let chapterContent: string | null = null;
+  const chapterContents: Record<number, string> = {};
   await prisma.$transaction(async (tx) => {
-    if (rollback) {
+    for (const [chapterId, prev] of rollbackByChapter) {
+      const chapter = await tx.learnChapter.findUnique({
+        where: { id: chapterId },
+        include: { course: { select: { md: true } } },
+      });
+      if (!chapter || chapter.courseId !== thread.courseId) continue;
       const rows = await tx.learnChapter.findMany({
-        where: { courseId: chapter.courseId },
+        where: { courseId: thread.courseId },
         orderBy: { order: "asc" },
         select: { id: true, title: true },
       });
       const diff = matchChapters(rows, parseChapters(chapter.course.md).map((c) => c.title));
       const blockIdx = diff.oldIdByNewIndex.findIndex((id) => id === chapterId);
-      const newMd = replaceChapterBlockAt(chapter.course.md, blockIdx, rollback.prev);
-      await tx.learnCourse.update({ where: { id: chapter.courseId }, data: { md: newMd } });
-      await tx.learnChapter.update({ where: { id: chapterId }, data: { content: rollback.prev } });
+      const newMd = replaceChapterBlockAt(chapter.course.md, blockIdx, prev);
+      await tx.learnCourse.update({ where: { id: thread.courseId }, data: { md: newMd } });
+      await tx.learnChapter.update({ where: { id: chapterId }, data: { content: prev } });
       await recordCourseVersion(tx, {
-        courseId: chapter.courseId,
+        courseId: thread.courseId,
         prevMd: chapter.course.md,
         nextMd: newMd,
         action: "restore",
         chapterHint: chapter.title,
       });
-      chapterContent = rollback.prev;
+      chapterContents[chapterId] = prev;
     }
-    await tx.learnChatMessage.deleteMany({
-      where: { chapterId, ...(threadId ? { threadId } : {}), id: { gte: fromId } },
-    });
+    await tx.learnChatMessage.deleteMany({ where: { threadId, id: { gte: fromId } } });
   });
-  return NextResponse.json({ ok: true, rolledBack: !!rollback, chapterContent });
+  return NextResponse.json({ ok: true, rolledBack: rollbackByChapter.size > 0, chapterContents });
 }

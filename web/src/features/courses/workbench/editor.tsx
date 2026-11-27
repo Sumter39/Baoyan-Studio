@@ -1,12 +1,14 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { ImagePlus, Loader2, Save, Sigma, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { removeSessionMemory, writeSessionMemory } from "@/hooks/use-scroll-memory";
 import { toast } from "@/lib/toast";
 import { Popover } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { parseDraft, type DraftDoc } from "@/features/courses/md";
+import { figureMarkdown, parseDraft, type DraftDoc } from "@/features/courses/md";
 import { type FigureMap } from "@/features/courses/md-view";
 import { type SourceEditorApi } from "@/features/courses/workbench/codemirror";
 import { FormulaPanel } from "@/features/courses/workbench/insert-panels";
@@ -17,7 +19,9 @@ const MarkdownSourceEditor = dynamic(
   () => import("@/features/courses/workbench/codemirror").then((m) => m.MarkdownSourceEditor),
   {
     ssr: false,
-    loading: () => <div className="flex h-full items-center justify-center text-[12px] text-neutral-400">编辑器加载中…</div>,
+    loading: () => (
+      <div className="flex h-full items-center justify-center text-[12px] text-neutral-400">编辑器加载中…</div>
+    ),
   },
 );
 
@@ -35,6 +39,7 @@ export type DocEditorApi = {
   save: () => Promise<DocSaveResult | null>;
   getValue: () => string;
   getVisibleLine: () => number;
+  discardMemory: () => void;
 };
 
 const iconBtn =
@@ -64,6 +69,7 @@ export function DocEditor({
   mode,
   active,
   scrollTarget,
+  memoryKey,
   apiRef,
   onDirtyChange,
   onOutline,
@@ -83,6 +89,7 @@ export function DocEditor({
   mode: "edit" | "preview";
   active: boolean;
   scrollTarget: DocScrollTarget | null;
+  memoryKey?: string;
   apiRef: MutableRefObject<DocEditorApi | null>;
   onDirtyChange: (dirty: boolean) => void;
   onOutline: (draft: DraftDoc) => void;
@@ -95,6 +102,9 @@ export function DocEditor({
   const sourceRef = useRef<SourceEditorApi | null>(null);
   const mdRef = useRef(initialMd);
   const baselineMdRef = useRef(initialMd);
+  const memoryKeyRef = useRef(memoryKey);
+  const modeRef = useRef(mode);
+  const memoryDiscardedRef = useRef(false);
   const dirtyRef = useRef(false);
   const savingRef = useRef(false);
   const outlineTimer = useRef<number | null>(null);
@@ -103,6 +113,8 @@ export function DocEditor({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<DraftDoc | null>(null);
+  /** 上次预览解析的缓存：内容没变（源↔预览来回切）时直接复用，不再全文 parseDraft */
+  const previewCacheRef = useRef<{ md: string; doc: DraftDoc } | null>(null);
   const [uploadedFigures, setUploadedFigures] = useState<WorkbenchFile[]>([]);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -118,6 +130,10 @@ export function DocEditor({
   useEffect(() => {
     onSavedRef.current = onSaved;
   }, [onSaved]);
+  useEffect(() => {
+    memoryKeyRef.current = memoryKey;
+    modeRef.current = mode;
+  }, [memoryKey, mode]);
 
   const previewFigureMap = useMemo<FigureMap>(() => {
     const map = { ...figureMap };
@@ -132,6 +148,23 @@ export function DocEditor({
     onDirtyChangeRef.current(next);
   }
 
+  function persistMemory() {
+    const key = memoryKeyRef.current;
+    if (!key || memoryDiscardedRef.current) return;
+    writeSessionMemory(key, {
+      md: mdRef.current,
+      baselineMd: baselineMdRef.current,
+      line: sourceRef.current?.getVisibleLine() ?? 1,
+      mode: modeRef.current,
+    });
+  }
+
+  function discardMemory() {
+    memoryDiscardedRef.current = true;
+    const key = memoryKeyRef.current;
+    if (key) removeSessionMemory(key);
+  }
+
   function scheduleOutline() {
     if (outlineTimer.current) window.clearTimeout(outlineTimer.current);
     outlineTimer.current = window.setTimeout(() => {
@@ -140,9 +173,16 @@ export function DocEditor({
   }
 
   function handleChange(value: string) {
+    memoryDiscardedRef.current = false;
     mdRef.current = value;
     setDirtyState(value !== baselineMdRef.current);
     scheduleOutline();
+    persistMemory();
+  }
+
+  function handleCursorLine(line: number) {
+    onCursorLine(line);
+    persistMemory();
   }
 
   async function doSave(md: string, draft: DraftDoc): Promise<DocSaveResult | null> {
@@ -155,17 +195,15 @@ export function DocEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ md }),
       });
-      const json = (await res.json().catch(() => null)) as
-        | {
-            ok?: boolean;
-            name?: string;
-            chapters?: WorkbenchChapter[];
-            removedIds?: number[];
-            removedFigures?: number;
-            stats?: { kept: number; created: number; removed: number };
-            error?: string;
-          }
-        | null;
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        name?: string;
+        chapters?: WorkbenchChapter[];
+        removedIds?: number[];
+        removedFigures?: number;
+        stats?: { kept: number; created: number; removed: number };
+        error?: string;
+      } | null;
       if (!res.ok || !json?.ok || !json.chapters) {
         toast.error(json?.error ?? "保存失败");
         return null;
@@ -174,6 +212,11 @@ export function DocEditor({
       // 保存请求期间可能又输入了内容：继续按未保存处理，不把新改动吞掉
       const current = sourceRef.current?.getValue() ?? md;
       setDirtyState(current !== md);
+      if (current === md) discardMemory();
+      else {
+        memoryDiscardedRef.current = false;
+        persistMemory();
+      }
       const result: DocSaveResult = {
         name: json.name ?? courseName,
         chapters: json.chapters,
@@ -216,10 +259,8 @@ export function DocEditor({
   }
 
   function insertImage(name: string) {
-    const alt = name.replace(/\.[^.]+$/, "").replace(/[[\]]/g, "");
-    // 带空格 / 括号的文件名包进尖括号，否则 Markdown 会把链接截断
-    const dest = /[\s()]/.test(name) ? `<${name.replace(/>/g, "")}>` : name;
-    sourceRef.current?.insert(`![${alt}](${dest})`, { block: true });
+    const alt = name.replace(/\.[^.]+$/, "");
+    sourceRef.current?.insert(figureMarkdown(name, alt), { block: true });
   }
 
   async function uploadFigure(file: File): Promise<{ id: number; name: string; ext: string } | null> {
@@ -227,9 +268,11 @@ export function DocEditor({
     fd.append("file", file);
     try {
       const res = await fetch(`/api/learn/courses/${courseId}/figures`, { method: "POST", body: fd });
-      const json = (await res.json().catch(() => null)) as
-        | { ok?: boolean; file?: { id: number; name: string; ext: string; size?: number }; error?: string }
-        | null;
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        file?: { id: number; name: string; ext: string; size?: number };
+        error?: string;
+      } | null;
       if (!res.ok || !json?.ok || !json.file) {
         toast.error(json?.error ?? "上传失败");
         return null;
@@ -240,6 +283,9 @@ export function DocEditor({
         ext: json.file.ext,
         kind: "figure",
         size: json.file.size ?? 0,
+        hasMapping: false,
+        uploadedAt: new Date().toISOString(),
+        generatedAt: null,
       };
       setUploadedFigures((prev) => (prev.some((f) => f.id === row.id) ? prev : [...prev, row]));
       return json.file;
@@ -265,10 +311,24 @@ export function DocEditor({
 
   useEffect(() => {
     if (mode !== "preview") return;
-    const draft = parseDraft(mdRef.current);
+    // 直读编辑器（与上层 changeDocMode 同源），不被 onChange 防抖滞后
+    const md = sourceRef.current?.getValue() ?? mdRef.current;
+    if (previewCacheRef.current?.md === md) {
+      setPreview(previewCacheRef.current.doc);
+      onOutlineRef.current(previewCacheRef.current.doc);
+      return;
+    }
+    const draft = parseDraft(md);
+    previewCacheRef.current = { md, doc: draft };
     setPreview(draft);
     onOutlineRef.current(draft);
   }, [mode]);
+
+  useEffect(() => {
+    persistMemory();
+  }, [mode, memoryKey]);
+
+  useEffect(() => () => persistMemory(), []);
 
   useEffect(() => {
     apiRef.current = {
@@ -276,6 +336,7 @@ export function DocEditor({
       // 编辑器可能还没挂载完；调用时再取，避免把 null 固化进 api
       getValue: () => sourceRef.current?.getValue() ?? mdRef.current,
       getVisibleLine: () => sourceRef.current?.getVisibleLine() ?? 1,
+      discardMemory,
     };
     return () => {
       apiRef.current = null;
@@ -326,15 +387,16 @@ export function DocEditor({
                 />
               )}
             </Popover>
-            <button
-              type="button"
-              className={iconBtn}
-              onClick={() => imageInputRef.current?.click()}
-              title="插入图片"
-              aria-label="插入图片"
-            >
-              <ImagePlus className="size-4" />
-            </button>
+            <Tip label="插入图片">
+              <button
+                type="button"
+                className={iconBtn}
+                onClick={() => imageInputRef.current?.click()}
+                aria-label="插入图片"
+              >
+                <ImagePlus className="size-4" />
+              </button>
+            </Tip>
             <input
               ref={imageInputRef}
               type="file"
@@ -352,20 +414,23 @@ export function DocEditor({
             <span aria-hidden className="mx-0.5 h-4 w-px bg-neutral-200" />
           </>
         ) : null}
-        <button
-          type="button"
-          className={cn(iconBtn, "relative")}
-          disabled={!dirty || saving}
-          onClick={() => void saveHandlerRef.current()}
-          title={dirty ? "保存 (Ctrl+S)" : "已保存"}
-          aria-label="保存"
-        >
-          {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-          {dirty && !saving ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-neutral-500" /> : null}
-        </button>
-        <button type="button" className={iconBtn} onClick={onRequestDone} title="退出编辑" aria-label="退出编辑">
-          <X className="size-4" />
-        </button>
+        <Tip label={dirty ? "保存 (Ctrl+S)" : "已保存"}>
+          <button
+            type="button"
+            className={cn(iconBtn, "relative")}
+            disabled={!dirty || saving}
+            onClick={() => void saveHandlerRef.current()}
+            aria-label="保存"
+          >
+            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+            {dirty && !saving ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-neutral-500" /> : null}
+          </button>
+        </Tip>
+        <Tip label="退出编辑">
+          <button type="button" className={iconBtn} onClick={onRequestDone} aria-label="退出编辑">
+            <X className="size-4" />
+          </button>
+        </Tip>
       </div>
 
       <div className="relative min-h-0 flex-1">
@@ -378,7 +443,7 @@ export function DocEditor({
             initialLine={initialLine}
             apiRef={sourceRef}
             onChange={handleChange}
-            onCursorLine={onCursorLine}
+            onCursorLine={handleCursorLine}
             onPasteImage={(file) => {
               void uploadFigure(file).then((uploaded) => {
                 if (uploaded) insertImage(uploaded.name);

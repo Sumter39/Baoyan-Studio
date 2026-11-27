@@ -1,13 +1,14 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Download, FileText, NotebookPen, Presentation, X } from "lucide-react";
+import { Download, FileText, FolderOpen, NotebookPen, Presentation, X } from "lucide-react";
 import { chapterAnchorPrefix } from "@/features/courses/md";
 import { cn } from "@/lib/utils";
 import { type FigureMap, MarkdownView } from "@/features/courses/md-view";
-import { type CourseTab, type QuizSub, type WorkbenchChapter, type WorkbenchFile, QUIZ_ROWS } from "@/features/courses/workbench/tabs";
+import { type CourseTab, type WorkbenchChapter, type WorkbenchFile } from "@/features/courses/workbench/tabs";
 import { previewKind } from "@/lib/files/preview-kind";
+import { useScrollMemory } from "@/hooks/use-scroll-memory";
 import { PdfView } from "@/components/preview/pdf-view";
 import { PptxView } from "@/components/preview/pptx-view";
 import { PptView } from "@/components/preview/ppt-view";
@@ -15,6 +16,7 @@ import { PptView } from "@/components/preview/ppt-view";
 function tabIcon(t: CourseTab) {
   if (t.kind === "doc") return <FileText className="h-4 w-4" />;
   if (t.kind === "quiz") return <NotebookPen className="h-4 w-4" />;
+  if (t.kind === "manage") return <FolderOpen className="h-4 w-4" />;
   return previewKind(t.ext ?? "") === "ppt" || previewKind(t.ext ?? "") === "pptx" ? (
     <Presentation className="h-4 w-4" />
   ) : (
@@ -33,6 +35,7 @@ export function TabStrip({
   onCloseOthers,
   onCloseAll,
   dirtyDoc = false,
+  memoryKey,
 }: {
   tabs: CourseTab[];
   activeId: string;
@@ -44,7 +47,10 @@ export function TabStrip({
   onCloseAll: () => void;
   /** 正文有未保存修改：关闭键左侧显示圆点 */
   dirtyDoc?: boolean;
+  /** 标签栏横向滚动位置 */
+  memoryKey?: string;
 }) {
+  const tabScrollRef = useScrollMemory(memoryKey ?? null, true, tabs.length > 0, "left");
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState<{ top: number; left: number } | null>(null);
@@ -91,7 +97,7 @@ export function TabStrip({
 
   return (
     <div className="flex h-[41px] shrink-0 items-stretch bg-[#ededed] pr-1.5">
-      <div className="flex min-w-0 flex-1 items-end gap-0 overflow-x-auto pl-3 pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={tabScrollRef} className="flex min-w-0 flex-1 items-end gap-0 overflow-x-auto pl-3 pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {tabs.map((t, i) => {
           const on = t.id === activeId;
           const isDirty = t.kind === "doc" && dirtyDoc;
@@ -242,9 +248,122 @@ export type DocScrollTarget = {
   nextAnchor?: string | null;
   fraction?: number;
   instant?: boolean;
+  /** 上次在文末：懒挂载补高后继续贴底 */
+  bottom?: boolean;
 };
 
+/** 章内容渲染高度估算（px）：行宽 860px 约每 1400 字符一屏，低估为主（下方撑高不影响当前视图，收缩才会跳滚动条） */
+function chapterEstimate(content: string) {
+  return Math.max(160, Math.min(2600, Math.round((content.length / 1400) * 800)));
+}
+
+/** 章内分块：按 ### 小节切块（围栏感知），offset = 本块之前章内 ###–###### 标题数（锚点号续接章内全局序号），count = 本块含标题数 */
+function splitChapterBlocks(content: string): { text: string; offset: number; count: number }[] {
+  const lines = content.split("\n");
+  const blocks: { text: string; offset: number; count: number }[] = [];
+  let inFence = false;
+  let offset = 0;
+  let bufOffset = 0;
+  let buf: string[] = [];
+  const flush = () => {
+    if (buf.length) blocks.push({ text: buf.join("\n"), offset: bufOffset, count: offset - bufOffset });
+    buf = [];
+  };
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) inFence = !inFence;
+    if (!inFence && /^###\s+/.test(line)) {
+      flush();
+      bufOffset = offset;
+    }
+    if (!inFence && /^#{3,6}\s+/.test(line)) offset += 1;
+    buf.push(line);
+  }
+  flush();
+  return blocks;
+}
+
+/** 章懒挂载：长文档只先渲染首屏章节，其余占位，滚动接近再挂载（挂过保留，memo 命中不再重解析） */
+function LazyChapter({
+  estimate,
+  force,
+  onMount,
+  children,
+}: {
+  estimate: number;
+  force: boolean;
+  onMount: () => void;
+  children: ReactNode;
+}) {
+  const [selfMounted, setSelfMounted] = useState(false);
+  const holderRef = useRef<HTMLElement>(null);
+  // force（跳转目标章）在 render 期直接生效；IO 挂载走 selfMounted
+  const mounted = selfMounted || force;
+
+  useEffect(() => {
+    if (mounted) return;
+    const el = holderRef.current;
+    const root = el?.closest<HTMLElement>("[data-doc-scroll]");
+    if (!el || !root) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          setSelfMounted(true);
+          onMount();
+        }
+      },
+      // 提前约两屏挂载，连续滚动不露占位
+      { root, rootMargin: "1000px 0px 1200px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [mounted, onMount]);
+
+  if (mounted) return children;
+  return <section ref={holderRef} data-lazy style={{ minHeight: estimate }} />;
+}
+
+/** 块懒挂载：章内 ### 小节逐块挂载，长章的首屏渲染长任务被切小（挂过保留，memo 命中不再重解析） */
+function LazyBlock({
+  estimate,
+  force,
+  onMount,
+  children,
+}: {
+  estimate: number;
+  force: boolean;
+  onMount: () => void;
+  children: ReactNode;
+}) {
+  const [selfMounted, setSelfMounted] = useState(false);
+  const holderRef = useRef<HTMLDivElement>(null);
+  const mounted = selfMounted || force;
+
+  useEffect(() => {
+    if (mounted) return;
+    const el = holderRef.current;
+    const root = el?.closest<HTMLElement>("[data-doc-scroll]");
+    if (!el || !root) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          setSelfMounted(true);
+          onMount();
+        }
+      },
+      { root, rootMargin: "600px 0px 900px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [mounted, onMount]);
+
+  if (mounted) return children;
+  return <div ref={holderRef} data-lazy style={{ minHeight: estimate }} />;
+}
+
 /** 整份课程正文：一个标签、连续滚动；scrollTarget 只负责在文档内定位 */
+
 export function DocView({
   courseName,
   intro,
@@ -262,9 +381,32 @@ export function DocView({
   scrollTarget: DocScrollTarget | null;
   active: boolean;
   /** fraction：当前锚点到下一锚点之间的阅读进度（0–1） */
-  onVisibleChapter: (chapterId: number, headingAnchor: string | null, fraction: number) => void;
+  onVisibleChapter: (chapterId: number, headingAnchor: string | null, fraction: number, atBottom: boolean) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  /** 已挂载章的版本号：懒挂载的新章进入 DOM 后重试定位与高亮探查 */
+  const [mountVersion, setMountVersion] = useState(0);
+  const bumpMounted = useCallback(() => setMountVersion((v) => v + 1), []);
+  /** scrollTarget 指向的章：即使还在屏外也立即挂载，否则定位锚点永远找不到 */
+  const forcedId = scrollTarget ? Number(/^chapter-(\d+)/.exec(scrollTarget.anchor)?.[1]) : NaN;
+  /** 已对齐过的 scrollTarget nonce：章挂载重启对齐循环时不重复直达 */
+  const smoothDoneRef = useRef<number>(0);
+  const isForced = useCallback((id: number) => chapters.some((c) => c.id === id) && id === forcedId, [chapters, forcedId]);
+  /** 跳转目标的小节序号：目标章已挂但目标块没挂时，定位锚点同样找不到 */
+  const forcedHeading = scrollTarget ? Number(/-h(\d+)$/.exec(scrollTarget.anchor)?.[1]) : NaN;
+  const isForcedBlock = useCallback(
+    (chapterId: number, block: { offset: number; count: number }) =>
+      forcedId === chapterId && Number.isFinite(forcedHeading) && forcedHeading >= block.offset && forcedHeading < block.offset + block.count,
+    [forcedId, forcedHeading],
+  );
+
+  // 挂载归零：Chrome 刷新会把滚动容器恢复到上次卸载时的位置（浏览器级残留，先于 React），
+  // 显式归零——刷新 / 换课后正文一律从顶部呈现，避免「上次的位置 → 现在的位置」两次跳变；
+  // scrollTarget 的跳转 effect 在本组件内后声明，会覆盖这里的归零
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (root) root.scrollTop = 0;
+  }, []);
   /** 点击索引后的平滑滚动期间不让滚动探查抢走高亮/对话上下文 */
   const spyLockRef = useRef(0);
   /** 最近一次滚动事件时的贴底状态：直播写入在视口下方撑高文档不触发 scroll 事件，
@@ -272,7 +414,7 @@ export function DocView({
   const atBottomRef = useRef(false);
   const measureRef = useRef<() => void>(() => {});
 
-  // 模式切换的落位：layout 阶段直接写 scrollTop，避免先露出文档顶部再滚过去
+  // 模式切换的落位：layout 阶段直接写 scrollTop，避免先露出文档顶部再滚过去；目标章懒挂载完成后（mountVersion 变化）在这里重试
   useLayoutEffect(() => {
     const target = scrollTarget;
     const root = rootRef.current;
@@ -291,16 +433,56 @@ export function DocView({
       }
     }
     root.scrollTop = Math.max(0, y);
-  }, [scrollTarget]);
+    if (target.bottom) root.scrollTop = root.scrollHeight;
+  }, [scrollTarget, mountVersion]);
 
   useEffect(() => {
     if (!scrollTarget || scrollTarget.instant) return;
-    spyLockRef.current = performance.now() + 600;
-    document.getElementById(scrollTarget.anchor)?.scrollIntoView({ block: "start", behavior: "smooth" });
-    // 短距离平滑滚动会在锁结束前就停下，锁过期后补量一次，避免索引停在跳转前的位置
-    const t = window.setTimeout(() => measureRef.current(), 640);
-    return () => window.clearTimeout(t);
-  }, [scrollTarget]);
+    const root = rootRef.current;
+    if (!root) return;
+    // 目标章还没懒挂载：先不滚，等 mountVersion 变化重试
+    if (!document.getElementById(scrollTarget.anchor)) return;
+    const align = () => {
+      const el = document.getElementById(scrollTarget.anchor);
+      if (!root || !el) return;
+      const rootTop = root.getBoundingClientRect().top;
+      root.scrollTop = Math.max(0, el.getBoundingClientRect().top - rootTop + root.scrollTop - 24);
+    };
+    // 直达一次（瞬时对齐）；之后每次章挂载（mountVersion 变化）由对齐循环纠偏。
+    // 不用 smooth：长距离动画途中跨过的章陆续挂载撑高文档，目标位置一直漂，动画与对齐互相打架
+    if (smoothDoneRef.current !== scrollTarget.nonce) {
+      smoothDoneRef.current = scrollTarget.nonce;
+      spyLockRef.current = performance.now() + 1000;
+      align();
+    }
+    const start = performance.now();
+    let quiet = 0;
+    let finalTimer = 0;
+    // 文档高度一变（章懒挂载撑高）就立即重新对齐，比轮询及时；稳定 600ms 或 3.5s 超时后停
+    const ro = new ResizeObserver(() => {
+      quiet = 0;
+      align();
+    });
+    ro.observe(root.firstElementChild ?? root);
+    const timer = window.setInterval(() => {
+      quiet += 100;
+      if (quiet >= 600 || performance.now() - start > 3500) {
+        window.clearInterval(timer);
+        ro.disconnect();
+        align();
+        // 停止后途经章仍可能完成挂载推挤目标；600ms 后再兜底对齐一次
+        finalTimer = window.setTimeout(() => {
+          align();
+          measureRef.current();
+        }, 600);
+      }
+    }, 100);
+    return () => {
+      window.clearInterval(timer);
+      ro.disconnect();
+      window.clearTimeout(finalTimer);
+    };
+  }, [scrollTarget, mountVersion]);
 
   // 浏览器式阅读：滚动时把当前可见章/小节同步给左栏高亮和右栏对话
   useEffect(() => {
@@ -309,7 +491,8 @@ export function DocView({
     let raf = 0;
     const measure = () => {
       raf = 0;
-      if (performance.now() < spyLockRef.current) return;
+      // 快速切标签后，跳转的补量定时器仍可能到达；隐藏正文的零高度会被误判为滚到底。
+      if (!root.clientHeight || performance.now() < spyLockRef.current) return;
       const rootTop = root.getBoundingClientRect().top;
       // 跳转锚点带 scroll-mt-6（24px），阈值要留出亚像素误差，否则刚跳过去时会被判成上一节
       const topProbe = 32;
@@ -355,7 +538,7 @@ export function DocView({
         const b = nextEl.getBoundingClientRect().top - rootTop;
         if (b > a) fraction = Math.min(1, Math.max(0, -a / (b - a)));
       }
-      onVisibleChapter(current, heading, fraction);
+      onVisibleChapter(current, heading, fraction, atBottom);
     };
     measureRef.current = measure;
     const onScroll = () => {
@@ -370,27 +553,53 @@ export function DocView({
       root.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [active, chapters, onVisibleChapter]);
+  }, [active, chapters, onVisibleChapter, mountVersion]);
 
   if (!chapters.length) {
-    return <div className="flex h-full items-center justify-center text-[12px] text-neutral-400">暂无正文</div>;
+    return (
+      <div className="flex h-full items-center justify-center text-[12px] text-neutral-400">
+        还没有复习文档 — 在左栏课件行点「生成」
+      </div>
+    );
   }
 
   return (
-    <div ref={rootRef} className="h-full overflow-y-auto">
+    <div ref={rootRef} data-doc-scroll className="h-full overflow-y-auto [scrollbar-gutter:stable]">
       <article data-quote-source="chapter" className="mx-auto max-w-[860px] px-8 pb-20 pt-7">
         <h1 className="mb-4 text-[21px] font-semibold tracking-[-0.015em] text-[#171717]">{courseName}</h1>
         {intro ? <MarkdownView content={intro} figureMap={figureMap} /> : null}
-        {chapters.map((c) => (
-          <section key={c.id}>
-            <h2
-              id={chapterAnchorPrefix(c.id)}
-              className="mb-4 mt-6 scroll-mt-6 text-[19px] font-semibold tracking-[-0.01em] text-[#171717]"
-            >
-              {c.title}
-            </h2>
-            <MarkdownView content={c.content} figureMap={figureMap} anchorPrefix={chapterAnchorPrefix(c.id)} />
-          </section>
+        {chapters.map((c, i) => (
+          <LazyChapter
+            key={c.id}
+            estimate={chapterEstimate(c.content)}
+            force={i < 1 || isForced(c.id)}
+            onMount={bumpMounted}
+          >
+            <section key={c.id}>
+              <h2
+                id={chapterAnchorPrefix(c.id)}
+                className="mb-4 mt-6 scroll-mt-6 text-[19px] font-semibold tracking-[-0.01em] text-[#171717]"
+              >
+                {c.title}
+              </h2>
+              {/* 章内按 ### 小节分块懒挂载：首屏只渲染前两块，长章的首屏长任务被切小 */}
+              {splitChapterBlocks(c.content).map((b, bi) => (
+                <LazyBlock
+                  key={bi}
+                  estimate={chapterEstimate(b.text)}
+                  force={bi < 2 || isForcedBlock(c.id, b)}
+                  onMount={bumpMounted}
+                >
+                  <MarkdownView
+                    content={b.text}
+                    figureMap={figureMap}
+                    anchorPrefix={chapterAnchorPrefix(c.id)}
+                    anchorOffset={b.offset}
+                  />
+                </LazyBlock>
+              ))}
+            </section>
+          </LazyChapter>
         ))}
       </article>
     </div>
@@ -398,13 +607,14 @@ export function DocView({
 }
 
 /** 课件：原始文件直接看（PDF / PPT 系列），其余格式给下载出口 */
-export function FileView({ file }: { file?: WorkbenchFile }) {
+export function FileView({ file, active = true }: { file?: WorkbenchFile; active?: boolean }) {
   if (!file) return null;
   const src = `/api/learn/files/${file.id}`;
+  const memoryKey = `learn-file-position:${file.id}`;
   const kind = previewKind(file.ext);
-  if (kind === "pdf") return <PdfView key={file.id} src={src} />;
-  if (kind === "pptx") return <PptxView key={file.id} src={src} />;
-  if (kind === "ppt") return <PptView key={file.id} src={src} />;
+  if (kind === "pdf") return <PdfView key={file.id} src={src} active={active} memoryKey={memoryKey} />;
+  if (kind === "pptx") return <PptxView key={file.id} src={src} active={active} memoryKey={memoryKey} />;
+  if (kind === "ppt") return <PptView key={file.id} src={src} active={active} memoryKey={memoryKey} />;
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3">
       <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-100 text-neutral-400">
@@ -419,20 +629,6 @@ export function FileView({ file }: { file?: WorkbenchFile }) {
         <Download className="h-3.5 w-3.5" />
         下载打开
       </a>
-    </div>
-  );
-}
-
-/** 题集占位：练习 / 错题 / 收藏的结构先立住，具体玩法待定稿 */
-export function QuizPlaceholder({ sub }: { sub: QuizSub }) {
-  const row = QUIZ_ROWS.find((r) => r.sub === sub) ?? QUIZ_ROWS[0];
-  const Icon = row.icon;
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3">
-      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-100 text-neutral-400">
-        <Icon className={cn("h-5 w-5", sub === "wrong" && "text-red-300")} />
-      </span>
-      <p className="text-[12px] text-neutral-400">{row.label} · 题集定稿后接入</p>
     </div>
   );
 }

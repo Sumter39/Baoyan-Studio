@@ -2,12 +2,14 @@
 
 import "katex/dist/katex.min.css";
 import { ImageIcon } from "lucide-react";
-import { memo, useEffect, useMemo, useRef } from "react";
+// mhchem：化学式 \ce 等命令的宏注册（副作用导入，注册到共享 katex 实例）
+import "katex/dist/contrib/mhchem.mjs";
+import { Component, memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { parseFigureDest } from "@/features/courses/md";
+import { normalizeDisplayMath, normalizeEmphasis, parseFigureDest } from "@/features/courses/md";
 import { cn } from "@/lib/utils";
 
 /** 文件名（小写）→ LearnFile id：MD 插图按文件名对到已上传的图 */
@@ -64,15 +66,15 @@ function preprocessMath(md: string): string {
         .join(""),
     );
   }
-  return out.join("\n");
+  return normalizeDisplayMath(out.join("\n"));
 }
 
-/** 正文行号 → 标题锚点：与 parseHeadings 同口径（只数 ###–######，跳过代码围栏） */
-function headingIdsByLine(content: string, prefix?: string): Map<number, string> {
+/** 正文行号 → 标题锚点：与 parseHeadings 同口径（只数 ###–######，跳过代码围栏）；offset 供章内分块续接全局序号 */
+function headingIdsByLine(content: string, prefix?: string, offset = 0): Map<number, string> {
   const map = new Map<number, string>();
   if (!prefix) return map;
   let inFence = false;
-  let index = 0;
+  let index = offset;
   content.split(/\r?\n/).forEach((line, i) => {
     if (/^\s*```/.test(line)) {
       inFence = !inFence;
@@ -86,18 +88,47 @@ function headingIdsByLine(content: string, prefix?: string): Map<number, string>
 const alignClass = (align?: string) =>
   align === "center" ? "text-center" : align === "right" ? "text-right" : "text-left";
 
+/** KaTeX 命令别名表：模型常用但 KaTeX 未内建的命令，遇到新缺口直接在这里补一行 */
+const KATEX_MACROS: Record<string, string> = {
+  "\\mathbbm": "\\mathbb{#1}",
+  "\\iddots": "\\ddots",
+};
+
+/** 渲染兑底：react-markdown / KaTeX 抛任何未知异常时降级为纯文本，不出白屏或错误页 */
+class MarkdownErrorBoundary extends Component<{ content: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidUpdate(prev: { content: string }) {
+    if (prev.content !== this.props.content && this.state.failed) this.setState({ failed: false });
+  }
+  render() {
+    if (this.state.failed) {
+      return <pre className="whitespace-pre-wrap px-4 py-4 text-[13px] leading-5 text-neutral-600">{this.props.content}</pre>;
+    }
+    return this.props.children;
+  }
+}
+
 /** 复习资料渲染：GFM + KaTeX；标题锚点、插图映射沿用课程工作台原有口径 */
 function MarkdownViewImpl({
   content,
   figureMap = {},
   anchorPrefix,
+  anchorOffset = 0,
+  keepHeadingGap = false,
 }: {
   content: string;
   figureMap?: FigureMap;
   anchorPrefix?: string;
+  /** 章内分块懒挂载时传入本块之前的小节序号，锚点号继续章内全局序号 */
+  anchorOffset?: number;
+  /** 直播切块场景置 true：每块都以标题开头，去掉 h1/h2 的 first:mt-0! 才能保持与整篇渲染相同的标题上间距 */
+  keepHeadingGap?: boolean;
 }) {
-  const md = useMemo(() => preprocessMath(content), [content]);
-  const ids = useMemo(() => headingIdsByLine(content, anchorPrefix), [content, anchorPrefix]);
+  const md = useMemo(() => normalizeEmphasis(preprocessMath(content)), [content]);
+  const ids = useMemo(() => headingIdsByLine(content, anchorPrefix, anchorOffset), [content, anchorPrefix, anchorOffset]);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // 内容区较窄时宽公式会被裁切；不用滚动条，按可用宽度等比缩小（最小 0.62）
@@ -137,8 +168,12 @@ function MarkdownViewImpl({
 
   const components = useMemo<Components>(
     () => ({
-      h1: ({ children }) => <h2 className="mb-4! mt-6! first:mt-0! text-[19px] font-semibold leading-[1.25] tracking-[-0.01em] text-[#171717]">{children}</h2>,
-      h2: ({ children }) => <h2 className="mb-4! mt-6! first:mt-0! text-[19px] font-semibold leading-[1.25] tracking-[-0.01em] text-[#171717]">{children}</h2>,
+      h1: ({ children }) => (
+        <h2 className={cn("mb-4! mt-6! text-[19px] font-semibold leading-[1.25] tracking-[-0.01em] text-[#171717]", !keepHeadingGap && "first:mt-0!")}>{children}</h2>
+      ),
+      h2: ({ children }) => (
+        <h2 className={cn("mb-4! mt-6! text-[19px] font-semibold leading-[1.25] tracking-[-0.01em] text-[#171717]", !keepHeadingGap && "first:mt-0!")}>{children}</h2>
+      ),
       h3: ({ node, children }) => (
         <h3
           id={ids.get(node?.position?.start.line ?? -1)}
@@ -162,7 +197,7 @@ function MarkdownViewImpl({
           {children}
         </h4>
       ),
-      p: ({ children }) => <p className="mb-4! mt-0! text-[14px] leading-[22px] text-neutral-700">{children}</p>,
+      p: ({ children }) => <p className="mb-3 mt-0! text-[14px] leading-[22px] text-neutral-700">{children}</p>,
       ul: ({ className, children }) => (
         <ul
           className={cn(
@@ -265,21 +300,68 @@ function MarkdownViewImpl({
           <input type={type} />
         ),
     }),
-    [figureMap, ids],
+    [figureMap, ids, keepHeadingGap],
   );
 
   return (
     <div ref={rootRef} className="md-prose prose prose-neutral max-w-none text-[14px] leading-[22px] text-neutral-700">
-      <Markdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[[rehypeKatex, { output: "html" }]]}
-        components={components}
-      >
-        {md}
-      </Markdown>
+      <MarkdownErrorBoundary content={content}>
+        <Markdown
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[[rehypeKatex, { output: "html", strict: false, macros: KATEX_MACROS }]]}
+          components={components}
+        >
+          {md}
+        </Markdown>
+      </MarkdownErrorBoundary>
     </div>
   );
 }
 
 /** 滚动只改变当前章/小节高亮，正文与插图映射不变时跳过 react-markdown 的整段重解析 */
 export const MarkdownView = memo(MarkdownViewImpl);
+
+/** 直播预览按标题行切块：以围栏外的 `#`–`######` 行为界，围栏内的 #（代码注释、公式内）不切；
+ *  已写完的块内容不再变化，memo 后永不重解析 */
+function splitStreamChunks(md: string): string[] {
+  const lines = md.split("\n");
+  const chunks: string[] = [];
+  let cur: string[] = [];
+  let inFence = false;
+  let inDisplay = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      cur.push(line);
+      continue;
+    }
+    if (inFence) {
+      cur.push(line);
+      continue;
+    }
+    if (/^\s*\$\$\s*$/.test(line)) inDisplay = !inDisplay;
+    if (!inDisplay && /^#{1,6}\s/.test(line) && cur.length) {
+      chunks.push(cur.join("\n"));
+      cur = [];
+    }
+    cur.push(line);
+  }
+  if (cur.length) chunks.push(cur.join("\n"));
+  return chunks;
+}
+
+/** 生成直播预览专用：整篇全量 react-markdown+KaTeX 重解析随文档变长越来越卡，
+ *  改为按章切块——每次增量只重解析「正在写的最后一块」，其余块直接命中 memo。
+ *  figureMap 以内容为键稳定引用，figures 帧到达时不触发已写完块的重解析 */
+export function StreamingMarkdownView({ content, figureMap = {} }: { content: string; figureMap?: FigureMap }) {
+  const chunks = useMemo(() => splitStreamChunks(preprocessMath(content)), [content]);
+  const figKey = JSON.stringify(figureMap);
+  const fig = useMemo(() => JSON.parse(figKey) as FigureMap, [figKey]);
+  return (
+    <div className="md-prose prose prose-neutral max-w-none text-[14px] leading-[22px] text-neutral-700">
+      {chunks.map((c, i) => (
+        <MarkdownView key={i} content={c} figureMap={fig} keepHeadingGap />
+      ))}
+    </div>
+  );
+}

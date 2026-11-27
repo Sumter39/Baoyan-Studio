@@ -116,6 +116,15 @@ export function MarkdownSourceEditor({
     const host = hostRef.current;
     if (!host) return;
 
+    // 防抖合并的内容上报：每键全文 toString 是 O(文档长度)，长文档打字会被拖慢；
+    // 到期才把整份文档交给上层（dirty 比较 + 大纲解析都在那边）。save/预览切换直读 getValue，不受滞后影响
+    let syncTimer: number | null = null;
+    const flushSync = () => {
+      if (syncTimer == null) return;
+      syncTimer = null;
+      onChangeRef.current(view.state.doc.toString());
+    };
+
     const extensions: Extension[] = [
       lineNumbers(),
       highlightActiveLineGutter(),
@@ -140,8 +149,8 @@ export function MarkdownSourceEditor({
       }),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged && !update.selectionSet) return;
+        if (update.docChanged && syncTimer == null) syncTimer = window.setTimeout(flushSync, 220);
         const line = update.state.doc.lineAt(update.state.selection.main.head).number;
-        if (update.docChanged) onChangeRef.current(update.state.doc.toString());
         onCursorRef.current(line);
       }),
       // 按在已有选区里时先把选区塌缩到按点：否则 Chromium 会把该手势当「拖动选区文本」，
@@ -278,6 +287,8 @@ export function MarkdownSourceEditor({
       cancelAnimationFrame(raf);
       cancelAnimationFrame(anim);
       if (scrollRaf) cancelAnimationFrame(scrollRaf);
+      // 卸载前把未上报的输入交出去，否则最后的修改会丢
+      flushSync();
       view.scrollDOM.removeEventListener("scroll", onScroll);
       view.scrollDOM.removeEventListener("wheel", stopAnim);
       view.scrollDOM.removeEventListener("pointerdown", stopAnim);

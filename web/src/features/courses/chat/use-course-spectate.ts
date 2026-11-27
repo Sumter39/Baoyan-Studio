@@ -11,8 +11,8 @@ import {
 } from "@/lib/ai/agent/types";
 
 type SpectateDeps = {
-  /** 当前查看的章（只对正在看的章起直播；切走即静默退出观战） */
-  viewChapterId: number | null;
+  /** 当前选中的独立对话线程；只订阅该线程的运行 */
+  threadId: number | null;
   streaming: boolean;
   spectateId: number | null;
   setSpectateId: Dispatch<SetStateAction<number | null>>;
@@ -32,13 +32,13 @@ type SpectateDeps = {
 };
 
 /**
- * 跨窗口观战直播（writer use-spectate 同机制）：轮询运行清单发现 `course:<章>` 在跑
+ * 跨窗口观战直播（writer use-spectate 同机制）：轮询运行清单发现当前独立线程在跑
  * → SSE 订阅 /api/ai/runs/stream，先收 catchup 再逐帧接续与发起方相同的帧流；
  * 终态/parked/gone 即退出观战拉落库结果。观战窗口只看不发：ask_user 待答与门禁不渲染表单。
  */
 export function useCourseSpectate(deps: SpectateDeps) {
   const {
-    viewChapterId,
+    threadId,
     streaming,
     spectateId,
     setSpectateId,
@@ -56,26 +56,34 @@ export function useCourseSpectate(deps: SpectateDeps) {
 
   /** 运行轮落库的线程（catchup 的 pendingUser 带出；退出收尾按它刷新） */
   const runThreadIdRef = useRef<number | undefined>(undefined);
+  const runKeyRef = useRef<string | null>(null);
+  const runChapterRef = useRef<number | null>(null);
 
-  /** 触发：本章出现在服务端活跃运行清单（且不是本窗口自己在生成）→ 进入观战态 */
+  /** 当前线程出现在活跃运行清单时进入观战；同章其他线程的运行不串台 */
   useEffect(() => {
-    if (spectateId !== null || streaming) return;
+    if (spectateId !== null || streaming || threadId == null || threadId < 0) return;
+    let alive = true;
     const t = window.setInterval(() => {
-      if (viewChapterId == null) return;
       fetch("/api/ai/runs")
         .then((r) => r.json())
-        .then((j: { runs?: { key: string; phase: string }[] }) => {
-          if ((j.runs ?? []).some((x) => x.key === `course:${viewChapterId}` && x.phase === "running")) {
-            // streaming 置 true：live 块（思考/执行记录/说明/正文流）只在流式态渲染，观感与发起方一致
-            setStreaming(true);
-            setPendingAction("回答");
-            setSpectateId(viewChapterId);
-          }
+        .then((j: { runs?: { key: string; phase: string; threadId?: number; sessionId?: number }[] }) => {
+          if (!alive) return;
+          const run = (j.runs ?? []).find((x) => x.threadId === threadId && x.phase === "running" && x.sessionId != null);
+          if (!run) return;
+          runKeyRef.current = run.key;
+          runChapterRef.current = run.sessionId!;
+          runThreadIdRef.current = threadId;
+          setStreaming(true);
+          setPendingAction("回答");
+          setSpectateId(threadId);
         })
         .catch(() => {});
     }, 2500);
-    return () => window.clearInterval(t);
-  }, [spectateId, streaming, viewChapterId, setStreaming, setPendingAction, setSpectateId]);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [spectateId, streaming, threadId, setStreaming, setPendingAction, setSpectateId]);
 
   /** 退出观战并回到服务端落库后的正常模式 */
   const exitSpectate = (chapterId: number, threadId?: number) => {
@@ -94,7 +102,9 @@ export function useCourseSpectate(deps: SpectateDeps) {
    *  再逐字接续与发起方相同的帧流；终态/parked/gone 即退出观战并拉落库结果 */
   useEffect(() => {
     if (spectateId === null) return;
-    const chapterId = spectateId;
+    const chapterId = runChapterRef.current;
+    const runKey = runKeyRef.current;
+    if (chapterId == null || !runKey) return;
     // 进入观战：复位残留的上一轮 live 状态，从 catchup 当前进度开始
     setLiveThought("");
     setLiveThoughtSegs([]);
@@ -110,7 +120,7 @@ export function useCourseSpectate(deps: SpectateDeps) {
       es.close();
       exitSpectate(chapterId, runThreadIdRef.current);
     };
-    const es = new EventSource(`/api/ai/runs/stream?key=${encodeURIComponent(`course:${chapterId}`)}`);
+    const es = new EventSource(`/api/ai/runs/stream?key=${encodeURIComponent(runKey)}`);
     es.onmessage = (ev) => {
       if (!alive) return;
       let f: {
@@ -184,7 +194,9 @@ export function useCourseSpectate(deps: SpectateDeps) {
                 pending.out =
                   f.phase === "error"
                     ? `失败 · ${f.detail ?? "未知错误"}`
-                    : `${f.name === "write_chapter" ? "写入" : "取回"} ${f.detail ?? 0} 字`;
+                    : f.name === "generate_quiz_questions"
+                      ? (f.detail ?? "已加入练习")
+                      : `${f.name === "write_chapter" ? "写入" : "取回"} ${f.detail ?? 0} 字`;
                 pending.tone = f.phase === "error" ? "fail" : "ok";
               }
             }
@@ -224,11 +236,11 @@ export function useCourseSpectate(deps: SpectateDeps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spectateId]);
 
-  /** 观战中切走章：静默退出观战态并拉一次落库结果（切走时运行可能已终态；回来时消息不陈旧） */
+  /** 观战中切走线程：静默退出并拉取该线程的落库结果 */
   useEffect(() => {
-    if (spectateId !== null && viewChapterId !== spectateId) {
-      exitSpectate(spectateId, runThreadIdRef.current);
+    if (spectateId !== null && threadId !== spectateId && runChapterRef.current != null) {
+      exitSpectate(runChapterRef.current, runThreadIdRef.current);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewChapterId, spectateId]);
+  }, [threadId, spectateId]);
 }

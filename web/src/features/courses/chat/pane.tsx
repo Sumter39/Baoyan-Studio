@@ -1,10 +1,19 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { ArrowDown, PanelRightClose, Pencil } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { BorderBeam } from "border-beam";
 import { ThinkingOrb } from "thinking-orbs";
-import { Composer, IMAGE_EXTS, assetUrl, type ComposerAttachment, type ComposerHandle, type ComposerImage, type SessionChip } from "@/components/chat/composer";
+import {
+  Composer,
+  IMAGE_EXTS,
+  assetUrl,
+  type ComposerAttachment,
+  type ComposerHandle,
+  type ComposerImage,
+  type SessionChip,
+} from "@/components/chat/composer";
 import { AttDocCard, AttImageThumb } from "@/components/chat/att-cards";
 import { MaterialPicker } from "@/components/material-picker";
 import { FilePreview, type Preview } from "@/components/preview/file-preview";
@@ -18,19 +27,21 @@ import { AskPendingForm } from "@/components/chat/ask-form";
 import { AskRecord } from "@/components/chat/ask-record";
 import { EventLine } from "@/components/chat/event-line";
 import { ExecList } from "@/components/chat/exec-list";
+import { Sparkles } from "lucide-react";
+import { DEMO_BTN_SAND } from "@/features/courses/quiz/ui/styles";
 import { ThoughtBlock } from "@/components/chat/thought-block";
 import { useChatScroll } from "@/hooks/use-chat-scroll";
 import { type ExecEntry, type ParkedState, type QuoteSelection, type ThoughtSeg } from "@/lib/ai/agent/types";
 
-
 /** 思考分段：新数据 thoughtSegs；旧数据 thought 单字段折算成单段（ZCode：思考按消息内出现顺序渲染成独立块） */
-const thoughtSegsOf = (m: CourseChatMsg): ThoughtSeg[] => m.thoughtSegs ?? (m.thought ? [{ text: m.thought, ms: m.thoughtMs }] : []);
+const thoughtSegsOf = (m: CourseChatMsg): ThoughtSeg[] =>
+  m.thoughtSegs ?? (m.thought ? [{ text: m.thought, ms: m.thoughtMs }] : []);
 const segSecs = (s: ThoughtSeg) => (s.ms ? Math.max(1, Math.ceil(s.ms / 1000)) : null);
 
 /**
- * 右栏章节辅助对话（writer 对话同构）：思考流 / 执行记录 / 问答卡 / 系统事件行 / 停止 /
- * ask_user 待答与编辑态门禁占输入框槽位 / 滚动位置记忆 / 编辑重发（只允许最后一条用户消息）。
- * 回答以本章复习资料为主要依据（Markdown + LaTeX 渲染）；AI 改章节时左侧正文同步直播写入。
+ * 右栏独立对话（writer 对话同构）：思考流 / 执行记录 / 问答卡 / 系统事件行 / 停止 /
+ * ask_user 待答与编辑态门禁占输入框槽位 / 滚动位置与输入草稿按线程记忆 / 编辑重发（只允许最后一条用户消息）。
+ * 每轮回答以该轮快照的章节资料为主要依据（Markdown + LaTeX 渲染）；AI 改章节时左侧正文同步直播写入。
  */
 export function ChatPane({
   messages,
@@ -45,6 +56,7 @@ export function ChatPane({
   canSend,
   runHere,
   scrollKey,
+  draftKey,
   figureMap,
   courseware,
   uploading,
@@ -62,6 +74,7 @@ export function ChatPane({
   sessionChips,
   onRemoveSessionChip,
   onOpenSessionChip,
+  onOpenQuiz,
 }: {
   messages: CourseChatMsg[];
   streaming: boolean;
@@ -77,10 +90,12 @@ export function ChatPane({
   parked: ParkedState | null;
   pendingAction: string;
   canSend: boolean;
-  /** 本轮运行是否绑定当前显示的章（流式槽位只在该章渲染） */
+  /** 本轮运行是否绑定当前显示的线程（流式槽位只在该线程渲染） */
   runHere: boolean;
-  /** 滚动位置记忆的 key（= 章节 id） */
+  /** 滚动位置记忆的 key（= 独立线程 id） */
   scrollKey: string;
+  /** 输入草稿的独立 key；切线程时输入框随之重挂载 */
+  draftKey: string;
   figureMap: FigureMap;
   /** 本课程上传的课件（输入框附件弹层列这些，选中插成指令芯片） */
   courseware: WorkbenchFile[];
@@ -102,7 +117,11 @@ export function ChatPane({
   /** 终止本轮生成（流式中发送按钮变停止方块） */
   onStop: () => void;
   /** 编辑重发：剔除该轮（含章节回退）按新文本重新生成；extra = 回填卡组装出的附件载荷（prevKeys/attachments/images） */
-  onEditRerun: (fromId: number, text: string, extra?: { prevKeys?: string[]; attachments?: ComposerAttachment[]; images?: ComposerImage[] }) => void;
+  onEditRerun: (
+    fromId: number,
+    text: string,
+    extra?: { prevKeys?: string[]; attachments?: ComposerAttachment[]; images?: ComposerImage[] },
+  ) => void;
   onCollapse: () => void;
   /** 会话附件常驻栏（跨轮可见的存留条目，随线程数据下发） */
   sessionChips?: SessionChip[];
@@ -110,6 +129,8 @@ export function ChatPane({
   onRemoveSessionChip?: (key: string) => void;
   /** 点 chip 预览的分派 */
   onOpenSessionChip?: (chip: SessionChip) => Preview | null | Promise<Preview | null>;
+  /** 对话出题结果卡的「去练习」：打开题集练习段并定位到新加入的题 */
+  onOpenQuiz?: (added: { questionIds: number[]; chapterId: number }) => void;
 }) {
   const [draft, setDraft] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -168,7 +189,12 @@ export function ChatPane({
     return null;
   }, [messages]);
 
-  function relaySend(instruction: string, attachments: ComposerAttachment[], quote: string | null, images: ComposerImage[]) {
+  function relaySend(
+    instruction: string,
+    attachments: ComposerAttachment[],
+    quote: string | null,
+    images: ComposerImage[],
+  ) {
     if (streaming || parked || !canSend) return;
     onSend(instruction, quote, attachments, images);
   }
@@ -244,7 +270,9 @@ export function ChatPane({
                                   ext: ak.ext ?? "",
                                   key: ak.key,
                                   ...(ak.size != null ? { size: ak.size } : {}),
-                                  ...(ak.image && ak.assetPath ? { assetPath: ak.assetPath, url: assetUrl(ak.assetPath) } : {}),
+                                  ...(ak.image && ak.assetPath
+                                    ? { assetPath: ak.assetPath, url: assetUrl(ak.assetPath) }
+                                    : {}),
                                   ...(!ak.image && ak.id != null ? { url: `/api/learn/files/${ak.id}` } : {}),
                                 });
                               }
@@ -317,17 +345,17 @@ export function ChatPane({
                   </>
                 )}
                 {!streaming && !parked && editingId !== m.id && m.id === lastUserId ? (
-                  <button
-                    onClick={() => {
-                      setEditingId(m.id);
-                      setDraft(m.content);
-                    }}
-                    title="编辑并重发"
-                    data-tt-side="bottom"
-                    className="absolute right-0 top-full z-10 mt-0.5 flex size-6 items-center justify-center rounded-md text-neutral-500 opacity-0 transition-opacity hover:bg-black/5 hover:text-neutral-800 focus-within:opacity-100 group-hover/user-row:opacity-100"
-                  >
-                    <Pencil size={14} />
-                  </button>
+                  <Tip label="编辑并重发" side="bottom">
+                    <button
+                      onClick={() => {
+                        setEditingId(m.id);
+                        setDraft(m.content);
+                      }}
+                      className="absolute right-0 top-full z-10 mt-0.5 flex size-6 items-center justify-center rounded-md text-neutral-500 opacity-0 transition-opacity hover:bg-black/5 hover:text-neutral-800 focus-within:opacity-100 group-hover/user-row:opacity-100"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  </Tip>
                 ) : null}
               </div>
             ) : (
@@ -354,6 +382,11 @@ export function ChatPane({
                     <ChapterResultDiff docEdit={m.docEdit} figureMap={figureMap} />
                   </div>
                 ) : null}
+                {m.quizAdded ? (
+                  <div className="mt-1.5">
+                    <QuizAddedCard added={m.quizAdded} onOpen={onOpenQuiz} />
+                  </div>
+                ) : null}
               </div>
             );
           })}
@@ -371,7 +404,9 @@ export function ChatPane({
                 </div>
               ) : null}
               {liveThought ? (
-                <div className={liveThoughtSegs.length || liveExec.some((e) => e.kind === "ask") ? "mt-1.5" : undefined}>
+                <div
+                  className={liveThoughtSegs.length || liveExec.some((e) => e.kind === "ask") ? "mt-1.5" : undefined}
+                >
                   <ThoughtBlock thought={liveThought} live={streamPhase === "thinking"} />
                 </div>
               ) : null}
@@ -394,15 +429,16 @@ export function ChatPane({
       {/* 输入 dock：挂起表单/门禁卡占槽位（ZCode 同机制），流式中发送钮变停止方块；内边距对齐 writer 底部列（px-1 pb-2 + 流底 pb-4 = 同 24px 呼吸） */}
       <div className="relative shrink-0 px-1 pb-2 pt-2">
         {jumpable ? (
-          <button
-            type="button"
-            aria-label="滚动到底部"
-            title="滚动到底部"
-            onClick={jumpToBottom}
-            className="absolute bottom-full left-1/2 z-30 mb-2 flex size-7 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-neutral-200/70 bg-white text-neutral-700 shadow-sm transition-colors hover:bg-neutral-100 hover:text-neutral-900"
-          >
-            <ArrowDown size={16} />
-          </button>
+          <Tip label="滚动到底部">
+            <button
+              type="button"
+              aria-label="滚动到底部"
+              onClick={jumpToBottom}
+              className="absolute bottom-full left-1/2 z-30 mb-2 flex size-7 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-neutral-200/70 bg-white text-neutral-700 shadow-sm transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+            >
+              <ArrowDown size={16} />
+            </button>
+          </Tip>
         ) : null}
         {parked && runHere ? (
           parked.kind === "ask" ? (
@@ -413,8 +449,10 @@ export function ChatPane({
         ) : streaming && runHere ? (
           <BorderBeam size="sm" colorVariant="ice" theme="light">
             <Composer
+              key={draftKey}
               ref={composerRef}
-              placeholder="对这一章提问，或让 AI 直接改正文…"
+              draftKey={draftKey}
+              placeholder="向 AI 提问，或让 AI 直接改正文…"
               disabled={!canSend}
               streaming
               onStop={onStop}
@@ -431,8 +469,10 @@ export function ChatPane({
           </BorderBeam>
         ) : (
           <Composer
+            key={draftKey}
             ref={composerRef}
-            placeholder="对这一章提问，或让 AI 直接改正文…"
+            draftKey={draftKey}
+            placeholder="向 AI 提问，或让 AI 直接改正文…"
             disabled={!canSend || parked != null}
             selections={selections}
             onRemoveSelection={onRemoveSelection}
@@ -447,6 +487,32 @@ export function ChatPane({
         )}
       </div>
       <FilePreview preview={bubbleImg} onClose={() => setBubbleImg(null)} />
+    </div>
+  );
+}
+
+/** 对话出题结果卡：一句话 + 去练习，不贴题目全文。 */
+function QuizAddedCard({
+  added,
+  onOpen,
+}: {
+  added: { count: number; questionIds: number[]; chapterId: number };
+  onOpen?: (added: { questionIds: number[]; chapterId: number }) => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border-[0.5px] border-[#eadfce] bg-[#faf7f0] px-3.5 py-3">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#f1e8d8] text-[#b08850]">
+        <Sparkles size={15} />
+      </span>
+      <p className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[#3f3324]">AI 加入 {added.count} 题</p>
+      <button
+        type="button"
+        className={DEMO_BTN_SAND}
+        onClick={() => onOpen?.({ questionIds: added.questionIds, chapterId: added.chapterId })}
+        disabled={!onOpen}
+      >
+        去练习
+      </button>
     </div>
   );
 }

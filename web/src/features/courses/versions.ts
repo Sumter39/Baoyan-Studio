@@ -3,8 +3,8 @@ import { applyPatch, structuredPatch } from "diff";
 import { figureRefs } from "@/features/courses/md";
 import { mdDiffCounts, mdWords } from "@/features/courses/md-diff";
 
-/** 版本动作：init(链种子) | generate(对话改写) | save(手动保存) | restore(恢复到此版)——与 writer 版本链同枚举 */
-export type CourseVersionAction = "init" | "generate" | "save" | "restore";
+/** 版本动作：init(链种子) | generate(对话改写) | save(手动保存) | restore(恢复到此版) | import(课件生成/并入/摘除)——与 writer 版本链同枚举 */
+export type CourseVersionAction = "init" | "generate" | "save" | "restore" | "import";
 
 /** 检查点策略（git pack 思路）：距上次全量满 CHECKPOINT_EVERY 版、或 patch 体积超过全量六成，改存全量 */
 const CHECKPOINT_EVERY = 20;

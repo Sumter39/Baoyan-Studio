@@ -8,6 +8,21 @@ import { VersionGraphDialog, type GraphCommit, type GraphDetailBlock } from "@/c
 import type { WorkbenchChapter } from "@/features/courses/workbench/tabs";
 
 type VersionRow = GraphCommit & { prompt: string | null; hint: string | null };
+type VersionSnapshot = { rows: VersionRow[]; headId: number | null };
+
+async function fetchVersionRows(courseId: number): Promise<VersionSnapshot> {
+  const res = await fetch(`/api/learn/versions?courseId=${courseId}`);
+  const j = (await res.json()) as {
+    ok?: boolean;
+    headId?: number | null;
+    versions?: (Omit<VersionRow, "hint"> & { chapterHint: string | null })[];
+  };
+  if (!j.ok) return { rows: [], headId: null };
+  return {
+    rows: (j.versions ?? []).map((v) => ({ ...v, hint: v.chapterHint })),
+    headId: j.headId ?? null,
+  };
+}
 
 /**
  * 课程版本图谱弹窗：一门课一条链（跨对话共用）。数据自取（GET /api/learn/versions?courseId=，
@@ -19,12 +34,15 @@ export function CourseVersionGraph({
   courseName,
   onRestored,
   onClose,
+  readOnly = false,
 }: {
   courseId: number;
   courseName: string;
   /** 恢复成功：workbench 用新 md + 服务端重建的章节刷新快照（弹窗保持打开，图谱出现恢复节点） */
   onRestored: (md: string, chapters: WorkbenchChapter[]) => void;
   onClose: () => void;
+  /** 只读档（演示页用）：可浏览节点与 diff，不提供恢复入口，保证零写入 */
+  readOnly?: boolean;
 }) {
   const [rows, setRows] = useState<VersionRow[] | null>(null);
   const [headId, setHeadId] = useState<number | null>(null);
@@ -33,26 +51,30 @@ export function CourseVersionGraph({
 
   const fetchRows = useCallback(async () => {
     try {
-      const res = await fetch(`/api/learn/versions?courseId=${courseId}`);
-      const j = (await res.json()) as {
-        ok?: boolean;
-        headId?: number | null;
-        versions?: (Omit<VersionRow, "hint"> & { chapterHint: string | null })[];
-      };
-      if (j.ok) {
-        setRows((j.versions ?? []).map((v) => ({ ...v, hint: v.chapterHint })));
-        setHeadId(j.headId ?? null);
-      } else {
-        setRows([]);
-      }
+      const next = await fetchVersionRows(courseId);
+      setRows(next.rows);
+      setHeadId(next.headId);
     } catch {
       setRows([]);
+      setHeadId(null);
     }
   }, [courseId]);
 
   useEffect(() => {
-    void fetchRows();
-  }, [fetchRows]);
+    let active = true;
+    void fetchVersionRows(courseId)
+      .then((next) => {
+        if (!active) return;
+        setRows(next.rows);
+        setHeadId(next.headId);
+      })
+      .catch(() => {
+        if (active) setRows([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
 
   // 指令解析：messageId = 该版对应的助手消息，指令文本服务端已解析好随行返回
   const promptById = useMemo(() => {
@@ -72,7 +94,7 @@ export function CourseVersionGraph({
         node: <div className="whitespace-pre-wrap break-words">{b.text}</div>,
       }));
     },
-    [courseId],
+    [],
   );
 
   async function doRestore(node: GraphCommit) {
@@ -106,8 +128,8 @@ export function CourseVersionGraph({
           title={`版本图谱 · ${courseName}`}
           detailLoader={detailLoader}
           promptOfMessage={(mid) => promptById.get(mid) ?? null}
-          restoreHint="把整篇 MD 恢复到这个版本（对话历史不变）"
-          onRestoreRequest={(n) => setConfirmNode(n)}
+          restoreHint={readOnly ? "演示模式：只读浏览，不提供恢复" : "把整篇 MD 恢复到这个版本（对话历史不变）"}
+          onRestoreRequest={readOnly ? () => {} : (n) => setConfirmNode(n)}
         />
       ) : null}
       <ConfirmDialog
