@@ -1,6 +1,18 @@
 "use client";
 
-import { Check, Download, Eye, FileText, GripVertical, Image as ImageIcon, Pencil, Upload, Wand2, Trash2 } from "lucide-react";
+import { Tip } from "@/components/ui/tooltip";
+import {
+  Check,
+  Download,
+  Eye,
+  FileText,
+  GripVertical,
+  Image as ImageIcon,
+  Pencil,
+  Upload,
+  Wand2,
+  Trash2,
+} from "lucide-react";
 import { fileUrl, type Preview } from "@/components/preview/file-preview";
 import { IMAGE_EXTS, previewKind } from "@/lib/files/preview-kind";
 import { cn, fmtSize } from "@/lib/utils";
@@ -66,12 +78,8 @@ export function FolderFileGroup({
   if (!source) return null;
   const derived = rows.filter((r) => r.id !== source.id);
   // 优先取有文件的 pdf 行，避免历史占位行干扰
-  const pdf =
-    derived.find((r) => r.kind === "pdf" && r.stored) ??
-    derived.find((r) => r.kind === "pdf");
-  const images = derived
-    .filter((r) => r.kind === "image")
-    .sort((a, b) => a.pageNo - b.pageNo);
+  const pdf = derived.find((r) => r.kind === "pdf" && r.stored) ?? derived.find((r) => r.kind === "pdf");
+  const images = derived.filter((r) => r.kind === "image").sort((a, b) => a.pageNo - b.pageNo);
   const staleWithFile = derived.filter((r) => r.stale && r.stored).length;
   const editingThis = editing?.id === source.id;
   const isPdfSource = source.ext === "pdf";
@@ -95,218 +103,201 @@ export function FolderFileGroup({
 
   return (
     <>
-    {/* 组头：拖拽把手 + 名称（可重命名）+ 状态 + 操作 */}
-    <div className="flex flex-wrap items-center gap-2">
-      <span
-        onPointerDown={onDragHandlePointerDown}
-        style={{ touchAction: "none" }}
-        title="拖动排序"
-        className="flex size-6 cursor-grab items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-600 active:cursor-grabbing"
-      >
-        <GripVertical size={13} />
-      </span>
-      {editingThis ? (
-        <>
-          <input
-            autoFocus
-            value={editing.value}
-            onChange={(e) => onEditChange({ id: source.id, value: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && editing.value.trim())
-                onRename(source.id, editing.value.trim());
-              if (e.key === "Escape") onEditChange(null);
-            }}
-            className="h-7 w-52 rounded-md border border-border-subtle px-2 text-[13px] outline-none"
-          />
-          <button
-            onClick={() => editing.value.trim() && onRename(source.id, editing.value.trim())}
-            className="flex size-7 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-100"
-            title="保存"
+      {/* 组头：拖拽把手 + 名称（可重命名）+ 状态 + 操作 */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Tip label="拖动排序">
+          <span
+            onPointerDown={onDragHandlePointerDown}
+            style={{ touchAction: "none" }}
+            className="flex size-6 cursor-grab items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-600 active:cursor-grabbing"
           >
-            <Check size={14} />
-          </button>
-        </>
-      ) : (
-        <>
-          <span className="text-[13.5px] font-semibold text-content-emphasis">
-            {group}
+            <GripVertical size={13} />
           </span>
-          <button
-            onClick={() => onEditChange({ id: source.id, value: group })}
-            className="flex size-6 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
-            title="重命名"
-          >
-            <Pencil size={12} />
-          </button>
-        </>
-      )}
-      {staleWithFile > 0 ? (
-        <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-amber-700">
-          已过期
-        </span>
-      ) : null}
-      <label
-        className={cn(
-          "ml-auto flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle px-2 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50",
-          busy ? "pointer-events-none opacity-50" : "",
-        )}
-      >
-        <Upload size={12} />
-        替换源文件
-        <input
-          type="file"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onReplace(source.id, f);
-            e.target.value = "";
-          }}
-        />
-      </label>
-      <button
-        onClick={() => onDelete(source.id, group)}
-        disabled={busy}
-        title="删除"
-        className="flex size-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-      >
-        <Trash2 size={13} />
-      </button>
-    </div>
-
-    {/* 文件行 */}
-    <div className="mt-2.5 flex flex-col gap-1">
-      {/* 源文件：预览优先用组内 PDF 版（doc/docx），下载永远是源文件本身 */}
-      <FileLine
-        icon={kindIcon(source)}
-        name={source.name}
-        size={source.stored ? source.size : undefined}
-        status={source.stored ? undefined : "missing"}
-        suffix="源文件"
-        preview={sourcePreview}
-        download={source.stored ? { id: source.id, name: source.name } : undefined}
-        onPreview={onOpenPreview}
-      />
-
-      {/* PDF 版行（PDF/图片源不重复显示；不可生成类型没有 PDF 版就不显示占位） */}
-      {!isPdfSource &&
-        !isImageSource &&
-        (pdf ? (
-          <FileLine
-            icon={FileText}
-            name={pdf.name}
-            size={pdf.stored ? pdf.size : undefined}
-            status={!pdf.stored ? "missing" : pdf.stale ? "stale" : undefined}
-            preview={
-              pdf.stored ? { kind: "pdf", id: pdf.id, name: pdf.name } : undefined
-            }
-            download={
-              pdf.stored ? { id: pdf.id, name: pdf.name } : undefined
-            }
-            onPreview={onOpenPreview}
-          />
-        ) : canDerive ? (
-          <FileLine icon={FileText} name={`${group}.pdf`} status="missing" />
-        ) : null)}
-
-      {/* 逐页图片：合并为一行区间显示 */}
-      {images.length > 0 ? (
-        <FileLine
-          icon={ImageIcon}
-          name={
-            images.length === 1
-              ? images[0].name
-              : `${group}_image-01 ~ ${String(images.length).padStart(2, "0")}.png`
-          }
-          size={images.reduce((sum, r) => sum + r.size, 0)}
-          status={images.some((r) => r.stale) ? "stale" : undefined}
-          preview={{
-            kind: "gallery",
-            name: `${group}（${images.length} 页）`,
-            images: images.map((r) => ({ id: r.id, name: r.name })),
-          }}
-          onPreview={onOpenPreview}
-          onDownloadEach={() =>
-            onDownloadEach(images.map((r) => ({ id: r.id, name: r.name })))
-          }
-        />
-      ) : !isImageSource && canDerive ? (
-        <FileLine icon={ImageIcon} name={`${group}_image.png`} status="missing" />
-      ) : null}
-
-      {/* 生成按钮：仅 PDF/Word 源显示；有缺失（缺 pdf 或缺图片）即显示，PDF 源只差图片时文案不同；完成后显示「已完成」数秒。
-          生成中哪怕数据还是旧的（图片行尚未从服务端刷回来）也要显示，否则进度条根本没位置 */}
-      {isDone ||
-      !!cardProg ||
-      (canDerive &&
-        !isPdfSource &&
-        (!pdf || !pdf.stored || pdf.stale || images.length === 0)) ||
-      (isPdfSource && images.length === 0) ? (
-        (() => {
-          const pct = cardProg ? Math.min(100, cardProg.pct) : 0;
-          if (isDone) {
-            return (
-              <span
-                className="relative mt-1 inline-flex h-7 w-fit items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 text-[12px] font-medium text-emerald-700 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
-                style={{ animation: "fade-in 200ms ease-out" }}
-              >
-                <Check size={12} /> 已完成
-              </span>
-            );
-          }
-          return (
-            <span
-              className="relative mt-1 inline-flex w-fit rounded-lg isolate"
-              style={
-                cardProg
-                  ? { boxShadow: "0 0 14px rgba(139, 92, 246, 0.45)" }
-                  : undefined
-              }
-            >
-              {cardProg ? (
-                <span className="pointer-events-none absolute -inset-[1.5px] z-0 overflow-hidden rounded-lg">
-                  <span
-                    className="absolute left-1/2 top-1/2 size-[300%] -translate-x-1/2 -translate-y-1/2 animate-spin"
-                    style={{
-                      background:
-                        "conic-gradient(from 0deg, transparent 0deg, #22d3ee 50deg, #3b82f6 100deg, #8b5cf6 150deg, #ec4899 200deg, #f59e0b 250deg, transparent 310deg)",
-                    }}
-                  />
-                </span>
-              ) : null}
+        </Tip>
+        {editingThis ? (
+          <>
+            <input
+              autoFocus
+              value={editing.value}
+              onChange={(e) => onEditChange({ id: source.id, value: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && editing.value.trim()) onRename(source.id, editing.value.trim());
+                if (e.key === "Escape") onEditChange(null);
+              }}
+              className="h-7 w-52 rounded-md border border-border-subtle px-2 text-[13px] outline-none"
+            />
+            <Tip label="保存">
               <button
-                onClick={() => onDerive(source.id)}
-                disabled={!!cardProg}
-                style={cardProg ? { backgroundColor: "#fff" } : undefined}
-                className="relative z-10 flex h-7 w-fit items-center gap-1 overflow-hidden rounded-lg border border-border-subtle px-2 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50 disabled:opacity-80"
+                onClick={() => editing.value.trim() && onRename(source.id, editing.value.trim())}
+                className="flex size-7 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-100"
               >
-                {cardProg ? (
-                  <span
-                    aria-hidden
-                    className="absolute inset-y-0 left-0 bg-[#ede9fe]"
-                    style={{ width: `${pct}%`, transition: "width 450ms ease-out" }}
-                  />
-                ) : null}
-                <span className="relative z-10 flex items-center gap-1">
-                  <Wand2
-                    size={12}
-                    style={
-                      cardProg
-                        ? { animation: "wand-wiggle 0.9s ease-in-out infinite" }
-                        : undefined
-                    }
-                  />
-                  {cardProg
-                    ? cardProg.label
-                    : isPdfSource || (pdf && pdf.stored && !pdf.stale)
-                      ? "生成逐页图片"
-                      : "生成 PDF 与逐页图片"}
-                </span>
+                <Check size={14} />
               </button>
-            </span>
-          );
-        })()
-      ) : null}
-    </div>
+            </Tip>
+          </>
+        ) : (
+          <>
+            <span className="text-[13.5px] font-semibold text-content-emphasis">{group}</span>
+            <Tip label="重命名">
+              <button
+                onClick={() => onEditChange({ id: source.id, value: group })}
+                className="flex size-6 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              >
+                <Pencil size={12} />
+              </button>
+            </Tip>
+          </>
+        )}
+        {staleWithFile > 0 ? (
+          <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-amber-700">
+            已过期
+          </span>
+        ) : null}
+        <label
+          className={cn(
+            "ml-auto flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle px-2 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50",
+            busy ? "pointer-events-none opacity-50" : "",
+          )}
+        >
+          <Upload size={12} />
+          替换源文件
+          <input
+            type="file"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onReplace(source.id, f);
+              e.target.value = "";
+            }}
+          />
+        </label>
+        <Tip label="删除">
+          <button
+            onClick={() => onDelete(source.id, group)}
+            disabled={busy}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+          >
+            <Trash2 size={13} />
+          </button>
+        </Tip>
+      </div>
+
+      {/* 文件行 */}
+      <div className="mt-2.5 flex flex-col gap-1">
+        {/* 源文件：预览优先用组内 PDF 版（doc/docx），下载永远是源文件本身 */}
+        <FileLine
+          icon={kindIcon(source)}
+          name={source.name}
+          size={source.stored ? source.size : undefined}
+          status={source.stored ? undefined : "missing"}
+          suffix="源文件"
+          preview={sourcePreview}
+          download={source.stored ? { id: source.id, name: source.name } : undefined}
+          onPreview={onOpenPreview}
+        />
+
+        {/* PDF 版行（PDF/图片源不重复显示；不可生成类型没有 PDF 版就不显示占位） */}
+        {!isPdfSource &&
+          !isImageSource &&
+          (pdf ? (
+            <FileLine
+              icon={FileText}
+              name={pdf.name}
+              size={pdf.stored ? pdf.size : undefined}
+              status={!pdf.stored ? "missing" : pdf.stale ? "stale" : undefined}
+              preview={pdf.stored ? { kind: "pdf", id: pdf.id, name: pdf.name } : undefined}
+              download={pdf.stored ? { id: pdf.id, name: pdf.name } : undefined}
+              onPreview={onOpenPreview}
+            />
+          ) : canDerive ? (
+            <FileLine icon={FileText} name={`${group}.pdf`} status="missing" />
+          ) : null)}
+
+        {/* 逐页图片：合并为一行区间显示 */}
+        {images.length > 0 ? (
+          <FileLine
+            icon={ImageIcon}
+            name={
+              images.length === 1 ? images[0].name : `${group}_image-01 ~ ${String(images.length).padStart(2, "0")}.png`
+            }
+            size={images.reduce((sum, r) => sum + r.size, 0)}
+            status={images.some((r) => r.stale) ? "stale" : undefined}
+            preview={{
+              kind: "gallery",
+              name: `${group}（${images.length} 页）`,
+              images: images.map((r) => ({ id: r.id, name: r.name })),
+            }}
+            onPreview={onOpenPreview}
+            onDownloadEach={() => onDownloadEach(images.map((r) => ({ id: r.id, name: r.name })))}
+          />
+        ) : !isImageSource && canDerive ? (
+          <FileLine icon={ImageIcon} name={`${group}_image.png`} status="missing" />
+        ) : null}
+
+        {/* 生成按钮：仅 PDF/Word 源显示；有缺失（缺 pdf 或缺图片）即显示，PDF 源只差图片时文案不同；完成后显示「已完成」数秒。
+          生成中哪怕数据还是旧的（图片行尚未从服务端刷回来）也要显示，否则进度条根本没位置 */}
+        {isDone ||
+        !!cardProg ||
+        (canDerive && !isPdfSource && (!pdf || !pdf.stored || pdf.stale || images.length === 0)) ||
+        (isPdfSource && images.length === 0)
+          ? (() => {
+              const pct = cardProg ? Math.min(100, cardProg.pct) : 0;
+              if (isDone) {
+                return (
+                  <span
+                    className="relative mt-1 inline-flex h-7 w-fit items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 text-[12px] font-medium text-emerald-700 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+                    style={{ animation: "fade-in 200ms ease-out" }}
+                  >
+                    <Check size={12} /> 已完成
+                  </span>
+                );
+              }
+              return (
+                <span
+                  className="relative mt-1 inline-flex w-fit rounded-lg isolate"
+                  style={cardProg ? { boxShadow: "0 0 14px rgba(139, 92, 246, 0.45)" } : undefined}
+                >
+                  {cardProg ? (
+                    <span className="pointer-events-none absolute -inset-[1.5px] z-0 overflow-hidden rounded-lg">
+                      <span
+                        className="absolute left-1/2 top-1/2 size-[300%] -translate-x-1/2 -translate-y-1/2 animate-spin"
+                        style={{
+                          background:
+                            "conic-gradient(from 0deg, transparent 0deg, #22d3ee 50deg, #3b82f6 100deg, #8b5cf6 150deg, #ec4899 200deg, #f59e0b 250deg, transparent 310deg)",
+                        }}
+                      />
+                    </span>
+                  ) : null}
+                  <button
+                    onClick={() => onDerive(source.id)}
+                    disabled={!!cardProg}
+                    style={cardProg ? { backgroundColor: "#fff" } : undefined}
+                    className="relative z-10 flex h-7 w-fit items-center gap-1 overflow-hidden rounded-lg border border-border-subtle px-2 text-[12px] text-neutral-600 transition-colors hover:bg-neutral-50 disabled:opacity-80"
+                  >
+                    {cardProg ? (
+                      <span
+                        aria-hidden
+                        className="absolute inset-y-0 left-0 bg-[#ede9fe]"
+                        style={{ width: `${pct}%`, transition: "width 450ms ease-out" }}
+                      />
+                    ) : null}
+                    <span className="relative z-10 flex items-center gap-1">
+                      <Wand2
+                        size={12}
+                        style={cardProg ? { animation: "wand-wiggle 0.9s ease-in-out infinite" } : undefined}
+                      />
+                      {cardProg
+                        ? cardProg.label
+                        : isPdfSource || (pdf && pdf.stored && !pdf.stale)
+                          ? "生成逐页图片"
+                          : "生成 PDF 与逐页图片"}
+                    </span>
+                  </button>
+                </span>
+              );
+            })()
+          : null}
+      </div>
     </>
   );
 }
@@ -347,31 +338,34 @@ function FileLine({
       {preview || download || onDownloadEach ? (
         <span className="flex shrink-0 items-center gap-0.5">
           {preview ? (
-            <button
-              onClick={() => onPreview?.(preview)}
-              title="预览"
-              className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
-            >
-              <Eye size={13} />
-            </button>
+            <Tip label="预览">
+              <button
+                onClick={() => onPreview?.(preview)}
+                className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <Eye size={13} />
+              </button>
+            </Tip>
           ) : null}
           {onDownloadEach ? (
-            <button
-              onClick={onDownloadEach}
-              title="逐页下载"
-              className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
-            >
-              <Download size={13} />
-            </button>
+            <Tip label="逐页下载">
+              <button
+                onClick={onDownloadEach}
+                className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <Download size={13} />
+              </button>
+            </Tip>
           ) : download ? (
-            <a
-              href={fileUrl(download.id, true)}
-              download={download.name}
-              title="下载"
-              className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
-            >
-              <Download size={13} />
-            </a>
+            <Tip label="下载">
+              <a
+                href={fileUrl(download.id, true)}
+                download={download.name}
+                className="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <Download size={13} />
+              </a>
+            </Tip>
           ) : null}
         </span>
       ) : null}

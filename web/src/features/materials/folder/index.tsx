@@ -99,7 +99,7 @@ export function FolderView({
       })
       .catch(() => toast.error("排序保存失败"));
   }
-  const drag = useCardDrag({ keys: names, onPersist: persistOrder });
+  const { listRef, ordered, ...drag } = useCardDrag({ keys: names, onPersist: persistOrder });
 
   const [busy, setBusy] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
@@ -206,7 +206,8 @@ export function FolderView({
             setTimeout(
               () =>
                 setDoneIds((s) => {
-                  const { [id]: _, ...rest } = s;
+                  const rest = { ...s };
+                  delete rest[id];
                   return rest;
                 }),
               3500,
@@ -409,8 +410,8 @@ export function FolderView({
             还没有文件，点击右上角「新建文件」上传
           </div>
         ) : (
-          <div ref={drag.listRef} className="divide-y divide-border-subtle">
-            {drag.ordered.map((group) => {
+          <div ref={listRef} className="divide-y divide-border-subtle">
+            {ordered.map((group) => {
               const rows = groups.get(group)!;
               const source = rows.find((r) => r.kind === "source");
               if (!source) return null;

@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, useState } from "react";
 import { Download, FileText, X } from "lucide-react";
 import { DocxPreview } from "@/components/preview/docx-preview";
@@ -12,8 +13,7 @@ import { TextView } from "@/components/preview/text-view";
 import { ZoomBar } from "@/components/preview/zoom-bar";
 import { previewKind } from "@/lib/files/preview-kind";
 
-const kb = (n: number) =>
-  n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
 
 /** 可复用的文件预览弹窗：url 生成器由调用方传入（材料库 / 院校 / 邮件附件共用） */
 export function FilePreview({
@@ -37,10 +37,7 @@ export function FilePreview({
   }, [onClose]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 sm:p-8"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 sm:p-8" onClick={onClose}>
       <div
         className="flex h-full max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
@@ -55,13 +52,14 @@ export function FilePreview({
           >
             <Download size={11} /> 下载
           </a>
-          <button
-            onClick={onClose}
-            title="关闭"
-            className="flex size-6 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
-          >
-            <X size={14} />
-          </button>
+          <Tip label="关闭">
+            <button
+              onClick={onClose}
+              className="flex size-6 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-800"
+            >
+              <X size={14} />
+            </button>
+          </Tip>
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto scroll-inset-b bg-neutral-100">
@@ -93,9 +91,7 @@ export function FilePreview({
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
               <FileText size={22} className="text-neutral-300" />
-              <p className="text-[12px] text-neutral-500">
-                {ext ? `.${ext} 不能在线预览` : "该格式不能在线预览"}
-              </p>
+              <p className="text-[12px] text-neutral-500">{ext ? `.${ext} 不能在线预览` : "该格式不能在线预览"}</p>
               <a
                 href={url(true)}
                 className="rounded-lg border border-border-subtle bg-white px-2.5 py-1 text-[11px] text-neutral-600 hover:border-neutral-300 hover:text-neutral-900"

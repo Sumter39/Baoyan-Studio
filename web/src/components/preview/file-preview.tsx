@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useState } from "react";
 import { Download, FileText, Image as ImageIcon, X } from "lucide-react";
 import { DocxPreview } from "@/components/preview/docx-preview";
@@ -24,8 +25,7 @@ export type Preview =
   | { kind: "gallery"; name: string; images: { id: number; name: string }[] };
 
 /** 文件接口 URL：预览与下载共用 */
-export const fileUrl = (id: number, dl = false) =>
-  `/api/files/file?id=${id}${dl ? "&dl=1" : ""}`;
+export const fileUrl = (id: number, dl = false) => `/api/files/file?id=${id}${dl ? "&dl=1" : ""}`;
 
 /** 扩展名 → 预览对象（图片/文档分派；src 缺省走材料库接口，课件等传 override）。
  *  会话附件栏 chip、composer 卡等没有现成 Preview 的入口共用 */
@@ -95,22 +95,11 @@ function GalleryImages({ images }: { images: { id: number; name: string }[] }) {
 }
 
 /** 文件预览弹窗（受控）：pdf/iframe、docx/doc 解析、单图、逐页图片长列；preview 为 null 时不渲染 */
-export function FilePreview({
-  preview,
-  onClose,
-}: {
-  preview: Preview | null;
-  onClose: () => void;
-}) {
+export function FilePreview({ preview, onClose }: { preview: Preview | null; onClose: () => void }) {
   if (!preview) return null;
 
   // 内容 URL：调用方可带 src 指向别的文件后端（课件 /api/learn/files/N），缺省走材料库接口
-  const src =
-    "src" in preview && preview.src
-      ? preview.src
-      : "id" in preview
-        ? fileUrl(preview.id)
-        : "";
+  const src = "src" in preview && preview.src ? preview.src : "id" in preview ? fileUrl(preview.id) : "";
   // 下载只对落在文件库里的条目有意义（材料库带 dl 参数给原始文件名；单图/贴图不提供）
   const downloadHref = "id" in preview ? `${src}${src.includes("?") ? "&" : "?"}dl=1` : null;
 
@@ -137,29 +126,29 @@ export function FilePreview({
             <span className="min-w-0 truncate text-[13.5px] font-medium text-content-emphasis">
               {preview.name}
               {"via" in preview && preview.via ? (
-                <span className="ml-2 text-[11px] font-normal text-neutral-400">
-                  {preview.via}
-                </span>
+                <span className="ml-2 text-[11px] font-normal text-neutral-400">{preview.via}</span>
               ) : null}
             </span>
           </div>
           {downloadHref ? (
-            <a
-              href={downloadHref}
-              download
-              title="下载"
+            <Tip label="下载">
+              <a
+                href={downloadHref}
+                download
+                className="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <Download size={14} />
+              </a>
+            </Tip>
+          ) : null}
+          <Tip label="关闭">
+            <button
+              onClick={onClose}
               className="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
             >
-              <Download size={14} />
-            </a>
-          ) : null}
-          <button
-            onClick={onClose}
-            title="关闭"
-            className="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
-          >
-            <X size={15} />
-          </button>
+              <X size={15} />
+            </button>
+          </Tip>
         </div>
         {/* 内容 */}
         <div className="flex min-h-0 flex-1 flex-col bg-neutral-100">
@@ -176,20 +165,14 @@ export function FilePreview({
           ) : preview.kind === "sheet" ? (
             <SheetView key={preview.id} src={src} ext={preview.ext} />
           ) : preview.kind === "text" ? (
-            <TextView
-              key={preview.id}
-              src={src}
-              markdown={preview.ext === "md" || preview.ext === "markdown"}
-            />
+            <TextView key={preview.id} src={src} markdown={preview.ext === "md" || preview.ext === "markdown"} />
           ) : preview.kind === "unsupported" ? (
             <div className="flex h-full flex-col items-center justify-center gap-5 p-8 text-center">
               <span className="flex size-20 items-center justify-center rounded-[22px] bg-neutral-200/70 text-neutral-400">
                 <FileText size={32} strokeWidth={1.5} />
               </span>
               <div className="space-y-1.5">
-                <p className="text-[15px] font-medium text-neutral-700">
-                  .{preview.ext} 暂不支持在线预览
-                </p>
+                <p className="text-[15px] font-medium text-neutral-700">.{preview.ext} 暂不支持在线预览</p>
                 <p className="text-[12.5px] text-neutral-400">下载后可用本地应用打开</p>
               </div>
               <a

@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { Fragment, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { GripVertical } from "lucide-react";
@@ -10,15 +11,9 @@ import { useCardDrag } from "@/hooks/use-card-drag";
 type Kind = "experience" | "award";
 
 /** 经历库 / 奖励库的行容器：把手悬停出现在行左缘，拖动排序后 POST /api/reorder 落库 */
-export function DragRows({
-  kind,
-  items,
-}: {
-  kind: Kind;
-  items: { id: number; node: ReactNode }[];
-}) {
+export function DragRows({ kind, items }: { kind: Kind; items: { id: number; node: ReactNode }[] }) {
   const router = useRouter();
-  const drag = useCardDrag({
+  const { listRef, ordered, ...drag } = useCardDrag({
     keys: items.map((it) => String(it.id)),
     onPersist: async (ordered) => {
       if (await reorderRows(kind, ordered.map(Number))) router.refresh();
@@ -26,8 +21,8 @@ export function DragRows({
   });
 
   return (
-    <div ref={drag.listRef}>
-      {drag.ordered.map((key) => {
+    <div ref={listRef}>
+      {ordered.map((key) => {
         const item = items.find((it) => String(it.id) === key);
         if (!item) return null;
         const active = drag.isActive(key);
@@ -44,20 +39,19 @@ export function DragRows({
                 active && "z-50 cursor-grabbing rounded-xl bg-white shadow-xl ring-1 ring-black/10",
               )}
               style={
-                active
-                  ? { position: "fixed", width: drag.width, left: 0, top: 0, willChange: "transform" }
-                  : undefined
+                active ? { position: "fixed", width: drag.width, left: 0, top: 0, willChange: "transform" } : undefined
               }
             >
               {item.node}
-              <span
-                onPointerDown={(e) => drag.onHandlePointerDown(e, key)}
-                style={{ touchAction: "none" }}
-                title="拖动排序"
-                className="absolute inset-y-0 left-0 z-10 flex w-7 cursor-grab items-center justify-center text-neutral-300 transition-colors hover:text-neutral-600 active:cursor-grabbing"
-              >
-                <GripVertical size={13} />
-              </span>
+              <Tip label="拖动排序">
+                <span
+                  onPointerDown={(e) => drag.onHandlePointerDown(e, key)}
+                  style={{ touchAction: "none" }}
+                  className="absolute inset-y-0 left-0 z-10 flex w-7 cursor-grab items-center justify-center text-neutral-300 transition-colors hover:text-neutral-600 active:cursor-grabbing"
+                >
+                  <GripVertical size={13} />
+                </span>
+              </Tip>
             </div>
             {active ? (
               <div

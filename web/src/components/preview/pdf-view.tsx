@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { readSessionMemory, useScrollMemory, writeSessionMemory } from "@/hooks/use-scroll-memory";
 import { PdfFind, type PdfFindBus } from "./find";
 import { ZoomBar, clampZoom, useCtrlWheelZoom, ZOOM_STEP } from "./zoom-bar";
 import "pdfjs-dist/web/pdf_viewer.css";
@@ -13,14 +14,15 @@ const PAGE_MAX_WIDTH = 794;
 const PAGE_GUTTER = 24;
 
 /** PDF 原始文件直接预览：连续滚动、适宽、文字层可选可搜，不做批注/版面块等增强 */
-export function PdfView({ src, className }: { src: string; className?: string }) {
-  const hostRef = useRef<HTMLDivElement>(null);
+export function PdfView({ src, className, active = true, memoryKey }: { src: string; className?: string; active?: boolean; memoryKey?: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [findBus, setFindBus] = useState<PdfFindBus | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [zoomHydrated, setZoomHydrated] = useState(false);
+  const hostRef = useScrollMemory(memoryKey ? `${memoryKey}:scroll` : null, active, state === "ok");
   // pagesinit 闭包里拿不到最新 zoom，走 ref；zoom 变化时经 applyRef 重算页宽
   const zoomRef = useRef(1);
   const applyRef = useRef<(() => void) | null>(null);
@@ -133,13 +135,28 @@ export function PdfView({ src, className }: { src: string; className?: string })
       }
       void loadingTask?.destroy();
     };
-  }, [src]);
+  }, [src, hostRef]);
+
+  useEffect(() => {
+    if (!memoryKey) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setZoomHydrated(true);
+      return;
+    }
+    const memory = readSessionMemory<{ zoom?: number }>(`${memoryKey}:zoom`);
+    if (memory?.zoom != null && Number.isFinite(memory.zoom)) setZoom(clampZoom(memory.zoom));
+    setZoomHydrated(true);
+  }, [memoryKey]);
+
+  useEffect(() => {
+    if (memoryKey && zoomHydrated) writeSessionMemory(`${memoryKey}:zoom`, { zoom });
+  }, [memoryKey, zoom, zoomHydrated]);
 
   // zoom 变化时宿主盒尺寸未必变（RO 不触发），显式重算一次页宽
   useEffect(() => {
     zoomRef.current = zoom;
     applyRef.current?.();
-  }, [zoom]);
+  }, [zoom, hostRef]);
   const stepZoom = useCallback(
     (dir: 1 | -1) => setZoom((current) => clampZoom(current + dir * ZOOM_STEP)),
     [],

@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useEffect, type ReactNode, type RefObject } from "react";
 import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -13,11 +14,7 @@ export function clampZoom(value: number) {
 }
 
 /** Ctrl + 滚轮缩放，和 Excel 一致；React 的 onWheel 是 passive，必须原生监听才能拦掉页面缩放 */
-export function useCtrlWheelZoom(
-  ref: RefObject<HTMLElement | null>,
-  enabled: boolean,
-  onStep: (dir: 1 | -1) => void,
-) {
+export function useCtrlWheelZoom(ref: RefObject<HTMLElement | null>, enabled: boolean, onStep: (dir: 1 | -1) => void) {
   useEffect(() => {
     if (!enabled) return;
     const el = ref.current;
@@ -49,23 +46,21 @@ export function ZoomBar({
 }) {
   return (
     <div
-      className={cn(
-        "flex h-9 shrink-0 items-center gap-1 border-t border-border-subtle bg-neutral-50 px-2",
-        className,
-      )}
+      className={cn("flex h-9 shrink-0 items-center gap-1 border-t border-border-subtle bg-neutral-50 px-2", className)}
     >
       <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
       <div className="ml-2 flex shrink-0 items-center gap-0.5 border-l border-border-subtle pl-2">
-        <button
-          type="button"
-          title="缩小"
-          aria-label="缩小"
-          disabled={zoom <= ZOOM_MIN}
-          onClick={() => onChange(clampZoom(zoom - ZOOM_STEP))}
-          className="flex size-6 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-white hover:text-neutral-800 disabled:pointer-events-none disabled:opacity-35"
-        >
-          <Minus size={13} strokeWidth={2} />
-        </button>
+        <Tip label="缩小">
+          <button
+            type="button"
+            aria-label="缩小"
+            disabled={zoom <= ZOOM_MIN}
+            onClick={() => onChange(clampZoom(zoom - ZOOM_STEP))}
+            className="flex size-6 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-white hover:text-neutral-800 disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Minus size={13} strokeWidth={2} />
+          </button>
+        </Tip>
         <input
           type="range"
           aria-label="缩放比例"
@@ -76,24 +71,26 @@ export function ZoomBar({
           onChange={(event) => onChange(clampZoom(Number(event.target.value) / 100))}
           className="h-4 w-[72px] cursor-grab accent-neutral-500 active:cursor-grabbing [&::-webkit-slider-thumb]:transition-transform [&:active::-webkit-slider-thumb]:scale-95 [&:hover::-webkit-slider-thumb]:scale-110"
         />
-        <button
-          type="button"
-          title="放大"
-          aria-label="放大"
-          disabled={zoom >= ZOOM_MAX}
-          onClick={() => onChange(clampZoom(zoom + ZOOM_STEP))}
-          className="flex size-6 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-white hover:text-neutral-800 disabled:pointer-events-none disabled:opacity-35"
-        >
-          <Plus size={13} strokeWidth={2} />
-        </button>
-        <button
-          type="button"
-          title="重置为 100%"
-          onClick={() => onChange(1)}
-          className="w-10 text-right text-[11px] tabular-nums text-neutral-500 transition-colors hover:text-neutral-800"
-        >
-          {Math.round(zoom * 100)}%
-        </button>
+        <Tip label="放大">
+          <button
+            type="button"
+            aria-label="放大"
+            disabled={zoom >= ZOOM_MAX}
+            onClick={() => onChange(clampZoom(zoom + ZOOM_STEP))}
+            className="flex size-6 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-white hover:text-neutral-800 disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Plus size={13} strokeWidth={2} />
+          </button>
+        </Tip>
+        <Tip label="重置为 100%">
+          <button
+            type="button"
+            onClick={() => onChange(1)}
+            className="w-10 text-right text-[11px] tabular-nums text-neutral-500 transition-colors hover:text-neutral-800"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+        </Tip>
       </div>
     </div>
   );

@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { readSessionMemory, useScrollMemory, writeSessionMemory } from "@/hooks/use-scroll-memory";
 import { DomFind } from "./find";
 import { ZoomBar, clampZoom, useCtrlWheelZoom, ZOOM_STEP } from "./zoom-bar";
 import "@file-viewer/pptx/styles.css";
 
 /** PPTX / PPTM / PPSX / POTX 原始文件直接预览：浏览器内解析，不转 PDF */
-export function PptxView({ src, className }: { src: string; className?: string }) {
+export function PptxView({ src, className, active = true, memoryKey }: { src: string; className?: string; active?: boolean; memoryKey?: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   const [progress, setProgress] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [zoomHydrated, setZoomHydrated] = useState(false);
+  const scrollRef = useScrollMemory(memoryKey ? `${memoryKey}:scroll` : null, active, state === "ok");
   // 100% 即引擎的 contain 自适应尺寸。引擎 setZoom 的入参是「自然尺寸的百分比」，
   // 而打开时走 contain 渲染（占容器的比例由窗口决定），所以要乘上自适应时占自然尺寸的百分比
   const viewerRef = useRef<{
@@ -30,6 +32,21 @@ export function PptxView({ src, className }: { src: string; className?: string }
     void viewerRef.current?.setZoom(clamped * fitRef.current);
   }, []);
   useCtrlWheelZoom(scrollRef, state === "ok", (dir) => applyZoom(zoomRef.current + dir * ZOOM_STEP));
+
+  useEffect(() => {
+    if (!memoryKey) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setZoomHydrated(true);
+      return;
+    }
+    const memory = readSessionMemory<{ zoom?: number }>(`${memoryKey}:zoom`);
+    if (memory?.zoom != null && Number.isFinite(memory.zoom)) applyZoom(memory.zoom);
+    setZoomHydrated(true);
+  }, [memoryKey, applyZoom]);
+
+  useEffect(() => {
+    if (memoryKey && zoomHydrated) writeSessionMemory(`${memoryKey}:zoom`, { zoom });
+  }, [memoryKey, zoom, zoomHydrated]);
 
   useEffect(() => {
     let alive = true;
@@ -64,7 +81,11 @@ export function PptxView({ src, className }: { src: string; className?: string }
                 ),
               );
             }
-            if (alive) setState("ok");
+            if (alive) {
+              void instance.setZoom(zoomRef.current * fitRef.current).finally(() => {
+                if (alive) setState("ok");
+              });
+            }
           },
           onError: (error) => {
             console.error("[pptx-view]", error);

@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { FOLDERS, folderOf, groupCounts } from "@/lib/files/folders";
+import { FOLDERS, folderOf } from "@/lib/files/folders";
 import { FolderMemory, FolderView } from "@/features/materials/folder";
 import type { FileRow } from "@/features/materials/folder/file-group";
 

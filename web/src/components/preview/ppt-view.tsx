@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { readSessionMemory, writeSessionMemory } from "@/hooks/use-scroll-memory";
 
 /** 老版 `.ppt/.pot` 原始文件直接预览：浏览器内解析，单页切换 */
-export function PptView({ src, className }: { src: string; className?: string }) {
+export function PptView({ src, className, active = true, memoryKey }: { src: string; className?: string; active?: boolean; memoryKey?: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const viewerRef = useRef<{ next: () => void; previous: () => void; destroy: () => void } | null>(null);
+  const viewerRef = useRef<{ next: () => void; previous: () => void; goTo: (index: number) => void; destroy: () => void } | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   const [index, setIndex] = useState(0);
   const [total, setTotal] = useState(0);
+  const indexMemoryReadyRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -60,6 +62,20 @@ export function PptView({ src, className }: { src: string; className?: string })
       viewerRef.current = null;
     };
   }, [src]);
+
+  useEffect(() => {
+    if (!active || !memoryKey || !total) return;
+    indexMemoryReadyRef.current = false;
+    const memory = readSessionMemory<{ index?: number }>(`${memoryKey}:page`);
+    if (memory?.index != null && Number.isInteger(memory.index)) {
+      viewerRef.current?.goTo(Math.min(Math.max(0, memory.index), total - 1));
+    }
+    indexMemoryReadyRef.current = true;
+  }, [active, memoryKey, total]);
+
+  useEffect(() => {
+    if (active && memoryKey && indexMemoryReadyRef.current) writeSessionMemory(`${memoryKey}:page`, { index });
+  }, [active, index, memoryKey]);
 
   const move = useCallback((step: -1 | 1) => {
     const viewer = viewerRef.current;

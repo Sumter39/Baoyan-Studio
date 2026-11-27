@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/ui/tooltip";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 
@@ -144,35 +145,38 @@ function FindBar({
         {query ? (count ? `${current + 1}/${count}` : "0/0") : ""}
       </span>
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-neutral-200" />
-      <button
-        type="button"
-        title="上一个"
-        aria-label="上一个"
-        disabled={!count}
-        onClick={onPrev}
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#5f6368] transition-colors hover:bg-[#f1f3f4] hover:text-[#202124] disabled:pointer-events-none disabled:opacity-40"
-      >
-        <ChevronUp size={16} strokeWidth={2} />
-      </button>
-      <button
-        type="button"
-        title="下一个"
-        aria-label="下一个"
-        disabled={!count}
-        onClick={onNext}
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#5f6368] transition-colors hover:bg-[#f1f3f4] hover:text-[#202124] disabled:pointer-events-none disabled:opacity-40"
-      >
-        <ChevronDown size={16} strokeWidth={2} />
-      </button>
-      <button
-        type="button"
-        title="关闭"
-        aria-label="关闭查找"
-        onClick={onClose}
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#5f6368] transition-colors hover:bg-[#f1f3f4] hover:text-[#202124]"
-      >
-        <X size={16} strokeWidth={2} />
-      </button>
+      <Tip label="上一个">
+        <button
+          type="button"
+          aria-label="上一个"
+          disabled={!count}
+          onClick={onPrev}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#5f6368] transition-colors hover:bg-[#f1f3f4] hover:text-[#202124] disabled:pointer-events-none disabled:opacity-40"
+        >
+          <ChevronUp size={16} strokeWidth={2} />
+        </button>
+      </Tip>
+      <Tip label="下一个">
+        <button
+          type="button"
+          aria-label="下一个"
+          disabled={!count}
+          onClick={onNext}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#5f6368] transition-colors hover:bg-[#f1f3f4] hover:text-[#202124] disabled:pointer-events-none disabled:opacity-40"
+        >
+          <ChevronDown size={16} strokeWidth={2} />
+        </button>
+      </Tip>
+      <Tip label="关闭">
+        <button
+          type="button"
+          aria-label="关闭查找"
+          onClick={onClose}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#5f6368] transition-colors hover:bg-[#f1f3f4] hover:text-[#202124]"
+        >
+          <X size={16} strokeWidth={2} />
+        </button>
+      </Tip>
     </div>
   );
 }
@@ -323,7 +327,13 @@ export type PdfFindBus = {
 type FindCountEvent = { matchesCount?: { current?: number; total?: number } };
 
 /** PDF 用 PDF.js 的 findController：全文查找，不局限于已渲染页 */
-export function PdfFind({ bus, containerRef }: { bus: PdfFindBus | null; containerRef: RefObject<HTMLElement | null> }) {
+export function PdfFind({
+  bus,
+  containerRef,
+}: {
+  bus: PdfFindBus | null;
+  containerRef: RefObject<HTMLElement | null>;
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [count, setCount] = useState(0);
